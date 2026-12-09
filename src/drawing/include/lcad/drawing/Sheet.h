@@ -140,6 +140,15 @@ struct PlacedDimension {
     Point2D textAt;
 };
 
+/// Where a note, a balloon, or a symbol came out, for picking it.
+struct PlacedNote {
+    document::ObjectId id;
+    double left = 0.0;
+    double bottom = 0.0;
+    double right = 0.0;
+    double top = 0.0;
+};
+
 /// All there is on a sheet.
 struct Sheet {
     double width = 0.0;
@@ -149,6 +158,7 @@ struct Sheet {
     std::vector<Label> labels;
     std::vector<ViewBox> views;
     std::vector<PlacedDimension> dimensions;
+    std::vector<PlacedNote> notes;
     std::vector<SnapPoint> snapPoints;
     std::vector<SnapEdge> snapEdges;
     std::vector<SnapCircle> snapCircles;
@@ -185,6 +195,9 @@ private:
 
 /// The radius of a balloon's circle, in millimeters: room for its text.
 [[nodiscard]] double balloonRadius(const document::DrawingNote& note);
+
+/// About how wide a line of text comes out, in millimeters, with capitals `height` tall.
+[[nodiscard]] double textWidth(const std::string& text, double height);
 
 /// A number of millimeters as a dimension says it: no more decimals than it needs, at most two.
 [[nodiscard]] std::string lengthText(double millimeters);

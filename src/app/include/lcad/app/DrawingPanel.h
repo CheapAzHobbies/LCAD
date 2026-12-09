@@ -18,6 +18,7 @@ class QGroupBox;
 class QLabel;
 class QLineEdit;
 class QPushButton;
+class QVBoxLayout;
 
 namespace lcad::app {
 
@@ -61,6 +62,9 @@ signals:
 private:
     void fill();
     void edit(const QString& label);
+    void createSymbolBox(QVBoxLayout* layout);
+    void fillSymbol(const document::DrawingNote* note);
+    [[nodiscard]] document::DrawingNote* selectedNote();
 
     const document::Drawing* m_shown = nullptr;
     document::Drawing m_drawing;
@@ -97,6 +101,19 @@ private:
     /// For a broken view: how many breaks it has, and a button that takes them out.
     QWidget* m_breaksRow = nullptr;
     QLabel* m_breaksText = nullptr;
+    /// For a symbol: what it says, by its kind.
+    QGroupBox* m_symbolBox = nullptr;
+    QComboBox* m_characteristic = nullptr;
+    QLineEdit* m_tolerance = nullptr;
+    QCheckBox* m_diametral = nullptr;
+    QComboBox* m_condition = nullptr;
+    QLineEdit* m_datums = nullptr;
+    QLineEdit* m_symbolText = nullptr;
+    QComboBox* m_process = nullptr;
+    QComboBox* m_weld = nullptr;
+    QCheckBox* m_otherSide = nullptr;
+    QCheckBox* m_allAround = nullptr;
+    QCheckBox* m_fieldWeld = nullptr;
     QGroupBox* m_dimensionBox;
     QLineEdit* m_suffix;
     QDoubleSpinBox* m_offset;

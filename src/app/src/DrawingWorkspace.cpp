@@ -291,6 +291,18 @@ QString DrawingWorkspace::prompt() const {
     case Tool::Break:
         return m_breakStart.has_value() ? tr("Click where what is left out ends")
                                         : tr("Click a view where what is left out starts");
+    case Tool::FeatureControl:
+        return m_balloonTip.has_value() ? tr("Click where the feature control frame goes")
+                                        : tr("Click the edge or face the tolerance is of");
+    case Tool::Datum:
+        return m_balloonTip.has_value() ? tr("Click where the datum's letter goes")
+                                        : tr("Click the edge or face that is the datum");
+    case Tool::SurfaceFinish:
+        return m_balloonTip.has_value() ? tr("Click where the surface finish goes")
+                                        : tr("Click the surface, where it shows as an edge");
+    case Tool::Weld:
+        return m_balloonTip.has_value() ? tr("Click where the weld symbol goes")
+                                        : tr("Click the joint to be welded");
     }
     return {};
 }
@@ -326,7 +338,83 @@ void DrawingWorkspace::onClicked(const Point2D& at, Qt::KeyboardModifiers modifi
     case Tool::Break:
         clickBreak(at);
         break;
+    case Tool::FeatureControl:
+    case Tool::Datum:
+    case Tool::SurfaceFinish:
+    case Tool::Weld:
+        clickSymbol(at);
+        break;
     }
+}
+
+std::string DrawingWorkspace::nextDatum() const {
+    // I, O, and Q are not used: they read as 1, 0, and O.
+    for (char letter = 'A'; letter <= 'Z'; ++letter) {
+        if (letter == 'I' || letter == 'O' || letter == 'Q') {
+            continue;
+        }
+        const std::string name(1, letter);
+        const auto& notes = drawing()->notes;
+        if (std::none_of(notes.begin(), notes.end(), [&name](const DrawingNote& note) {
+                return note.symbol == document::SymbolKind::Datum && note.text == name;
+            })) {
+            return name;
+        }
+    }
+    return "A";
+}
+
+void DrawingWorkspace::clickSymbol(const Point2D& at) {
+    if (!m_balloonTip.has_value()) {
+        const drawing::ViewBox* box = viewAt(at);
+        if (box == nullptr) {
+            emit message(tr("Click a part in a view."));
+            return;
+        }
+        m_balloonTip = BalloonTip{box->view, box->toView(at)};
+        m_view->setMark(at);
+        m_panel->setPrompt(prompt());
+        return;
+    }
+    DrawingNote note;
+    note.id = m_document->newId();
+    note.x = at.x;
+    note.y = at.y;
+    note.view = m_balloonTip->view;
+    note.leaderX = m_balloonTip->at.x;
+    note.leaderY = m_balloonTip->at.y;
+    QString label;
+    switch (m_tool) {
+    case Tool::FeatureControl:
+        note.symbol = document::SymbolKind::FeatureControl;
+        note.characteristic = document::GeometricCharacteristic::Flatness;
+        note.tolerance = "0.1";
+        label = tr("Add Feature Control Frame");
+        break;
+    case Tool::Datum:
+        note.symbol = document::SymbolKind::Datum;
+        note.text = nextDatum();
+        label = tr("Add Datum");
+        break;
+    case Tool::SurfaceFinish:
+        note.symbol = document::SymbolKind::SurfaceFinish;
+        note.text = "Ra 3.2";
+        label = tr("Add Surface Finish");
+        break;
+    case Tool::Weld:
+        note.symbol = document::SymbolKind::Weld;
+        note.text = "6";
+        label = tr("Add Weld Symbol");
+        break;
+    default:
+        return;
+    }
+    Drawing changed = *drawing();
+    changed.notes.push_back(note);
+    change(changed, label);
+    setTool(Tool::Select);
+    m_view->setSelected({SheetView::Selected::Kind::Note, note.id});
+    m_panel->setSelected(m_view->selected());
 }
 
 void DrawingWorkspace::clickAuxiliary(const Point2D& at) {

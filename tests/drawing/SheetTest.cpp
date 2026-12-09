@@ -512,6 +512,159 @@ TEST_CASE("A balloon is a numbered circle with a leader that follows its view", 
     CHECK_THAT(moved->y - tip->y, WithinAbs(0.0, 1e-6));
 }
 
+TEST_CASE("Symbols are drawn as the standards have them, with leaders to their view", "[drawing]") {
+    Document document;
+    addPlate(document);
+    Drawing drawing = frontView(document);
+    SheetBuilder builder(document);
+    const Sheet bare = builder.build(drawing);
+    const ViewBox& box = bare.views[0];
+    // The upper left corner of the plate, as the front view shows it.
+    const Point2D corner = box.toView({box.left, box.top});
+    const auto added = [&](const DrawingNote& note) {
+        Drawing with = drawing;
+        with.notes.push_back(note);
+        Sheet sheet = builder.build(with);
+        CHECK(sheet.problems.empty());
+        return sheet;
+    };
+    const auto placedOf = [](const Sheet& sheet, ObjectId id) {
+        const auto found = std::find_if(sheet.notes.begin(), sheet.notes.end(),
+                                        [id](const PlacedNote& p) { return p.id == id; });
+        REQUIRE(found != sheet.notes.end());
+        return *found;
+    };
+
+    // A feature control frame: a box for its sign, one for "Ø0.05 (M)", and one for each datum.
+    DrawingNote frame;
+    frame.id = document.newId();
+    frame.symbol = SymbolKind::FeatureControl;
+    frame.characteristic = GeometricCharacteristic::Position;
+    frame.tolerance = "0.05";
+    frame.diametral = true;
+    frame.condition = MaterialCondition::Maximum;
+    frame.datums = {"A", "B"};
+    frame.x = 220.0;
+    frame.y = 220.0;
+    frame.view = drawing.views[0].id;
+    frame.leaderX = corner.x;
+    frame.leaderY = corner.y;
+    const Sheet framed = added(frame);
+    CHECK(hasLabel(framed, "Ø0.05"));
+    CHECK(hasLabel(framed, "M"));
+    CHECK(hasLabel(framed, "A"));
+    CHECK(hasLabel(framed, "B"));
+    const PlacedNote framedBox = placedOf(framed, frame.id);
+    CHECK_THAT(framedBox.left, WithinAbs(220.0, 1e-6));
+    CHECK_THAT(framedBox.bottom, WithinAbs(220.0 - frame.height, 1e-6));
+    CHECK_THAT(framedBox.top, WithinAbs(220.0 + frame.height, 1e-6));
+    CHECK(framedBox.right > 220.0 + 6.0 * frame.height);
+    // The position sign is a circle with a cross in the first box.
+    CHECK(std::any_of(framed.strokes.begin(), framed.strokes.end(), [&](const Stroke& stroke) {
+        return stroke.isArc && std::abs(stroke.center.x - (220.0 + frame.height)) < 1e-6 &&
+               std::abs(stroke.center.y - 220.0) < 1e-6;
+    }));
+    // A leader from it ends at the corner, with an arrowhead.
+    CHECK(std::any_of(framed.strokes.begin(), framed.strokes.end(), [&](const Stroke& stroke) {
+        return stroke.points.size() == 2 && std::abs(stroke.points[1].x - box.left) < 1e-6 &&
+               std::abs(stroke.points[1].y - box.top) < 1e-6;
+    }));
+    CHECK(framed.filled.size() == bare.filled.size() + 1);
+
+    // Every characteristic has a sign of its own.
+    for (int kind = 0; kind <= static_cast<int>(GeometricCharacteristic::TotalRunout); ++kind) {
+        DrawingNote each = frame;
+        each.characteristic = static_cast<GeometricCharacteristic>(kind);
+        each.condition = MaterialCondition::None;
+        each.datums.clear();
+        each.view = {};
+        const Sheet sheet = added(each);
+        CHECK(sheet.strokes.size() > bare.strokes.size() + 1);
+    }
+
+    // A datum: its letter in a box, standing on a filled triangle at the corner.
+    DrawingNote datum;
+    datum.id = document.newId();
+    datum.symbol = SymbolKind::Datum;
+    datum.text = "A";
+    datum.x = 100.0;
+    datum.y = 230.0;
+    datum.view = drawing.views[0].id;
+    datum.leaderX = corner.x;
+    datum.leaderY = corner.y;
+    const Sheet datumSheet = added(datum);
+    CHECK(hasLabel(datumSheet, "A"));
+    REQUIRE(datumSheet.filled.size() == bare.filled.size() + 1);
+    const FilledShape& triangle = datumSheet.filled.back();
+    REQUIRE(triangle.corners.size() == 3);
+    // Its base is on the corner.
+    CHECK_THAT((triangle.corners[0].x + triangle.corners[1].x) / 2.0, WithinAbs(box.left, 1e-6));
+    CHECK_THAT((triangle.corners[0].y + triangle.corners[1].y) / 2.0, WithinAbs(box.top, 1e-6));
+    const PlacedNote datumBox = placedOf(datumSheet, datum.id);
+    CHECK_THAT(datumBox.right - datumBox.left, WithinAbs(2.0 * datum.height, 1e-6));
+
+    // A surface finish: the check mark, closed when machined, with its roughness.
+    DrawingNote finish;
+    finish.id = document.newId();
+    finish.symbol = SymbolKind::SurfaceFinish;
+    finish.text = "Ra 1.6";
+    finish.x = 300.0;
+    finish.y = 100.0;
+    const Sheet machined = added(finish);
+    CHECK(hasLabel(machined, "Ra 1.6"));
+    finish.process = SurfaceProcess::Any;
+    const Sheet any = added(finish);
+    CHECK(machined.strokes.size() == any.strokes.size() + 1);
+    finish.process = SurfaceProcess::NotMachined;
+    const Sheet notMachined = added(finish);
+    CHECK(std::any_of(notMachined.strokes.begin(), notMachined.strokes.end(),
+                      [](const Stroke& stroke) { return stroke.isArc; }));
+    // Its point is where it was put.
+    const PlacedNote finishBox = placedOf(machined, finish.id);
+    CHECK_THAT(finishBox.bottom, WithinAbs(100.0, 1e-6));
+    CHECK_THAT(finishBox.left, WithinAbs(300.0 - 0.7 * finish.height, 1e-6));
+
+    // A weld: the arrow to the joint, the line, and a fillet's triangle under it.
+    DrawingNote weld;
+    weld.id = document.newId();
+    weld.symbol = SymbolKind::Weld;
+    weld.text = "6";
+    weld.x = 250.0;
+    weld.y = 60.0;
+    weld.view = drawing.views[0].id;
+    weld.leaderX = corner.x;
+    weld.leaderY = corner.y;
+    const Sheet welded = added(weld);
+    CHECK(hasLabel(welded, "6"));
+    const PlacedNote under = placedOf(welded, weld.id);
+    CHECK(under.bottom < 60.0 - weld.height);
+    CHECK_THAT(under.top, WithinAbs(60.0, 1e-6));
+    // On the other side, it is over the line; all around adds a circle where the arrow meets it,
+    // and a field weld a flag.
+    weld.otherSide = true;
+    weld.allAround = true;
+    weld.fieldWeld = true;
+    const Sheet over = added(weld);
+    const PlacedNote above = placedOf(over, weld.id);
+    CHECK(above.top > 60.0 + weld.height);
+    CHECK(std::any_of(over.strokes.begin(), over.strokes.end(), [](const Stroke& stroke) {
+        return stroke.isArc && std::abs(stroke.center.x - 250.0) < 1e-6 &&
+               std::abs(stroke.center.y - 60.0) < 1e-6;
+    }));
+    CHECK(over.filled.size() == welded.filled.size() + 1);
+    for (int kind = 0; kind <= static_cast<int>(WeldKind::Seam); ++kind) {
+        weld.weld = static_cast<WeldKind>(kind);
+        CHECK(added(weld).strokes.size() > bare.strokes.size() + 2);
+    }
+
+    // The leader follows its view.
+    drawing.views[0].x += 15.0;
+    const Sheet moved = added(datum);
+    const FilledShape& movedTriangle = moved.filled.back();
+    CHECK_THAT((movedTriangle.corners[0].x + movedTriangle.corners[1].x) / 2.0,
+               WithinAbs(box.left + 15.0, 1e-6));
+}
+
 TEST_CASE("An exploded view draws the parts of an assembly apart", "[drawing]") {
     Document document;
     const ObjectId lower = document.addComponent("Lower");

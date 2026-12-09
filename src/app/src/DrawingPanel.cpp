@@ -13,6 +13,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
+#include <QRegularExpression>
 #include <QSignalBlocker>
 #include <QVBoxLayout>
 
@@ -198,6 +199,7 @@ DrawingPanel::DrawingPanel(QWidget* parent)
     m_offset->setSuffix(tr(" mm"));
     dimensionForm->addRow(tr("Stands off"), m_offset);
     layout->addWidget(m_dimensionBox);
+    createSymbolBox(layout);
 
     m_problems->setObjectName(QStringLiteral("errorText"));
     m_problems->setWordWrap(true);
@@ -483,7 +485,238 @@ void DrawingPanel::fill() {
         m_suffix->setText(QString::fromStdString(dimension->suffix));
         m_offset->setValue(dimension->offset);
     }
+    fillSymbol(selectedNote());
     m_filling = false;
+}
+
+document::DrawingNote* DrawingPanel::selectedNote() {
+    if (m_selected.kind != SheetView::Selected::Kind::Note) {
+        return nullptr;
+    }
+    for (document::DrawingNote& note : m_drawing.notes) {
+        if (note.id == m_selected.id && note.symbol != document::SymbolKind::None) {
+            return &note;
+        }
+    }
+    return nullptr;
+}
+
+void DrawingPanel::createSymbolBox(QVBoxLayout* layout) {
+    using document::GeometricCharacteristic;
+    m_symbolBox = new QGroupBox(tr("Symbol"), this);
+    m_symbolBox->setObjectName(QStringLiteral("symbolBox"));
+    auto* form = new QFormLayout(m_symbolBox);
+
+    m_characteristic = new QComboBox(m_symbolBox);
+    m_characteristic->setObjectName(QStringLiteral("symbolCharacteristic"));
+    const std::array<std::pair<GeometricCharacteristic, QString>, 14> characteristics{{
+        {GeometricCharacteristic::Straightness, tr("Straightness")},
+        {GeometricCharacteristic::Flatness, tr("Flatness")},
+        {GeometricCharacteristic::Circularity, tr("Circularity (roundness)")},
+        {GeometricCharacteristic::Cylindricity, tr("Cylindricity")},
+        {GeometricCharacteristic::LineProfile, tr("Profile of a line")},
+        {GeometricCharacteristic::SurfaceProfile, tr("Profile of a surface")},
+        {GeometricCharacteristic::Angularity, tr("Angularity")},
+        {GeometricCharacteristic::Perpendicularity, tr("Perpendicularity")},
+        {GeometricCharacteristic::Parallelism, tr("Parallelism")},
+        {GeometricCharacteristic::Position, tr("Position")},
+        {GeometricCharacteristic::Concentricity, tr("Concentricity")},
+        {GeometricCharacteristic::Symmetry, tr("Symmetry")},
+        {GeometricCharacteristic::CircularRunout, tr("Circular runout")},
+        {GeometricCharacteristic::TotalRunout, tr("Total runout")},
+    }};
+    for (const auto& [characteristic, name] : characteristics) {
+        m_characteristic->addItem(name, static_cast<int>(characteristic));
+    }
+    form->addRow(tr("Controls"), m_characteristic);
+    m_tolerance = new QLineEdit(m_symbolBox);
+    m_tolerance->setObjectName(QStringLiteral("symbolTolerance"));
+    m_tolerance->setPlaceholderText(QStringLiteral("0.05"));
+    form->addRow(tr("Tolerance"), m_tolerance);
+    m_diametral = new QCheckBox(tr("Round zone (Ø)"), m_symbolBox);
+    m_diametral->setObjectName(QStringLiteral("symbolDiametral"));
+    form->addRow(m_diametral);
+    m_condition = new QComboBox(m_symbolBox);
+    m_condition->setObjectName(QStringLiteral("symbolCondition"));
+    m_condition->addItem(tr("At any size"), static_cast<int>(document::MaterialCondition::None));
+    m_condition->addItem(tr("At most material (M)"),
+                         static_cast<int>(document::MaterialCondition::Maximum));
+    m_condition->addItem(tr("At least material (L)"),
+                         static_cast<int>(document::MaterialCondition::Least));
+    form->addRow(tr("Holds"), m_condition);
+    m_datums = new QLineEdit(m_symbolBox);
+    m_datums->setObjectName(QStringLiteral("symbolDatums"));
+    m_datums->setPlaceholderText(QStringLiteral("A B C"));
+    m_datums->setToolTip(tr("The datums it is measured from, the first first, up to three"));
+    form->addRow(tr("Datums"), m_datums);
+    m_symbolText = new QLineEdit(m_symbolBox);
+    m_symbolText->setObjectName(QStringLiteral("symbolText"));
+    form->addRow(tr("Text"), m_symbolText);
+    m_process = new QComboBox(m_symbolBox);
+    m_process->setObjectName(QStringLiteral("symbolProcess"));
+    m_process->addItem(tr("Any way"), static_cast<int>(document::SurfaceProcess::Any));
+    m_process->addItem(tr("Machined"), static_cast<int>(document::SurfaceProcess::Machined));
+    m_process->addItem(tr("Not machined"), static_cast<int>(document::SurfaceProcess::NotMachined));
+    form->addRow(tr("Made"), m_process);
+    m_weld = new QComboBox(m_symbolBox);
+    m_weld->setObjectName(QStringLiteral("symbolWeld"));
+    const std::array<std::pair<document::WeldKind, QString>, 7> welds{{
+        {document::WeldKind::Fillet, tr("Fillet")},
+        {document::WeldKind::SquareGroove, tr("Square groove")},
+        {document::WeldKind::VGroove, tr("V groove")},
+        {document::WeldKind::BevelGroove, tr("Bevel groove")},
+        {document::WeldKind::Plug, tr("Plug")},
+        {document::WeldKind::Spot, tr("Spot")},
+        {document::WeldKind::Seam, tr("Seam")},
+    }};
+    for (const auto& [kind, name] : welds) {
+        m_weld->addItem(name, static_cast<int>(kind));
+    }
+    form->addRow(tr("Weld"), m_weld);
+    m_otherSide = new QCheckBox(tr("On the other side"), m_symbolBox);
+    m_otherSide->setObjectName(QStringLiteral("symbolOtherSide"));
+    m_otherSide->setToolTip(tr("Welded on the side away from the arrow: drawn over the line"));
+    form->addRow(m_otherSide);
+    m_allAround = new QCheckBox(tr("All around"), m_symbolBox);
+    m_allAround->setObjectName(QStringLiteral("symbolAllAround"));
+    form->addRow(m_allAround);
+    m_fieldWeld = new QCheckBox(tr("Field weld"), m_symbolBox);
+    m_fieldWeld->setObjectName(QStringLiteral("symbolFieldWeld"));
+    m_fieldWeld->setToolTip(tr("Welded where the parts are put together, not in the shop"));
+    form->addRow(m_fieldWeld);
+    layout->addWidget(m_symbolBox);
+
+    // Each control changes its field of the selected symbol, as one step.
+    const auto change = [this](const QString& label, auto apply) {
+        if (m_filling) {
+            return;
+        }
+        document::DrawingNote* note = selectedNote();
+        if (note == nullptr) {
+            return;
+        }
+        const document::DrawingNote before = *note;
+        apply(*note);
+        if (*note != before) {
+            edit(label);
+        }
+    };
+    connect(m_characteristic, &QComboBox::activated, this, [this, change](int index) {
+        change(tr("Change Tolerance"), [this, index](document::DrawingNote& note) {
+            note.characteristic =
+                static_cast<GeometricCharacteristic>(m_characteristic->itemData(index).toInt());
+        });
+    });
+    connect(m_tolerance, &QLineEdit::editingFinished, this, [this, change] {
+        change(tr("Change Tolerance"), [this](document::DrawingNote& note) {
+            note.tolerance = m_tolerance->text().trimmed().toStdString();
+        });
+    });
+    connect(m_diametral, &QCheckBox::toggled, this, [change](bool on) {
+        change(tr("Change Tolerance"), [on](document::DrawingNote& note) { note.diametral = on; });
+    });
+    connect(m_condition, &QComboBox::activated, this, [this, change](int index) {
+        change(tr("Change Tolerance"), [this, index](document::DrawingNote& note) {
+            note.condition =
+                static_cast<document::MaterialCondition>(m_condition->itemData(index).toInt());
+        });
+    });
+    connect(m_datums, &QLineEdit::editingFinished, this, [this, change] {
+        change(tr("Change Datums"), [this](document::DrawingNote& note) {
+            note.datums.clear();
+            for (const QString& datum : m_datums->text().split(
+                     QRegularExpression(QStringLiteral("[\\s,|]+")), Qt::SkipEmptyParts)) {
+                if (note.datums.size() < 3) {
+                    note.datums.push_back(datum.toUpper().toStdString());
+                }
+            }
+        });
+    });
+    connect(m_symbolText, &QLineEdit::editingFinished, this, [this, change] {
+        change(tr("Change Symbol"), [this](document::DrawingNote& note) {
+            const QString text = m_symbolText->text().trimmed();
+            note.text =
+                (note.symbol == document::SymbolKind::Datum ? text.toUpper() : text).toStdString();
+        });
+    });
+    connect(m_process, &QComboBox::activated, this, [this, change](int index) {
+        change(tr("Change Surface Finish"), [this, index](document::DrawingNote& note) {
+            note.process =
+                static_cast<document::SurfaceProcess>(m_process->itemData(index).toInt());
+        });
+    });
+    connect(m_weld, &QComboBox::activated, this, [this, change](int index) {
+        change(tr("Change Weld"), [this, index](document::DrawingNote& note) {
+            note.weld = static_cast<document::WeldKind>(m_weld->itemData(index).toInt());
+        });
+    });
+    connect(m_otherSide, &QCheckBox::toggled, this, [change](bool on) {
+        change(tr("Change Weld"), [on](document::DrawingNote& note) { note.otherSide = on; });
+    });
+    connect(m_allAround, &QCheckBox::toggled, this, [change](bool on) {
+        change(tr("Change Weld"), [on](document::DrawingNote& note) { note.allAround = on; });
+    });
+    connect(m_fieldWeld, &QCheckBox::toggled, this, [change](bool on) {
+        change(tr("Change Weld"), [on](document::DrawingNote& note) { note.fieldWeld = on; });
+    });
+}
+
+void DrawingPanel::fillSymbol(const document::DrawingNote* note) {
+    m_symbolBox->setVisible(note != nullptr);
+    if (note == nullptr) {
+        return;
+    }
+    using document::SymbolKind;
+    auto* form = m_symbolBox->findChild<QFormLayout*>();
+    const bool frame = note->symbol == SymbolKind::FeatureControl;
+    const bool weld = note->symbol == SymbolKind::Weld;
+    for (QWidget* field : std::initializer_list<QWidget*>{m_characteristic, m_tolerance,
+                                                          m_diametral, m_condition, m_datums}) {
+        form->setRowVisible(field, frame);
+    }
+    for (QWidget* field :
+         std::initializer_list<QWidget*>{m_weld, m_otherSide, m_allAround, m_fieldWeld}) {
+        form->setRowVisible(field, weld);
+    }
+    form->setRowVisible(m_symbolText, !frame);
+    form->setRowVisible(m_process, note->symbol == SymbolKind::SurfaceFinish);
+    switch (note->symbol) {
+    case SymbolKind::FeatureControl:
+        m_symbolBox->setTitle(tr("Feature control frame"));
+        break;
+    case SymbolKind::Datum:
+        m_symbolBox->setTitle(tr("Datum"));
+        break;
+    case SymbolKind::SurfaceFinish:
+        m_symbolBox->setTitle(tr("Surface finish"));
+        break;
+    case SymbolKind::Weld:
+        m_symbolBox->setTitle(tr("Weld"));
+        break;
+    case SymbolKind::None:
+        break;
+    }
+    if (auto* textLabel = qobject_cast<QLabel*>(form->labelForField(m_symbolText))) {
+        textLabel->setText(note->symbol == SymbolKind::Datum           ? tr("Letter")
+                           : note->symbol == SymbolKind::SurfaceFinish ? tr("Roughness")
+                                                                       : tr("Size"));
+    }
+    m_characteristic->setCurrentIndex(
+        m_characteristic->findData(static_cast<int>(note->characteristic)));
+    m_tolerance->setText(QString::fromStdString(note->tolerance));
+    m_diametral->setChecked(note->diametral);
+    m_condition->setCurrentIndex(m_condition->findData(static_cast<int>(note->condition)));
+    QStringList datums;
+    for (const std::string& datum : note->datums) {
+        datums.append(QString::fromStdString(datum));
+    }
+    m_datums->setText(datums.join(QLatin1Char(' ')));
+    m_symbolText->setText(QString::fromStdString(note->text));
+    m_process->setCurrentIndex(m_process->findData(static_cast<int>(note->process)));
+    m_weld->setCurrentIndex(m_weld->findData(static_cast<int>(note->weld)));
+    m_otherSide->setChecked(note->otherSide);
+    m_allAround->setChecked(note->allAround);
+    m_fieldWeld->setChecked(note->fieldWeld);
 }
 
 } // namespace lcad::app

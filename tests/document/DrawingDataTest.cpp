@@ -116,6 +116,54 @@ Drawing someDrawing(Document& document) {
     balloon.leaderX = 4.5;
     balloon.leaderY = -2.0;
     drawing.notes.push_back(balloon);
+
+    DrawingNote frame;
+    frame.id = document.newId();
+    frame.symbol = SymbolKind::FeatureControl;
+    frame.x = 220.0;
+    frame.y = 160.0;
+    frame.view = front.id;
+    frame.leaderX = 10.0;
+    frame.leaderY = 2.0;
+    frame.characteristic = GeometricCharacteristic::Position;
+    frame.tolerance = "0.05";
+    frame.diametral = true;
+    frame.condition = MaterialCondition::Maximum;
+    frame.datums = {"A", "B", "C"};
+    drawing.notes.push_back(frame);
+
+    DrawingNote datum;
+    datum.id = document.newId();
+    datum.symbol = SymbolKind::Datum;
+    datum.text = "A";
+    datum.x = 30.0;
+    datum.y = 160.0;
+    drawing.notes.push_back(datum);
+
+    DrawingNote finish;
+    finish.id = document.newId();
+    finish.symbol = SymbolKind::SurfaceFinish;
+    finish.text = "Ra 0.8";
+    finish.process = SurfaceProcess::NotMachined;
+    finish.x = 40.0;
+    finish.y = 170.0;
+    finish.view = front.id;
+    finish.leaderX = 1.0;
+    finish.leaderY = 1.0;
+    drawing.notes.push_back(finish);
+
+    DrawingNote weld;
+    weld.id = document.newId();
+    weld.symbol = SymbolKind::Weld;
+    weld.text = "5";
+    weld.weld = WeldKind::BevelGroove;
+    weld.otherSide = true;
+    weld.allAround = true;
+    weld.fieldWeld = true;
+    weld.x = 60.0;
+    weld.y = 180.0;
+    weld.view = front.id;
+    drawing.notes.push_back(weld);
     return drawing;
 }
 

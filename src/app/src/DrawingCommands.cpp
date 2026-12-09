@@ -312,6 +312,32 @@ void MainWindow::defineDrawingCommands() {
         c.aliases = {tr("break"), tr("broken view"), tr("shorten"), tr("long part")};
         m_commands->add(std::move(c));
 
+        c = toolCommand("drawing.featureControl", tr("&Feature Control Frame"),
+                        tr("Geometric tolerancing: how flat, square, or in place an edge or a "
+                           "face has to be, and from which datums"),
+                        "tolerance", DrawingWorkspace::Tool::FeatureControl);
+        c.aliases = {tr("gd&t"),     tr("gdt"),      tr("geometric tolerance"),
+                     tr("flatness"), tr("position"), tr("perpendicularity")};
+        m_commands->add(std::move(c));
+
+        c = toolCommand("drawing.datum", tr("&Datum Identifier"),
+                        tr("Name an edge or a face a datum, by a letter, for tolerances to be "
+                           "measured from"),
+                        "datum", DrawingWorkspace::Tool::Datum);
+        c.aliases = {tr("gd&t"), tr("gdt"), tr("datum feature"), tr("reference")};
+        m_commands->add(std::move(c));
+
+        c = toolCommand("drawing.surfaceFinish", tr("&Surface Finish"),
+                        tr("How smooth a surface has to be, and whether it is machined"), "finish",
+                        DrawingWorkspace::Tool::SurfaceFinish);
+        c.aliases = {tr("surface texture"), tr("roughness"), tr("ra")};
+        m_commands->add(std::move(c));
+
+        c = toolCommand("drawing.weld", tr("&Weld Symbol"), tr("Say how a joint is welded"), "weld",
+                        DrawingWorkspace::Tool::Weld);
+        c.aliases = {tr("welding"), tr("fillet weld"), tr("groove weld")};
+        m_commands->add(std::move(c));
+
         c = toolCommand("drawing.note", tr("N&ote"), tr("Put text on the sheet"), "note",
                         DrawingWorkspace::Tool::Note);
         c.aliases = {tr("text"), tr("label")};
@@ -387,6 +413,15 @@ void MainWindow::createDrawingToolbar() {
           "drawing.break", "sketch.dimension", "drawing.note", "drawing.balloon"}) {
         toolbar->addAction(action(id));
     }
+    auto* symbols = new QToolButton(toolbar);
+    symbols->setObjectName(QStringLiteral("symbolsButton"));
+    symbols->setText(tr("Symbol"));
+    symbols->setToolTip(tr("Add a tolerance, a datum, a surface finish, or a weld symbol"));
+    symbols->setIcon(icon(QStringLiteral("tolerance")));
+    symbols->setPopupMode(QToolButton::InstantPopup);
+    symbols->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    symbols->setMenu(m_menuBar->findChild<QMenu*>(QStringLiteral("menu.addSymbol")));
+    toolbar->addWidget(symbols);
     toolbar->addSeparator();
     toolbar->addAction(action("drawing.exportPdf"));
     toolbar->addAction(action("drawing.exportDxf"));

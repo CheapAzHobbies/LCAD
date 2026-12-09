@@ -1243,6 +1243,41 @@ const QHash<QString, Drawing>& drawings() {
              i.poly({{10, 5}, {10, 10.5}, {8.5, 11.5}, {11.5, 12.5}, {10, 13.5}, {10, 19}}, false);
              i.poly({{14, 5}, {14, 10.5}, {12.5, 11.5}, {15.5, 12.5}, {14, 13.5}, {14, 19}}, false);
          }},
+        {QStringLiteral("tolerance"),
+         [](const Ink& i) {
+             // A feature control frame: three boxes, the first with the sign of position.
+             i.p.drawRect(QRectF(2.5, 7.5, 19, 9));
+             i.line(10.5, 7.5, 10.5, 16.5);
+             i.line(17, 7.5, 17, 16.5);
+             i.ellipse(6.5, 12, 2, 2);
+             i.line(3.8, 12, 9.2, 12);
+             i.line(6.5, 9.3, 6.5, 14.7);
+             i.line(12.5, 12, 15, 12);
+         }},
+        {QStringLiteral("datum"),
+         [](const Ink& i) {
+             // A datum's box, and the filled triangle it stands on.
+             i.p.drawRect(QRectF(7, 2.5, 10, 9));
+             i.line(12, 11.5, 12, 15.5);
+             i.fill({{7.5, 20.5}, {16.5, 20.5}, {12, 15.5}});
+             i.poly({{7.5, 20.5}, {16.5, 20.5}, {12, 15.5}});
+             i.poly({{9.5, 9.5}, {12, 4.5}, {14.5, 9.5}}, false);
+         }},
+        {QStringLiteral("finish"),
+         [](const Ink& i) {
+             // The check mark of a surface finish, closed for machined, on a surface.
+             i.line(2.5, 20.5, 21.5, 20.5);
+             i.poly({{6, 13}, {9.5, 20}, {16, 6.5}, {21.5, 6.5}}, false);
+             i.line(6, 13, 12.9, 13);
+         }},
+        {QStringLiteral("weld"),
+         [](const Ink& i) {
+             // An arrow to a joint, the reference line, and a fillet weld's triangle under it.
+             i.line(9, 9, 21.5, 9);
+             i.line(9, 9, 4, 19);
+             i.fill({{2.8, 21.5}, {3.3, 17.2}, {5.9, 18.5}});
+             i.poly({{13, 9}, {13, 15}, {19, 9}}, false);
+         }},
         {QStringLiteral("note"),
          [](const Ink& i) {
              // Lines of text.

@@ -79,6 +79,53 @@ constexpr std::array<std::pair<ExplodeDirection, const char*>, 4> explodeDirecti
     {ExplodeDirection::Z, "z"},
 }};
 
+constexpr std::array<std::pair<SymbolKind, const char*>, 5> symbolKinds{{
+    {SymbolKind::None, "none"},
+    {SymbolKind::FeatureControl, "featureControl"},
+    {SymbolKind::Datum, "datum"},
+    {SymbolKind::SurfaceFinish, "surfaceFinish"},
+    {SymbolKind::Weld, "weld"},
+}};
+
+constexpr std::array<std::pair<GeometricCharacteristic, const char*>, 14> characteristics{{
+    {GeometricCharacteristic::Straightness, "straightness"},
+    {GeometricCharacteristic::Flatness, "flatness"},
+    {GeometricCharacteristic::Circularity, "circularity"},
+    {GeometricCharacteristic::Cylindricity, "cylindricity"},
+    {GeometricCharacteristic::LineProfile, "lineProfile"},
+    {GeometricCharacteristic::SurfaceProfile, "surfaceProfile"},
+    {GeometricCharacteristic::Angularity, "angularity"},
+    {GeometricCharacteristic::Perpendicularity, "perpendicularity"},
+    {GeometricCharacteristic::Parallelism, "parallelism"},
+    {GeometricCharacteristic::Position, "position"},
+    {GeometricCharacteristic::Concentricity, "concentricity"},
+    {GeometricCharacteristic::Symmetry, "symmetry"},
+    {GeometricCharacteristic::CircularRunout, "circularRunout"},
+    {GeometricCharacteristic::TotalRunout, "totalRunout"},
+}};
+
+constexpr std::array<std::pair<MaterialCondition, const char*>, 3> materialConditions{{
+    {MaterialCondition::None, "none"},
+    {MaterialCondition::Maximum, "maximum"},
+    {MaterialCondition::Least, "least"},
+}};
+
+constexpr std::array<std::pair<SurfaceProcess, const char*>, 3> surfaceProcesses{{
+    {SurfaceProcess::Any, "any"},
+    {SurfaceProcess::Machined, "machined"},
+    {SurfaceProcess::NotMachined, "notMachined"},
+}};
+
+constexpr std::array<std::pair<WeldKind, const char*>, 7> weldKinds{{
+    {WeldKind::Fillet, "fillet"},
+    {WeldKind::SquareGroove, "squareGroove"},
+    {WeldKind::VGroove, "vGroove"},
+    {WeldKind::BevelGroove, "bevelGroove"},
+    {WeldKind::Plug, "plug"},
+    {WeldKind::Spot, "spot"},
+    {WeldKind::Seam, "seam"},
+}};
+
 constexpr std::array<std::pair<ToolKind, const char*>, 3> toolKinds{{
     {ToolKind::FlatEndMill, "flat"},
     {ToolKind::BallEndMill, "ball"},
@@ -190,6 +237,37 @@ const char* toString(ExplodeDirection direction) {
 }
 bool explodeDirectionFromString(const std::string& name, ExplodeDirection& direction) {
     return kindIn(explodeDirections, name, direction);
+}
+const char* toString(SymbolKind kind) {
+    return nameIn(symbolKinds, kind);
+}
+bool symbolKindFromString(const std::string& name, SymbolKind& kind) {
+    return kindIn(symbolKinds, name, kind);
+}
+const char* toString(GeometricCharacteristic characteristic) {
+    return nameIn(characteristics, characteristic);
+}
+bool geometricCharacteristicFromString(const std::string& name,
+                                       GeometricCharacteristic& characteristic) {
+    return kindIn(characteristics, name, characteristic);
+}
+const char* toString(MaterialCondition condition) {
+    return nameIn(materialConditions, condition);
+}
+bool materialConditionFromString(const std::string& name, MaterialCondition& condition) {
+    return kindIn(materialConditions, name, condition);
+}
+const char* toString(SurfaceProcess process) {
+    return nameIn(surfaceProcesses, process);
+}
+bool surfaceProcessFromString(const std::string& name, SurfaceProcess& process) {
+    return kindIn(surfaceProcesses, name, process);
+}
+const char* toString(WeldKind kind) {
+    return nameIn(weldKinds, kind);
+}
+bool weldKindFromString(const std::string& name, WeldKind& kind) {
+    return kindIn(weldKinds, name, kind);
 }
 const char* toString(ToolKind kind) {
     return nameIn(toolKinds, kind);

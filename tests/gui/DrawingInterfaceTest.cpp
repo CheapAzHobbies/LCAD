@@ -19,8 +19,10 @@
 #include <QComboBox>
 #include <QDoubleSpinBox>
 #include <QFile>
+#include <QGroupBox>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMenu>
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QSettings>
@@ -28,6 +30,7 @@
 #include <QTemporaryDir>
 #include <QTest>
 #include <QToolBar>
+#include <QToolButton>
 
 #include <algorithm>
 #include <cmath>
@@ -79,6 +82,7 @@ private slots:
     void aSheetGetsDimensionsByClickingWhatTheyMeasure();
     void sectionsDetailsAndNotesAreAddedAndMoved();
     void auxiliaryAndBrokenViewsAreAddedByClicks();
+    void symbolsAreAddedAndChangedInThePanel();
     void theTitleBlockAndTheSheetAreChangedInThePanel();
     void aSheetFollowsTheModelAndUndo();
     void aDrawingIsExportedSavedAndReopened();
@@ -476,6 +480,116 @@ void DrawingInterfaceTest::auxiliaryAndBrokenViewsAreAddedByClicks() {
     QCOMPARE(window.drawings()->panel()->promptText(),
              QStringLiteral("Click a view where what is left out starts"));
     window.drawings()->setTool(DrawingWorkspace::Tool::Select);
+}
+
+void DrawingInterfaceTest::symbolsAreAddedAndChangedInThePanel() {
+    MainWindow window;
+    show(window);
+    window.document()->addBody("Plate", plate());
+    window.setWorkspace(Workspace::Drawing);
+    QTRY_VERIFY(!window.drawings()->view()->sheet().views.empty());
+    window.drawings()->view()->fit();
+    SheetView* view = window.drawings()->view();
+    const lcad::drawing::ViewBox front = boxOf(window, ViewKind::Front);
+    const auto notes = [&window] { return window.drawings()->drawing()->notes; };
+    auto* panel = window.drawings()->panel();
+    auto* symbolBox = panel->findChild<QGroupBox*>(QStringLiteral("symbolBox"));
+    QVERIFY(symbolBox != nullptr);
+    QVERIFY(!symbolBox->isVisible());
+
+    // The Symbol button offers the four.
+    auto* symbols = window.findChild<QToolButton*>(QStringLiteral("symbolsButton"));
+    QVERIFY(symbols != nullptr);
+    QVERIFY(symbols->menu() != nullptr);
+    QCOMPARE(symbols->menu()->actions().size(), 4);
+
+    // A datum on the top of the plate, its letter over it.
+    QVERIFY(trigger(window, "drawing.datum"));
+    click(window, {front.x, front.top});
+    QCOMPARE(window.drawings()->tool(), DrawingWorkspace::Tool::Datum);
+    click(window, {front.x, front.top + 20.0});
+    QCOMPARE(window.drawings()->tool(), DrawingWorkspace::Tool::Select);
+    QCOMPARE(notes().size(), std::size_t{1});
+    QCOMPARE(notes()[0].symbol, lcad::document::SymbolKind::Datum);
+    QCOMPARE(notes()[0].text, std::string("A"));
+    QVERIFY(action(window, "edit.undo")->text().contains(QStringLiteral("Datum")));
+    QVERIFY(symbolBox->isVisible());
+    QCOMPARE(symbolBox->title(), QStringLiteral("Datum"));
+    // The next is B.
+    QVERIFY(trigger(window, "drawing.datum"));
+    click(window, {front.left, front.y});
+    click(window, {front.left - 20.0, front.y});
+    QCOMPARE(notes().back().text, std::string("B"));
+
+    // A feature control frame on the top: flatness 0.1 to start, then position to A and B.
+    QVERIFY(trigger(window, "drawing.featureControl"));
+    click(window, {front.x + 5.0, front.top});
+    click(window, {front.right + 10.0, front.top + 25.0});
+    QCOMPARE(notes().back().symbol, lcad::document::SymbolKind::FeatureControl);
+    QCOMPARE(notes().back().characteristic, lcad::document::GeometricCharacteristic::Flatness);
+    QCOMPARE(symbolBox->title(), QStringLiteral("Feature control frame"));
+    auto* characteristic = panel->findChild<QComboBox*>(QStringLiteral("symbolCharacteristic"));
+    auto* tolerance = panel->findChild<QLineEdit*>(QStringLiteral("symbolTolerance"));
+    auto* diametral = panel->findChild<QCheckBox*>(QStringLiteral("symbolDiametral"));
+    auto* datums = panel->findChild<QLineEdit*>(QStringLiteral("symbolDatums"));
+    QVERIFY(characteristic->isVisible());
+    QVERIFY(!panel->findChild<QComboBox*>(QStringLiteral("symbolWeld"))->isVisible());
+    characteristic->setCurrentIndex(characteristic->findText(QStringLiteral("Position")));
+    emit characteristic->activated(characteristic->currentIndex());
+    tolerance->setText(QStringLiteral("0.05"));
+    emit tolerance->editingFinished();
+    diametral->setChecked(true);
+    datums->setText(QStringLiteral("a, b"));
+    emit datums->editingFinished();
+    const auto frame = notes().back();
+    QCOMPARE(frame.characteristic, lcad::document::GeometricCharacteristic::Position);
+    QCOMPARE(frame.tolerance, std::string("0.05"));
+    QVERIFY(frame.diametral);
+    QCOMPARE(frame.datums, (std::vector<std::string>{"A", "B"}));
+    QVERIFY(std::any_of(view->sheet().labels.begin(), view->sheet().labels.end(),
+                        [](const lcad::drawing::Label& label) { return label.text == "Ø0.05"; }));
+    QVERIFY(action(window, "edit.undo")->text().contains(QStringLiteral("Datums")));
+
+    // A surface finish, and a weld, each with its own fields.
+    QVERIFY(trigger(window, "drawing.surfaceFinish"));
+    click(window, {front.x - 10.0, front.bottom});
+    click(window, {front.x - 25.0, front.bottom - 20.0});
+    QCOMPARE(notes().back().symbol, lcad::document::SymbolKind::SurfaceFinish);
+    auto* text = panel->findChild<QLineEdit*>(QStringLiteral("symbolText"));
+    QVERIFY(text->isVisible());
+    QCOMPARE(text->text(), QStringLiteral("Ra 3.2"));
+    text->setText(QStringLiteral("Ra 0.8"));
+    emit text->editingFinished();
+    QCOMPARE(notes().back().text, std::string("Ra 0.8"));
+    QVERIFY(panel->findChild<QComboBox*>(QStringLiteral("symbolProcess"))->isVisible());
+
+    QVERIFY(trigger(window, "drawing.weld"));
+    click(window, {front.right, front.bottom + 2.0});
+    click(window, {front.right + 15.0, front.bottom - 25.0});
+    QCOMPARE(notes().back().symbol, lcad::document::SymbolKind::Weld);
+    auto* weld = panel->findChild<QComboBox*>(QStringLiteral("symbolWeld"));
+    QVERIFY(weld->isVisible());
+    weld->setCurrentIndex(weld->findText(QStringLiteral("V groove")));
+    emit weld->activated(weld->currentIndex());
+    panel->findChild<QCheckBox*>(QStringLiteral("symbolAllAround"))->setChecked(true);
+    QCOMPARE(notes().back().weld, lcad::document::WeldKind::VGroove);
+    QVERIFY(notes().back().allAround);
+    QTest::qWait(50);
+    keepFrame(window.grab().toImage(), "drawing-symbols");
+
+    // A symbol is picked by a click on it, moved, and deleted as a note is.
+    window.drawings()->view()->setSelected({});
+    const auto placed = std::find_if(
+        view->sheet().notes.begin(), view->sheet().notes.end(),
+        [&frame](const lcad::drawing::PlacedNote& note) { return note.id == frame.id; });
+    QVERIFY(placed != view->sheet().notes.end());
+    click(window, {(placed->left + placed->right) / 2.0, (placed->bottom + placed->top) / 2.0});
+    QCOMPARE(view->selected().kind, SheetView::Selected::Kind::Note);
+    QCOMPARE(view->selected().id, frame.id);
+    QVERIFY(symbolBox->isVisible());
+    QVERIFY(trigger(window, "edit.delete"));
+    QCOMPARE(notes().size(), std::size_t{4});
+    QVERIFY(!symbolBox->isVisible());
 }
 
 void DrawingInterfaceTest::theTitleBlockAndTheSheetAreChangedInThePanel() {

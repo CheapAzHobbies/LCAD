@@ -2509,6 +2509,10 @@ void MainWindow::createTopBar() {
     sheet->addSeparator();
     sheet->addActions(
         {action("sketch.dimension"), action("drawing.note"), action("drawing.balloon")});
+    QMenu* addSymbol = sheet->addMenu(tr("Add &Symbol"));
+    addSymbol->setObjectName(QStringLiteral("menu.addSymbol"));
+    addSymbol->addActions({action("drawing.featureControl"), action("drawing.datum"),
+                           action("drawing.surfaceFinish"), action("drawing.weld")});
     sheet->addSeparator();
     sheet->addActions({action("drawing.exportPdf"), action("drawing.exportDxf")});
     m_menuBar->insertMenu(window->menuAction(), sheet);

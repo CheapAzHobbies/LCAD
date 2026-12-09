@@ -154,7 +154,66 @@ struct DrawingDimension {
     friend bool operator==(const DrawingDimension&, const DrawingDimension&) = default;
 };
 
-/// Text anywhere on a sheet, or a balloon.
+/// A mark of the drawing standards that a note can be, instead of text.
+enum class SymbolKind {
+    None,
+    /// A feature control frame of geometric tolerancing: in boxes, what is controlled, by how
+    /// much, and the datums it is measured from.
+    FeatureControl,
+    /// The letter of a datum, in a box, on a filled triangle at what it names.
+    Datum,
+    /// How smooth a surface has to be: a check mark, with its roughness over it.
+    SurfaceFinish,
+    /// A weld: an arrow to the joint, and the weld's sign on a line from it.
+    Weld,
+};
+
+[[nodiscard]] const char* toString(SymbolKind kind);
+[[nodiscard]] bool symbolKindFromString(const std::string& name, SymbolKind& kind);
+
+/// What a feature control frame controls.
+enum class GeometricCharacteristic {
+    Straightness,
+    Flatness,
+    Circularity,
+    Cylindricity,
+    LineProfile,
+    SurfaceProfile,
+    Angularity,
+    Perpendicularity,
+    Parallelism,
+    Position,
+    Concentricity,
+    Symmetry,
+    CircularRunout,
+    TotalRunout,
+};
+
+[[nodiscard]] const char* toString(GeometricCharacteristic characteristic);
+[[nodiscard]] bool geometricCharacteristicFromString(const std::string& name,
+                                                     GeometricCharacteristic& characteristic);
+
+/// At which size of a feature its tolerance holds: at any, at the most material (a pin at its
+/// largest, a hole at its smallest), or at the least.
+enum class MaterialCondition { None, Maximum, Least };
+
+[[nodiscard]] const char* toString(MaterialCondition condition);
+[[nodiscard]] bool materialConditionFromString(const std::string& name,
+                                               MaterialCondition& condition);
+
+/// How a surface may be made: any way, by taking material off (machined), or without (left as
+/// cast or rolled).
+enum class SurfaceProcess { Any, Machined, NotMachined };
+
+[[nodiscard]] const char* toString(SurfaceProcess process);
+[[nodiscard]] bool surfaceProcessFromString(const std::string& name, SurfaceProcess& process);
+
+enum class WeldKind { Fillet, SquareGroove, VGroove, BevelGroove, Plug, Spot, Seam };
+
+[[nodiscard]] const char* toString(WeldKind kind);
+[[nodiscard]] bool weldKindFromString(const std::string& name, WeldKind& kind);
+
+/// Text anywhere on a sheet, a balloon, or a symbol.
 struct DrawingNote {
     ObjectId id;
     std::string text;
@@ -170,6 +229,29 @@ struct DrawingNote {
     ObjectId view;
     double leaderX = 0.0;
     double leaderY = 0.0;
+
+    /// A symbol, at (x, y), with a leader to the point of a view if it has a view, as a
+    /// balloon's. Its letters are `height` tall. (x, y) is where its leader leaves it: the left
+    /// of a feature control frame, halfway up; the middle of a datum's box; the point of a
+    /// surface finish's check mark; the start of a weld's line.
+    SymbolKind symbol = SymbolKind::None;
+    /// For a feature control frame. `text` is not used.
+    GeometricCharacteristic characteristic = GeometricCharacteristic::Flatness;
+    /// "0.05". With `diametral`, the zone is round, and it is written after "Ø".
+    std::string tolerance;
+    bool diametral = false;
+    MaterialCondition condition = MaterialCondition::None;
+    /// The letters of the datums, the first first: "A", "B", "C". At most three.
+    std::vector<std::string> datums;
+    /// For a datum, `text` is its letter. For a surface finish, `text` is its roughness, "Ra 1.6".
+    SurfaceProcess process = SurfaceProcess::Machined;
+    /// For a weld, `text` is its size, "6". It is on the side of the arrow, under the line, unless
+    /// `otherSide`; `allAround` goes all the way round the joint; a field weld is made where the
+    /// parts are put together, not in the shop.
+    WeldKind weld = WeldKind::Fillet;
+    bool otherSide = false;
+    bool allAround = false;
+    bool fieldWeld = false;
 
     friend bool operator==(const DrawingNote&, const DrawingNote&) = default;
 };

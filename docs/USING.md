@@ -777,6 +777,25 @@ in the model.
   click near each. Select a dimension to add a tolerance after its value, or to set how far it stands
   off.
 - **A note:** choose Note, click, type, and press Enter.
+- **Symbols:** the Symbol button (or Drawing > Add Symbol) has a feature control frame, a datum
+  identifier, a surface finish, and a weld symbol. Click what the symbol is about in a view, then
+  where it goes; it gets a leader to that point, which follows the view, and is set in the panel.
+  - A **feature control frame** says how flat, round, square, or in place something has to be:
+    choose what it controls (straightness, flatness, circularity, cylindricity, the profile of a
+    line or of a surface, angularity, perpendicularity, parallelism, position, concentricity,
+    symmetry, circular or total runout), the tolerance, whether its zone is round (Ø), whether
+    it holds at the most or the least material, and the datums it is measured from, up to three,
+    as letters: "A B C".
+  - A **datum identifier** names an edge or a face by a letter, in a box on a filled triangle.
+    Each one gets the next letter, without I, O, or Q.
+  - A **surface finish** gives the roughness ("Ra 1.6") over the check mark, and whether the
+    surface is machined (closed across), not machined (a circle in it), or made any way.
+  - A **weld symbol** has an arrow to the joint, and on a line from it the weld (fillet, square,
+    V, or bevel groove, plug, spot, or seam) with its size: under the line for the side the arrow
+    points to, over it for the other side. All around puts a circle where the arrow meets the
+    line, and a field weld a flag.
+
+  Symbols are picked, moved, and deleted as notes are.
 - Delete removes what is selected. A view goes with the sections, details, and auxiliary views
   taken from it.
 

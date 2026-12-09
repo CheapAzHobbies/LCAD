@@ -41,6 +41,12 @@ public:
         Auxiliary,
         /// Click a view where what is left out starts, and then where it ends.
         Break,
+        /// Symbols: click what one points to in a view, then where it goes. Its values are set
+        /// in the panel.
+        FeatureControl,
+        Datum,
+        SurfaceFinish,
+        Weld,
     };
 
     explicit DrawingWorkspace(QWidget* parent);
@@ -92,6 +98,9 @@ private:
     void clickBalloon(const drawing::Point2D& at);
     void clickAuxiliary(const drawing::Point2D& at);
     void clickBreak(const drawing::Point2D& at);
+    void clickSymbol(const drawing::Point2D& at);
+    /// The next datum letter the drawing does not have.
+    [[nodiscard]] std::string nextDatum() const;
     [[nodiscard]] const drawing::ViewBox* viewAt(const drawing::Point2D& at) const;
 
     document::Document* m_document = nullptr;

@@ -1465,9 +1465,35 @@ nlohmann::ordered_json writeDrawing(const Drawing& drawing) {
                           {"height", note.height}};
         if (note.balloon) {
             item["balloon"] = true;
+        }
+        if (note.symbol != SymbolKind::None) {
+            item["symbol"] = toString(note.symbol);
+        }
+        if (note.balloon || (note.symbol != SymbolKind::None && note.view.isValid())) {
             item["view"] = note.view.value;
             item["leaderX"] = note.leaderX;
             item["leaderY"] = note.leaderY;
+        }
+        switch (note.symbol) {
+        case SymbolKind::FeatureControl:
+            item["characteristic"] = toString(note.characteristic);
+            item["tolerance"] = note.tolerance;
+            item["diametral"] = note.diametral;
+            item["condition"] = toString(note.condition);
+            item["datums"] = note.datums;
+            break;
+        case SymbolKind::SurfaceFinish:
+            item["process"] = toString(note.process);
+            break;
+        case SymbolKind::Weld:
+            item["weld"] = toString(note.weld);
+            item["otherSide"] = note.otherSide;
+            item["allAround"] = note.allAround;
+            item["fieldWeld"] = note.fieldWeld;
+            break;
+        case SymbolKind::None:
+        case SymbolKind::Datum:
+            break;
         }
         out["notes"].push_back(std::move(item));
     }
@@ -1580,10 +1606,48 @@ Drawing readDrawing(const json& entry, const std::filesystem::path& path) {
             if (item.contains("balloon")) {
                 note.balloon = boolMember(item, "balloon", at, path);
             }
-            if (note.balloon) {
+            if (item.contains("symbol")) {
+                note.symbol =
+                    kindMember<SymbolKind>(item, "symbol", symbolKindFromString, at, path);
+            }
+            if (note.balloon || (note.symbol != SymbolKind::None && item.contains("view"))) {
                 note.view = ObjectId{idMember(item, "view", at, path)};
                 note.leaderX = numberMember(item, "leaderX", at, path);
                 note.leaderY = numberMember(item, "leaderY", at, path);
+            }
+            switch (note.symbol) {
+            case SymbolKind::FeatureControl: {
+                note.characteristic = kindMember<GeometricCharacteristic>(
+                    item, "characteristic", geometricCharacteristicFromString, at, path);
+                note.tolerance = stringMember(item, "tolerance", at, path);
+                note.diametral = boolMember(item, "diametral", at, path);
+                note.condition = kindMember<MaterialCondition>(
+                    item, "condition", materialConditionFromString, at, path);
+                if (!item.contains("datums") || !item["datums"].is_array() ||
+                    item["datums"].size() > 3) {
+                    damaged(path, at + " has no list of at most three datums");
+                }
+                for (const json& datum : item["datums"]) {
+                    if (!datum.is_string()) {
+                        damaged(path, "a datum of " + at + " is not a letter");
+                    }
+                    note.datums.push_back(datum.get<std::string>());
+                }
+                break;
+            }
+            case SymbolKind::SurfaceFinish:
+                note.process =
+                    kindMember<SurfaceProcess>(item, "process", surfaceProcessFromString, at, path);
+                break;
+            case SymbolKind::Weld:
+                note.weld = kindMember<WeldKind>(item, "weld", weldKindFromString, at, path);
+                note.otherSide = boolMember(item, "otherSide", at, path);
+                note.allAround = boolMember(item, "allAround", at, path);
+                note.fieldWeld = boolMember(item, "fieldWeld", at, path);
+                break;
+            case SymbolKind::None:
+            case SymbolKind::Datum:
+                break;
             }
             drawing.notes.push_back(std::move(note));
         }

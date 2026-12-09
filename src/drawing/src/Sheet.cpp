@@ -659,6 +659,358 @@ std::string compactNumber(double value, int decimals) {
     return out;
 }
 
+// What a symbol takes up on the sheet, as it is drawn.
+struct Extent {
+    bool any = false;
+    double left = 0.0;
+    double bottom = 0.0;
+    double right = 0.0;
+    double top = 0.0;
+
+    void take(const Point2D& p) {
+        if (!any) {
+            left = right = p.x;
+            bottom = top = p.y;
+            any = true;
+            return;
+        }
+        left = std::min(left, p.x);
+        right = std::max(right, p.x);
+        bottom = std::min(bottom, p.y);
+        top = std::max(top, p.y);
+    }
+};
+
+// Draws the strokes and labels of a symbol, and keeps what they take up.
+struct SymbolPen {
+    Sheet& sheet;
+    Extent extent;
+
+    void line(const Point2D& a, const Point2D& b) {
+        sheet.strokes.push_back(lineOf(Pen::Dimension, a, b));
+        extent.take(a);
+        extent.take(b);
+    }
+    void polyline(std::vector<Point2D> points, bool closed = false) {
+        if (closed && !points.empty()) {
+            points.push_back(points.front());
+        }
+        for (const Point2D& p : points) {
+            extent.take(p);
+        }
+        Stroke stroke;
+        stroke.pen = Pen::Dimension;
+        stroke.points = std::move(points);
+        sheet.strokes.push_back(std::move(stroke));
+    }
+    void circle(const Point2D& center, double radius) {
+        sheet.strokes.push_back(circleOf(Pen::Dimension, center, radius));
+        extent.take({center.x - radius, center.y - radius});
+        extent.take({center.x + radius, center.y + radius});
+    }
+    void arc(const Point2D& center, double radius, double from, double to) {
+        Stroke stroke;
+        stroke.pen = Pen::Dimension;
+        stroke.isArc = true;
+        stroke.center = center;
+        stroke.radius = radius;
+        stroke.startAngle = from;
+        stroke.endAngle = to;
+        const int pieces = 24;
+        for (int i = 0; i <= pieces; ++i) {
+            const double angle = from + (to - from) * i / pieces;
+            const Point2D p{center.x + radius * std::cos(angle),
+                            center.y + radius * std::sin(angle)};
+            stroke.points.push_back(p);
+            extent.take(p);
+        }
+        sheet.strokes.push_back(std::move(stroke));
+    }
+    void fill(std::vector<Point2D> corners) {
+        for (const Point2D& p : corners) {
+            extent.take(p);
+        }
+        sheet.filled.push_back({std::move(corners)});
+    }
+    // A filled arrowhead `size` long at `tip`, pointing along `direction`.
+    void arrow(const Point2D& tip, const Point2D& direction, double size) {
+        const double length = lengthOf(direction);
+        if (length < 1e-9) {
+            return;
+        }
+        const Point2D d = direction * (1.0 / length);
+        const Point2D n{-d.y, d.x};
+        const Point2D back = tip - d * size;
+        fill({tip, back + n * (size / 3.0), back - n * (size / 3.0)});
+    }
+    // Text with its capitals `height` tall, its baseline at `at`.
+    void text(const std::string& words, const Point2D& at, double height,
+              Label::Align align = Label::Align::Left) {
+        if (words.empty()) {
+            return;
+        }
+        addLabel(sheet, words, at, height, align);
+        const double wide = textWidth(words, height);
+        const double left = align == Label::Align::Left     ? at.x
+                            : align == Label::Align::Center ? at.x - wide / 2.0
+                                                            : at.x - wide;
+        extent.take({left, at.y});
+        extent.take({left + wide, at.y + height});
+    }
+};
+
+// The sign of a geometric characteristic, in a square `2 * size` wide about `c`.
+void drawCharacteristic(SymbolPen& pen, document::GeometricCharacteristic characteristic,
+                        const Point2D& c, double size) {
+    using document::GeometricCharacteristic;
+    const double s = size;
+    const auto at = [&c, s](double x, double y) { return Point2D{c.x + x * s, c.y + y * s}; };
+    switch (characteristic) {
+    case GeometricCharacteristic::Straightness:
+        pen.line(at(-1.0, 0.0), at(1.0, 0.0));
+        break;
+    case GeometricCharacteristic::Flatness:
+        pen.polyline({at(-1.0, -0.4), at(0.5, -0.4), at(1.0, 0.4), at(-0.5, 0.4)}, true);
+        break;
+    case GeometricCharacteristic::Circularity:
+        pen.circle(c, 0.75 * s);
+        break;
+    case GeometricCharacteristic::Cylindricity: {
+        const double r = 0.55;
+        pen.circle(c, r * s);
+        const Point2D u{std::cos(70.0 * pi / 180.0), std::sin(70.0 * pi / 180.0)};
+        const Point2D n{-u.y, u.x};
+        for (const double side : {-1.0, 1.0}) {
+            const Point2D touch = c + n * (side * r * s);
+            pen.line(touch - u * (0.95 * s), touch + u * (0.95 * s));
+        }
+        break;
+    }
+    case GeometricCharacteristic::LineProfile:
+        pen.arc(at(0.0, -0.4), 0.8 * s, 0.0, pi);
+        break;
+    case GeometricCharacteristic::SurfaceProfile:
+        pen.arc(at(0.0, -0.4), 0.8 * s, 0.0, pi);
+        pen.line(at(-0.8, -0.4), at(0.8, -0.4));
+        break;
+    case GeometricCharacteristic::Angularity:
+        pen.polyline({at(1.0, -0.6), at(-1.0, -0.6),
+                      at(-1.0 + 2.0 * std::cos(pi / 6.0), -0.6 + 2.0 * std::sin(pi / 6.0))});
+        break;
+    case GeometricCharacteristic::Perpendicularity:
+        pen.line(at(-1.0, -0.7), at(1.0, -0.7));
+        pen.line(at(0.0, -0.7), at(0.0, 0.9));
+        break;
+    case GeometricCharacteristic::Parallelism:
+        pen.line(at(-0.7, -0.8), at(0.0, 0.8));
+        pen.line(at(0.0, -0.8), at(0.7, 0.8));
+        break;
+    case GeometricCharacteristic::Position:
+        pen.circle(c, 0.6 * s);
+        pen.line(at(-1.0, 0.0), at(1.0, 0.0));
+        pen.line(at(0.0, -1.0), at(0.0, 1.0));
+        break;
+    case GeometricCharacteristic::Concentricity:
+        pen.circle(c, 0.35 * s);
+        pen.circle(c, 0.75 * s);
+        break;
+    case GeometricCharacteristic::Symmetry:
+        pen.line(at(-1.0, 0.0), at(1.0, 0.0));
+        pen.line(at(-0.6, 0.45), at(0.6, 0.45));
+        pen.line(at(-0.6, -0.45), at(0.6, -0.45));
+        break;
+    case GeometricCharacteristic::CircularRunout:
+        pen.line(at(-0.6, -0.8), at(0.45, 0.6));
+        pen.arrow(at(0.6, 0.8), {0.6, 0.8}, 0.7 * s);
+        break;
+    case GeometricCharacteristic::TotalRunout:
+        for (const double x : {-0.35, 0.35}) {
+            pen.line(at(x - 0.45, -0.8), at(x + 0.3, 0.4));
+            pen.arrow(at(x + 0.45, 0.6), {0.45, 0.6}, 0.6 * s);
+        }
+        pen.line(at(-0.8, -0.8), at(-0.1, -0.8));
+        break;
+    }
+}
+
+// A feature control frame, its left side halfway up at `at`.
+void drawFeatureControl(SymbolPen& pen, const document::DrawingNote& note) {
+    const double h = note.height;
+    const Point2D at{note.x, note.y};
+    const double bottom = at.y - h;
+    const double top = at.y + h;
+    const double baseline = at.y - h / 2.0;
+    std::vector<double> walls{at.x, at.x + 2.0 * h};
+    drawCharacteristic(pen, note.characteristic, {at.x + h, at.y}, 0.6 * h);
+
+    // The tolerance: Ø, the value, and the material condition in a circle.
+    const std::string value = (note.diametral ? std::string("Ø") : std::string()) + note.tolerance;
+    double x = walls.back() + 0.6 * h;
+    pen.text(value, {x, baseline}, h);
+    x += textWidth(value, h);
+    if (note.condition != document::MaterialCondition::None) {
+        const double r = 0.75 * h;
+        x += 0.3 * h + r;
+        pen.circle({x, at.y}, r);
+        pen.text(note.condition == document::MaterialCondition::Maximum ? "M" : "L",
+                 {x, at.y - 0.4 * h}, 0.8 * h, Label::Align::Center);
+        x += r;
+    }
+    walls.push_back(std::max(x + 0.6 * h, walls.back() + 2.0 * h));
+
+    for (const std::string& datum : note.datums) {
+        const double wide = std::max(2.0 * h, textWidth(datum, h) + 1.2 * h);
+        pen.text(datum, {walls.back() + wide / 2.0, baseline}, h, Label::Align::Center);
+        walls.push_back(walls.back() + wide);
+    }
+    pen.polyline({{walls.front(), bottom},
+                  {walls.back(), bottom},
+                  {walls.back(), top},
+                  {walls.front(), top}},
+                 true);
+    for (std::size_t i = 1; i + 1 < walls.size(); ++i) {
+        pen.line({walls[i], bottom}, {walls[i], top});
+    }
+}
+
+// A datum's letter in a box about `(x, y)`.
+void drawDatum(SymbolPen& pen, const document::DrawingNote& note) {
+    const double h = note.height;
+    const double half = std::max(h, textWidth(note.text, h) / 2.0 + 0.6 * h);
+    pen.polyline({{note.x - half, note.y - h},
+                  {note.x + half, note.y - h},
+                  {note.x + half, note.y + h},
+                  {note.x - half, note.y + h}},
+                 true);
+    pen.text(note.text, {note.x, note.y - h / 2.0}, h, Label::Align::Center);
+}
+
+// A surface finish's check mark, its point at `(x, y)`.
+void drawSurfaceFinish(SymbolPen& pen, const document::DrawingNote& note) {
+    const double h = note.height;
+    const Point2D tip{note.x, note.y};
+    const double a = 1.4 * h;
+    const Point2D shortEnd = tip + Point2D{-0.5 * a, std::sqrt(0.75) * a};
+    const Point2D longEnd = tip + Point2D{a, std::sqrt(3.0) * a};
+    pen.polyline({shortEnd, tip, longEnd});
+    switch (note.process) {
+    case document::SurfaceProcess::Machined:
+        // Closed across: material is taken off.
+        pen.line(shortEnd, tip + Point2D{0.5 * a, std::sqrt(0.75) * a});
+        break;
+    case document::SurfaceProcess::NotMachined:
+        // A circle in the V: left as it is.
+        pen.circle(tip + Point2D{0.0, 0.8 * a}, 0.4 * a);
+        break;
+    case document::SurfaceProcess::Any:
+        break;
+    }
+    if (!note.text.empty()) {
+        const double wide = textWidth(note.text, h) + 0.6 * h;
+        pen.line(longEnd, longEnd + Point2D{wide, 0.0});
+        pen.text(note.text, longEnd + Point2D{0.3 * h, -1.4 * h}, h);
+    }
+}
+
+// A weld: its line starting at `(x, y)` with the weld's sign on it.
+void drawWeld(SymbolPen& pen, const document::DrawingNote& note) {
+    const double h = note.height;
+    const Point2D start{note.x, note.y};
+    const double side = note.otherSide ? 1.0 : -1.0;
+    const double w = 1.6 * h;
+    const double sizeWide = textWidth(note.text, h);
+    const double sx = start.x + 1.2 * h + (sizeWide > 0.0 ? sizeWide + 0.4 * h : 0.0);
+    const double y = start.y;
+    const double length = std::max(sx + w + 1.5 * h - start.x, 6.0 * h);
+    pen.line(start, start + Point2D{length, 0.0});
+    if (!note.text.empty()) {
+        pen.text(note.text, {start.x + 1.0 * h, side > 0.0 ? y + 0.4 * h : y - 1.4 * h}, h);
+    }
+    const auto at = [&](double x, double up) { return Point2D{sx + x * w, y + side * up * w}; };
+    switch (note.weld) {
+    case document::WeldKind::Fillet:
+        // The upright side always on the left.
+        pen.polyline({at(0.0, 0.0), at(0.0, 1.0), at(1.0, 0.0)});
+        break;
+    case document::WeldKind::SquareGroove:
+        pen.line(at(0.3, 0.0), at(0.3, 0.8));
+        pen.line(at(0.7, 0.0), at(0.7, 0.8));
+        break;
+    case document::WeldKind::VGroove:
+        pen.polyline({at(0.0, 1.0), at(0.5, 0.0), at(1.0, 1.0)});
+        break;
+    case document::WeldKind::BevelGroove:
+        pen.polyline({at(0.2, 1.0), at(0.2, 0.0), at(0.9, 0.9)});
+        break;
+    case document::WeldKind::Plug:
+        pen.polyline({at(0.0, 0.0), at(0.0, 0.6), at(1.0, 0.6), at(1.0, 0.0)});
+        break;
+    case document::WeldKind::Spot:
+        pen.circle({sx + 0.5 * w, y}, 0.45 * w);
+        break;
+    case document::WeldKind::Seam:
+        pen.circle({sx + 0.5 * w, y}, 0.45 * w);
+        pen.line({sx - 0.1 * w, y + 0.15 * w}, {sx + 1.1 * w, y + 0.15 * w});
+        pen.line({sx - 0.1 * w, y - 0.15 * w}, {sx + 1.1 * w, y - 0.15 * w});
+        break;
+    }
+    if (note.allAround) {
+        pen.circle(start, 0.6 * h);
+    }
+    if (note.fieldWeld) {
+        // A flag on a staff, where the arrow meets the line.
+        pen.line(start, start + Point2D{0.0, 2.4 * h});
+        pen.fill({start + Point2D{0.0, 2.4 * h}, start + Point2D{1.3 * h, 2.0 * h},
+                  start + Point2D{0.0, 1.6 * h}});
+    }
+}
+
+// The leader of a symbol: from where it leaves the symbol to the point it marks.
+void drawSymbolLeader(SymbolPen& pen, const document::DrawingNote& note, const Extent& drawn,
+                      const Point2D& tip) {
+    const double h = note.height;
+    Point2D from{note.x, note.y};
+    switch (note.symbol) {
+    case document::SymbolKind::FeatureControl:
+        // From whichever end of the frame is nearer.
+        if (tip.x > drawn.right) {
+            from = {drawn.right, note.y};
+        }
+        break;
+    case document::SymbolKind::Datum: {
+        // From the side of the box toward the point, to a filled triangle standing on it.
+        const Point2D way = tip - from;
+        const bool upright = std::abs(way.y) * (drawn.right - drawn.left) >=
+                             std::abs(way.x) * (drawn.top - drawn.bottom);
+        if (upright) {
+            from = {note.x, way.y < 0.0 ? drawn.bottom : drawn.top};
+        } else {
+            from = {way.x < 0.0 ? drawn.left : drawn.right, note.y};
+        }
+        const Point2D d = from - tip;
+        const double length = lengthOf(d);
+        if (length < 1e-9) {
+            return;
+        }
+        const Point2D u = d * (1.0 / length);
+        const Point2D n{-u.y, u.x};
+        const double size = 0.9 * h;
+        pen.line(from, tip + u * size);
+        pen.fill({tip + n * (size * 0.6), tip - n * (size * 0.6), tip + u * size});
+        return;
+    }
+    case document::SymbolKind::SurfaceFinish:
+    case document::SymbolKind::Weld:
+    case document::SymbolKind::None:
+        break;
+    }
+    if (lengthOf(tip - from) < 1e-6) {
+        return;
+    }
+    pen.line(from, tip);
+    pen.arrow(tip, tip - from, 0.9 * h);
+}
+
 } // namespace
 
 SheetDimensions sheetDimensions(SheetSize size) {
@@ -693,6 +1045,14 @@ double fittingScale(double modelWidth, double modelHeight, double roomWidth, dou
         }
     }
     return 0.001;
+}
+
+double textWidth(const std::string& text, double height) {
+    // Letters, not bytes: Ø is two of those.
+    const auto letters = std::count_if(text.begin(), text.end(), [](char c) {
+        return (static_cast<unsigned char>(c) & 0xC0) != 0x80;
+    });
+    return static_cast<double>(letters) * height * 0.75;
 }
 
 double balloonRadius(const document::DrawingNote& note) {
@@ -1337,10 +1697,20 @@ struct SheetBuilder::Impl {
                                 " dimensions have lost what they measure, and are not shown.");
         }
         for (const document::DrawingNote& note : drawing.notes) {
-            if (!note.balloon) {
-                addLabel(sheet, note.text, {note.x, note.y}, note.height);
+            if (note.symbol != document::SymbolKind::None) {
+                addSymbol(sheet, note, placedViews);
                 continue;
             }
+            if (!note.balloon) {
+                addLabel(sheet, note.text, {note.x, note.y}, note.height);
+                sheet.notes.push_back({note.id, note.x, note.y,
+                                       note.x + textWidth(note.text, note.height),
+                                       note.y + note.height});
+                continue;
+            }
+            sheet.notes.push_back({note.id, note.x - balloonRadius(note),
+                                   note.y - balloonRadius(note), note.x + balloonRadius(note),
+                                   note.y + balloonRadius(note)});
             const Point2D center{note.x, note.y};
             const double radius = balloonRadius(note);
             sheet.strokes.push_back(circleOf(Pen::Dimension, center, radius));
@@ -1363,6 +1733,36 @@ struct SheetBuilder::Impl {
             sheet.strokes.push_back(circleOf(Pen::Dimension, tip, 0.5));
         }
         return sheet;
+    }
+
+    static void addSymbol(Sheet& sheet, const document::DrawingNote& note,
+                          const std::map<ObjectId, Placed>& placedViews) {
+        SymbolPen pen{sheet, {}};
+        switch (note.symbol) {
+        case document::SymbolKind::FeatureControl:
+            drawFeatureControl(pen, note);
+            break;
+        case document::SymbolKind::Datum:
+            drawDatum(pen, note);
+            break;
+        case document::SymbolKind::SurfaceFinish:
+            drawSurfaceFinish(pen, note);
+            break;
+        case document::SymbolKind::Weld:
+            drawWeld(pen, note);
+            break;
+        case document::SymbolKind::None:
+            return;
+        }
+        const Extent drawn = pen.extent;
+        sheet.notes.push_back({note.id, drawn.left, drawn.bottom, drawn.right, drawn.top});
+        const auto view = placedViews.find(note.view);
+        if (view != placedViews.end()) {
+            drawSymbolLeader(pen, note, drawn, view->second.mapping({note.leaderX, note.leaderY}));
+        } else if (note.symbol == document::SymbolKind::Datum) {
+            // On its own, it stands on a triangle under its box.
+            drawSymbolLeader(pen, note, drawn, {note.x, drawn.bottom - 2.0 * note.height});
+        }
     }
 
     bool addDimension(Sheet& sheet, const DrawingDimension& dimension, const Placed& placed) {
