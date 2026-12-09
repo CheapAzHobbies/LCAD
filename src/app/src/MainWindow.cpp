@@ -70,6 +70,7 @@
 #include <QScrollArea>
 #include <QSettings>
 #include <QSignalBlocker>
+#include <QSlider>
 #include <QStackedWidget>
 #include <QStatusBar>
 #include <QStyle>
@@ -1744,6 +1745,18 @@ void MainWindow::defineCommands() {
         c.isEnabled = [this] { return !isSketching(); };
         m_commands->add(std::move(c));
 
+        c = make("view.explode", tr("E&xploded View"), view,
+                 tr("Draw the parts of the assembly apart, to see how it goes together"));
+        c.iconName = QStringLiteral("explode");
+        c.checkable = true;
+        c.aliases = {tr("explode"), tr("exploded assembly"), tr("blow apart")};
+        c.run = [this](bool on) { setExplodeShown(on); };
+        c.isChecked = [this] { return m_explodeBar != nullptr && m_explodeBar->isVisible(); };
+        c.isEnabled = [this] {
+            return !isSketching() && m_jointPanel == nullptr && m_movePanel == nullptr;
+        };
+        m_commands->add(std::move(c));
+
         c = make("view.axes", tr("&Axis Marker"), view,
                  tr("Show the X, Y, Z marker in the corner of the 3D view"));
         c.iconName = QStringLiteral("axes");
@@ -2424,7 +2437,7 @@ void MainWindow::createTopBar() {
 
     QMenu* view = m_menuBar->addMenu(tr("&View"));
     view->addActions({action("view.fit"), action("view.fitSelection"), action("view.section"),
-                      action("view.analysis")});
+                      action("view.analysis"), action("view.explode")});
     view->addActions({action("inspect.measure"), action("inspect.checkGeometry"),
                       action("inspect.interference"), action("inspect.physical"),
                       action("inspect.materials")});
@@ -3252,6 +3265,7 @@ void MainWindow::updateDocumentState() {
     }
     m_commands->refresh();
     refreshConfigurationBox();
+    applyExplode();
     const QString name = documentName();
     setWindowTitle(QStringLiteral("%1[*] - LCAD").arg(name));
     setWindowModified(document()->isModified());
@@ -5473,6 +5487,86 @@ void MainWindow::applyAnalysis() {
                         ? m_sectionBar->geometry().bottom() + 8
                         : 12;
     m_analysisBar->move(12, top);
+}
+
+void MainWindow::setExplodeShown(bool shown) {
+    if (shown && m_explodeBar == nullptr) {
+        m_explodeBar = new QFrame(m_viewport);
+        m_explodeBar->setObjectName(QStringLiteral("explodeBar"));
+        m_explodeBar->setFrameShape(QFrame::StyledPanel);
+        m_explodeBar->setAutoFillBackground(true);
+        auto* rows = new QVBoxLayout(m_explodeBar);
+        rows->setContentsMargins(8, 4, 4, 4);
+        rows->setSpacing(2);
+        auto* row = new QHBoxLayout();
+        rows->addLayout(row);
+        m_explodeDirection = new QComboBox(m_explodeBar);
+        m_explodeDirection->setObjectName(QStringLiteral("explodeDirection"));
+        m_explodeDirection->addItem(tr("Outward"),
+                                    static_cast<int>(document::ExplodeDirection::Outward));
+        m_explodeDirection->addItem(tr("Along X"), static_cast<int>(document::ExplodeDirection::X));
+        m_explodeDirection->addItem(tr("Along Y"), static_cast<int>(document::ExplodeDirection::Y));
+        m_explodeDirection->addItem(tr("Along Z"), static_cast<int>(document::ExplodeDirection::Z));
+        m_explodeDirection->setToolTip(tr("Which way the parts move apart"));
+        connect(m_explodeDirection, &QComboBox::activated, this, [this] { applyExplode(); });
+        row->addWidget(m_explodeDirection);
+        m_explodeAmount = new QSlider(Qt::Horizontal, m_explodeBar);
+        m_explodeAmount->setObjectName(QStringLiteral("explodeAmount"));
+        m_explodeAmount->setRange(0, 300);
+        m_explodeAmount->setValue(100);
+        m_explodeAmount->setMinimumWidth(140);
+        m_explodeAmount->setToolTip(
+            tr("How far apart: each part moves out by this share of its distance from the "
+               "middle"));
+        connect(m_explodeAmount, &QSlider::valueChanged, this, [this] { applyExplode(); });
+        row->addWidget(m_explodeAmount);
+        auto* close = new QToolButton(m_explodeBar);
+        close->setObjectName(QStringLiteral("explodeClose"));
+        close->setText(QStringLiteral("×"));
+        close->setToolTip(tr("Show the parts put together again"));
+        connect(close, &QToolButton::clicked, this, [this] { setExplodeShown(false); });
+        row->addWidget(close);
+        m_explodeKey = new QLabel(m_explodeBar);
+        m_explodeKey->setObjectName(QStringLiteral("explodeKey"));
+        rows->addWidget(m_explodeKey);
+    }
+    if (m_explodeBar == nullptr) {
+        return;
+    }
+    if (shown) {
+        m_explodeBar->show();
+        m_explodeBar->raise();
+        applyExplode();
+    } else if (m_explodeBar->isVisible()) {
+        m_explodeBar->hide();
+        m_viewport->showInstances({});
+    }
+    m_commands->refresh();
+}
+
+void MainWindow::applyExplode() {
+    if (m_explodeBar == nullptr || !m_explodeBar->isVisible()) {
+        return;
+    }
+    const double factor = m_explodeAmount->value() / 100.0;
+    const auto direction =
+        static_cast<document::ExplodeDirection>(m_explodeDirection->currentData().toInt());
+    const bool parts =
+        std::any_of(document()->instances().begin(), document()->instances().end(),
+                    [](const document::Instance& instance) { return instance.path.size() == 1; });
+    m_explodeKey->setText(
+        parts ? tr("%1% of each part's distance from the middle.").arg(m_explodeAmount->value())
+              : tr("Nothing to move apart: the design has no components."));
+    m_viewport->showInstances(document::explodedInstances(*document(), factor, direction));
+    m_explodeBar->adjustSize();
+    // Below the section and analysis bars, when they are shown too.
+    int top = 12;
+    for (const QFrame* bar : {m_sectionBar, m_analysisBar}) {
+        if (bar != nullptr && bar->isVisible()) {
+            top = std::max(top, bar->geometry().bottom() + 8);
+        }
+    }
+    m_explodeBar->move(12, top);
 }
 
 void MainWindow::applySection(bool recenter) {

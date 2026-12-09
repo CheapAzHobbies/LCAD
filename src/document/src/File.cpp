@@ -1425,6 +1425,10 @@ nlohmann::ordered_json writeDrawing(const Drawing& drawing) {
             entry["detailY"] = view.detailY;
             entry["detailRadius"] = view.detailRadius;
         }
+        if (view.explode != 0.0) {
+            entry["explode"] = view.explode;
+            entry["explodeDirection"] = toString(view.explodeDirection);
+        }
         out["views"].push_back(std::move(entry));
     }
     out["dimensions"] = ordered_json::array();
@@ -1509,6 +1513,11 @@ Drawing readDrawing(const json& entry, const std::filesystem::path& path) {
                 view.detailX = numberMember(item, "detailX", at, path);
                 view.detailY = numberMember(item, "detailY", at, path);
                 view.detailRadius = numberMember(item, "detailRadius", at, path);
+            }
+            if (item.contains("explode")) {
+                view.explode = numberMember(item, "explode", at, path);
+                view.explodeDirection = kindMember<ExplodeDirection>(
+                    item, "explodeDirection", explodeDirectionFromString, at, path);
             }
             drawing.views.push_back(std::move(view));
         }

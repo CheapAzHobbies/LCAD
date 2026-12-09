@@ -31,6 +31,16 @@ Drawing someDrawing(Document& document) {
     front.y = 90.0;
     drawing.views.push_back(front);
 
+    DrawingView exploded;
+    exploded.id = document.newId();
+    exploded.kind = ViewKind::Isometric;
+    exploded.scale = 0.5;
+    exploded.x = 120.0;
+    exploded.y = 220.0;
+    exploded.explode = 1.5;
+    exploded.explodeDirection = ExplodeDirection::Z;
+    drawing.views.push_back(exploded);
+
     DrawingView section;
     section.id = document.newId();
     section.kind = ViewKind::Section;

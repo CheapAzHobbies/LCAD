@@ -24,6 +24,7 @@ class QDockWidget;
 class QLabel;
 class QMenu;
 class QMenuBar;
+class QSlider;
 class QStackedWidget;
 class QTabBar;
 class QTimer;
@@ -441,6 +442,11 @@ private:
     void setAnalysisShown(bool shown);
     /// Paints the bodies as the analysis bar says.
     void applyAnalysis();
+    /// Exploded View: shows or hides the bar that draws the parts of the assembly apart, to see
+    /// how it goes together. Only what is shown changes.
+    void setExplodeShown(bool shown);
+    /// Draws the parts as far apart as the explode bar says.
+    void applyExplode();
     /// The shape a selection entry stands for, or a null shape.
     [[nodiscard]] kernel::Shape shapeOf(const viewport::SelectedItem& item) const;
     void showTimelineMenu(document::ObjectId item, const QPoint& where);
@@ -572,6 +578,11 @@ private:
     QComboBox* m_analysisDirection = nullptr;
     QDoubleSpinBox* m_analysisValue = nullptr;
     QLabel* m_analysisKey = nullptr;
+    // The explode bar over the 3D view: which way the parts move apart, and how far.
+    QFrame* m_explodeBar = nullptr;
+    QComboBox* m_explodeDirection = nullptr;
+    QSlider* m_explodeAmount = nullptr;
+    QLabel* m_explodeKey = nullptr;
     /// The last command that started a tool or a feature, which Repeat starts again.
     QString m_lastCommand;
     QToolButton* m_patternButton = nullptr;

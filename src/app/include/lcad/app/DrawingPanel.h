@@ -88,6 +88,10 @@ private:
     QCheckBox* m_hidden;
     QCheckBox* m_centerMarks;
     QCheckBox* m_flipped;
+    /// How an assembly's parts are shown: together, or apart one way, and how far.
+    QComboBox* m_explode = nullptr;
+    QDoubleSpinBox* m_explodeAmount = nullptr;
+    QWidget* m_explodeRow = nullptr;
     QGroupBox* m_dimensionBox;
     QLineEdit* m_suffix;
     QDoubleSpinBox* m_offset;

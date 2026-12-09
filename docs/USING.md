@@ -297,6 +297,17 @@ others one after another. A joint that cannot hold together with the others, bec
 parts are already placed, says so in the browser and in its properties, and leaves its part
 where it was.
 
+### Exploded view
+
+**View > Exploded View** draws the parts of the assembly apart, to show how it goes together. A
+bar at the top left of the 3D view chooses which way they move: **Outward** from the middle of the
+assembly, or only **Along X**, **Y**, or **Z** (for a stack, along its height), and a slider how
+far: each part moves out by that share of its own middle's distance from the assembly's middle,
+from not at all to three times as far. A part moves with everything inside it; bodies that are
+not in a component stay where they are. Only what is shown changes, and it follows the model as
+you change it. **×** puts the parts together again, as do starting a joint and moving a part by
+hand.
+
 ### Linked parts
 
 **Assemble > Insert Part** puts another LCAD document into this one as a **linked part**: it is
@@ -740,6 +751,10 @@ in the model.
   item number; type another and press Enter. The leader stays on the part when the view moves.
 - **Move a view** by dragging it. Select it to change its scale, or to leave out hidden lines or
   center marks.
+- **An exploded view:** select a view and choose under **Parts** how its parts are drawn: put
+  together, or apart outward or along X, Y, or Z, and how far, as in the 3D view's exploded
+  view. An isometric view apart, with balloons and a parts list, is an assembly instruction.
+  Sections and details show their view's parts as it draws them.
 - **Add a view** from the View button.
 - **A section:** choose Section, Up or Section, Across, and click the view where the cut goes. The
   section goes beside it, and the cutting line onto it. "Look from the other side" in the panel

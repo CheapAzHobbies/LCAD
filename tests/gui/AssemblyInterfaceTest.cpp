@@ -38,9 +38,11 @@
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QSettings>
+#include <QSlider>
 #include <QTableWidget>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QToolButton>
 #include <QTreeWidget>
 
 #include <cmath>
@@ -137,6 +139,7 @@ private slots:
     void bodiesBecomeAComponent();
     void twoPartsAreJoinedInThePanelAndAnimated();
     void aComponentIsMovedByHand();
+    void theAssemblyIsShownExploded();
     void componentsAreMeasuredWhereTheyAre();
     void overlapsAreFoundAndMassIsWeighed();
     void aLinkedPartIsInsertedListedAndPackaged();
@@ -350,6 +353,59 @@ void AssemblyInterfaceTest::twoPartsAreJoinedInThePanelAndAnimated() {
     emit window.browser()->bodySelectionChanged();
     QCOMPARE(window.properties()->heading(), QString::fromStdString(joint.name));
     QVERIFY(window.properties()->rows().contains(QStringLiteral("Holds: Yes")));
+}
+
+void AssemblyInterfaceTest::theAssemblyIsShownExploded() {
+    MainWindow window;
+    show(window);
+    lcad::document::Document* document = window.document();
+    const Part lower = makePart(*document, "Lower", 30.0, 30.0, 10.0);
+    const Part upper =
+        makePart(*document, "Upper", 20.0, 20.0, 10.0, lcad::kernel::translation({5.0, 5.0, 10.0}));
+    const auto shownZ = [&window](const Part& part) {
+        for (const lcad::document::Instance& instance : window.viewport()->shownInstances()) {
+            if (instance.component == part.component) {
+                return instance.placement.origin.z;
+            }
+        }
+        return -1000.0;
+    };
+
+    // Apart: everything reaches from z 0 to 20, so each part moves 5 away from the middle.
+    QVERIFY(action(window, "view.explode")->isEnabled());
+    QVERIFY(trigger(window, "view.explode"));
+    auto* bar = window.findChild<QWidget*>(QStringLiteral("explodeBar"));
+    QVERIFY(bar != nullptr);
+    QVERIFY(bar->isVisible());
+    QVERIFY(action(window, "view.explode")->isChecked());
+    QVERIFY(nearly(shownZ(lower), -5.0));
+    QVERIFY(nearly(shownZ(upper), 15.0));
+    keep(window, "assembly-exploded");
+    // The document is not changed.
+    QVERIFY(!document->canUndo() || document->undoLabel() != "Explode");
+    QVERIFY(nearly(document->placementOf(upper.occurrence).origin.z, 10.0));
+
+    // Twice as far; then only along X, where both parts' middles are level.
+    auto* amount = bar->findChild<QSlider*>(QStringLiteral("explodeAmount"));
+    amount->setValue(200);
+    QVERIFY(nearly(shownZ(upper), 20.0));
+    auto* direction = bar->findChild<QComboBox*>(QStringLiteral("explodeDirection"));
+    direction->setCurrentIndex(direction->findText(QStringLiteral("Along X")));
+    emit direction->activated(direction->currentIndex());
+    QVERIFY(nearly(shownZ(upper), 10.0));
+    direction->setCurrentIndex(0);
+    emit direction->activated(0);
+
+    // A change to the model is shown apart too.
+    document->setOccurrencePlacement(upper.occurrence, lcad::kernel::translation({5.0, 5.0, 30.0}));
+    // From 0 to 40: the upper part's middle is 15 above the middle, twice that further up.
+    QVERIFY(nearly(shownZ(upper), 60.0));
+
+    // Closed, the parts are where the document has them again.
+    bar->findChild<QToolButton*>(QStringLiteral("explodeClose"))->click();
+    QVERIFY(!bar->isVisible());
+    QVERIFY(window.viewport()->shownInstances().empty());
+    QVERIFY(!action(window, "view.explode")->isChecked());
 }
 
 void AssemblyInterfaceTest::aComponentIsMovedByHand() {

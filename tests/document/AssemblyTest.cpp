@@ -171,6 +171,57 @@ TEST_CASE("A component is a part with an occurrence of its own", "[document][ass
     }
 }
 
+TEST_CASE("An exploded view moves each part away from the middle", "[document][assembly]") {
+    Document document;
+    // Two blocks stacked up Z, a third inside the upper one, and a body of the root.
+    const ObjectId lower = document.addComponent("Lower");
+    document.addBody("Lower", lcad::kernel::makeBox(10.0, 10.0, 10.0), lower);
+    const ObjectId upper =
+        document.addComponent("Upper", {}, lcad::kernel::translation({0.0, 0.0, 20.0}));
+    document.addBody("Upper", lcad::kernel::makeBox(10.0, 10.0, 10.0), upper);
+    const ObjectId inner =
+        document.addComponent("Inner", upper, lcad::kernel::translation({0.0, 0.0, 10.0}));
+    document.addBody("Inner", lcad::kernel::makeBox(10.0, 10.0, 10.0), inner);
+    document.addBody("Root", lcad::kernel::makeBox(4.0, 4.0, 4.0));
+    const auto originOf = [](const std::vector<Instance>& instances, ObjectId component) {
+        for (const Instance& instance : instances) {
+            if (instance.component == component) {
+                return instance.placement.origin;
+            }
+        }
+        FAIL("no such instance");
+        return lcad::kernel::Point{};
+    };
+
+    // Put together: as the document has them.
+    const std::vector<Instance> together =
+        explodedInstances(document, 0.0, ExplodeDirection::Outward);
+    REQUIRE(together.size() == document.instances().size());
+    CHECK(originOf(together, upper).z == 20.0);
+
+    // Everything reaches from z 0 to 40, its middle at 20. The lower part's middle is at 5, so
+    // it moves down 15; the upper one, with what is inside it, reaches from 20 to 40 and moves
+    // up 10. The root's body stays.
+    const std::vector<Instance> apart = explodedInstances(document, 1.0, ExplodeDirection::Outward);
+    CHECK_THAT(originOf(apart, lower).z, WithinAbs(-15.0, 1e-9));
+    CHECK_THAT(originOf(apart, upper).z, WithinAbs(30.0, 1e-9));
+    CHECK_THAT(originOf(apart, inner).z, WithinAbs(40.0, 1e-9));
+    CHECK_THAT(originOf(apart, lower).x, WithinAbs(0.0, 1e-9));
+    for (const Instance& instance : apart) {
+        if (instance.path.empty()) {
+            CHECK(instance.placement.origin.z == 0.0);
+        }
+    }
+    // Half as far, and only along an axis.
+    CHECK_THAT(originOf(explodedInstances(document, 0.5, ExplodeDirection::Outward), lower).z,
+               WithinAbs(-7.5, 1e-9));
+    const std::vector<Instance> alongZ = explodedInstances(document, 1.0, ExplodeDirection::Z);
+    CHECK_THAT(originOf(alongZ, lower).z, WithinAbs(-15.0, 1e-9));
+    CHECK_THAT(originOf(alongZ, lower).x, WithinAbs(0.0, 1e-9));
+    const std::vector<Instance> alongY = explodedInstances(document, 1.0, ExplodeDirection::Y);
+    CHECK_THAT(originOf(alongY, upper).z, WithinAbs(20.0, 1e-9));
+}
+
 TEST_CASE("Occurrences of one component show the same part in several places",
           "[document][assembly]") {
     Document document;

@@ -2616,6 +2616,10 @@ void ViewportWidget::showInstances(const std::vector<document::Instance>& instan
     m_impl->redraw();
 }
 
+const std::vector<document::Instance>& ViewportWidget::shownInstances() const {
+    return m_impl->shownInstances;
+}
+
 void ViewportWidget::setToolpaths(const ToolpathLines& lines) {
     if (m_impl->context.IsNull()) {
         return;

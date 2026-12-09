@@ -71,6 +71,13 @@ constexpr std::array<std::pair<DimensionKind, const char*>, 5> dimensionKinds{{
     {DimensionKind::Diameter, "diameter"},
 }};
 
+constexpr std::array<std::pair<ExplodeDirection, const char*>, 4> explodeDirections{{
+    {ExplodeDirection::Outward, "outward"},
+    {ExplodeDirection::X, "x"},
+    {ExplodeDirection::Y, "y"},
+    {ExplodeDirection::Z, "z"},
+}};
+
 constexpr std::array<std::pair<ToolKind, const char*>, 3> toolKinds{{
     {ToolKind::FlatEndMill, "flat"},
     {ToolKind::BallEndMill, "ball"},
@@ -176,6 +183,12 @@ const char* toString(DimensionKind kind) {
 }
 bool dimensionKindFromString(const std::string& name, DimensionKind& kind) {
     return kindIn(dimensionKinds, name, kind);
+}
+const char* toString(ExplodeDirection direction) {
+    return nameIn(explodeDirections, direction);
+}
+bool explodeDirectionFromString(const std::string& name, ExplodeDirection& direction) {
+    return kindIn(explodeDirections, name, direction);
 }
 const char* toString(ToolKind kind) {
     return nameIn(toolKinds, kind);

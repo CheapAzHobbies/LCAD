@@ -660,6 +660,8 @@ QString describeSide(const document::Document& document, const document::JointSi
 } // namespace
 
 void MainWindow::startJoint(document::ObjectId joint) {
+    // They show the parts where they would be; put together, so that it is clear.
+    setExplodeShown(false);
     if (isSketching()) {
         finishSketch();
     }
@@ -857,6 +859,8 @@ void MainWindow::closeJointPanel() {
 }
 
 void MainWindow::animateJoint(document::ObjectId id) {
+    // They show the parts where they would be; put together, so that it is clear.
+    setExplodeShown(false);
     if (isAnimating()) {
         m_animationTimer->stop();
     }
@@ -934,6 +938,8 @@ bool MainWindow::isAnimating() const {
 // Moving a component by hand
 
 void MainWindow::startMoveComponent() {
+    // They show the parts where they would be; put together, so that it is clear.
+    setExplodeShown(false);
     const auto paths = selectedOccurrences();
     if (paths.size() != 1) {
         return;

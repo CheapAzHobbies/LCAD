@@ -43,6 +43,13 @@ enum class ViewKind {
 [[nodiscard]] const char* toString(ViewKind kind);
 [[nodiscard]] bool viewKindFromString(const std::string& name, ViewKind& kind);
 
+/// Which way the parts of an exploded view move apart: away from the middle of the assembly, or
+/// only along an axis. See explodedInstances().
+enum class ExplodeDirection { Outward, X, Y, Z };
+
+[[nodiscard]] const char* toString(ExplodeDirection direction);
+[[nodiscard]] bool explodeDirectionFromString(const std::string& name, ExplodeDirection& direction);
+
 /// A view of the model on a sheet.
 struct DrawingView {
     ObjectId id;
@@ -72,6 +79,10 @@ struct DrawingView {
     double detailX = 0.0;
     double detailY = 0.0;
     double detailRadius = 10.0;
+    /// For an assembly, how far apart its parts are drawn: 0 for as they are put together. See
+    /// explodedInstances(). A section or a detail takes its parent's.
+    double explode = 0.0;
+    ExplodeDirection explodeDirection = ExplodeDirection::Outward;
 
     friend bool operator==(const DrawingView&, const DrawingView&) = default;
 };

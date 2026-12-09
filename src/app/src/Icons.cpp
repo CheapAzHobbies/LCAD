@@ -411,6 +411,18 @@ const QHash<QString, Drawing>& drawings() {
              i.p.restore();
              i.p.drawPath(dome);
          }},
+        {QStringLiteral("explode"),
+         [](const Ink& i) {
+             // Three blocks of a stack drawn apart, the middle one tinted, arrows outward.
+             i.fill({{8, 10}, {16, 10}, {16, 14}, {8, 14}});
+             i.poly({{8, 10}, {16, 10}, {16, 14}, {8, 14}});
+             i.poly({{8, 3}, {16, 3}, {16, 6}, {8, 6}});
+             i.poly({{8, 18}, {16, 18}, {16, 21}, {8, 21}});
+             i.line(4, 4, 4, 9);
+             i.poly({{2.5, 5.5}, {4, 3.5}, {5.5, 5.5}}, false);
+             i.line(20, 15, 20, 20);
+             i.poly({{18.5, 18.5}, {20, 20.5}, {21.5, 18.5}}, false);
+         }},
         {QStringLiteral("folder"),
          [](const Ink& i) {
              // A closed folder, its tab tinted.

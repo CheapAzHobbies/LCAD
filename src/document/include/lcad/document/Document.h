@@ -983,6 +983,13 @@ private:
     ListenerId m_nextListenerId = 1;
 };
 
+/// Where the occurrences are in an exploded view of the assembly: each occurrence of the root,
+/// with everything inside it, moves away from the middle of everything shown by `factor` times
+/// how far its own middle is from there, straight out or only along an axis. Bodies of the root
+/// itself stay where they are. A factor of 0 gives instances() as it is.
+[[nodiscard]] std::vector<Instance> explodedInstances(const Document& document, double factor,
+                                                      ExplodeDirection direction);
+
 /// Groups edits into one undo step, and undoes them if the work is abandoned.
 ///
 ///     Transaction transaction(document, "Create Box");

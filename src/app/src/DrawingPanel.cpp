@@ -9,6 +9,7 @@
 #include <QDoubleSpinBox>
 #include <QFormLayout>
 #include <QGroupBox>
+#include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
 #include <QSignalBlocker>
@@ -23,6 +24,7 @@ using document::Drawing;
 using document::DrawingDimension;
 using document::DrawingStandard;
 using document::DrawingView;
+using document::ExplodeDirection;
 using document::SheetSize;
 using document::ViewKind;
 
@@ -67,8 +69,9 @@ DrawingPanel::DrawingPanel(QWidget* parent)
       m_standardBox(new QComboBox(this)), m_title(new QLineEdit(this)),
       m_partNumber(new QLineEdit(this)), m_revision(new QLineEdit(this)),
       m_drawnBy(new QLineEdit(this)), m_date(new QLineEdit(this)), m_material(new QLineEdit(this)),
-      m_company(new QLineEdit(this)), m_partsList(new QCheckBox(this)), m_viewBox(new QGroupBox(tr("View"), this)),
-      m_viewKind(new QLabel(this)), m_scale(new QComboBox(this)), m_hidden(new QCheckBox(this)),
+      m_company(new QLineEdit(this)), m_partsList(new QCheckBox(this)),
+      m_viewBox(new QGroupBox(tr("View"), this)), m_viewKind(new QLabel(this)),
+      m_scale(new QComboBox(this)), m_hidden(new QCheckBox(this)),
       m_centerMarks(new QCheckBox(this)), m_flipped(new QCheckBox(this)),
       m_dimensionBox(new QGroupBox(tr("Dimension"), this)), m_suffix(new QLineEdit(this)),
       m_offset(new QDoubleSpinBox(this)), m_problems(new QLabel(this)) {
@@ -137,6 +140,29 @@ DrawingPanel::DrawingPanel(QWidget* parent)
     viewForm->addRow(m_centerMarks);
     m_flipped->setText(tr("Look from the other side"));
     viewForm->addRow(m_flipped);
+    m_explodeRow = new QWidget(m_viewBox);
+    auto* explodeLayout = new QHBoxLayout(m_explodeRow);
+    explodeLayout->setContentsMargins(0, 0, 0, 0);
+    m_explode = new QComboBox(m_explodeRow);
+    m_explode->setObjectName(QStringLiteral("viewExplode"));
+    m_explode->setToolTip(tr("Draw the parts of an assembly apart, to show how it goes together"));
+    m_explode->addItem(tr("Put together"));
+    m_explode->addItem(tr("Apart, outward"), static_cast<int>(ExplodeDirection::Outward));
+    m_explode->addItem(tr("Apart along X"), static_cast<int>(ExplodeDirection::X));
+    m_explode->addItem(tr("Apart along Y"), static_cast<int>(ExplodeDirection::Y));
+    m_explode->addItem(tr("Apart along Z"), static_cast<int>(ExplodeDirection::Z));
+    m_explodeAmount = new QDoubleSpinBox(m_explodeRow);
+    m_explodeAmount->setObjectName(QStringLiteral("viewExplodeAmount"));
+    m_explodeAmount->setToolTip(
+        tr("How far each part moves out: this many times its distance from the middle"));
+    m_explodeAmount->setRange(0.1, 10.0);
+    m_explodeAmount->setSingleStep(0.25);
+    m_explodeAmount->setDecimals(2);
+    m_explodeAmount->setSuffix(QStringLiteral(" ×"));
+    m_explodeAmount->setValue(1.0);
+    explodeLayout->addWidget(m_explode, 1);
+    explodeLayout->addWidget(m_explodeAmount);
+    viewForm->addRow(tr("Parts"), m_explodeRow);
     layout->addWidget(m_viewBox);
 
     auto* dimensionForm = new QFormLayout(m_dimensionBox);
@@ -240,6 +266,26 @@ DrawingPanel::DrawingPanel(QWidget* parent)
             edit(tr("Flip Section"));
         }
     });
+    const auto explodeChanged = [this, selectedView] {
+        DrawingView* view = selectedView();
+        if (m_filling || view == nullptr) {
+            return;
+        }
+        const bool apart = m_explode->currentIndex() > 0;
+        const double amount = apart ? m_explodeAmount->value() : 0.0;
+        const auto direction = apart
+                                   ? static_cast<ExplodeDirection>(m_explode->currentData().toInt())
+                                   : ExplodeDirection::Outward;
+        m_explodeAmount->setEnabled(apart);
+        if (view->explode == amount && view->explodeDirection == direction) {
+            return;
+        }
+        view->explode = amount;
+        view->explodeDirection = direction;
+        edit(tr("Explode View"));
+    };
+    connect(m_explode, &QComboBox::activated, this, explodeChanged);
+    connect(m_explodeAmount, &QDoubleSpinBox::editingFinished, this, explodeChanged);
 
     const auto selectedDimension = [this]() -> DrawingDimension* {
         for (DrawingDimension& dimension : m_drawing.dimensions) {
@@ -321,10 +367,9 @@ void DrawingPanel::fill() {
     const QSignalBlocker b(m_centerMarks);
     const QSignalBlocker c(m_flipped);
     const QSignalBlocker d(m_partsList);
-    for (QWidget* field :
-         std::initializer_list<QWidget*>{m_name, m_sizeBox, m_standardBox, m_title, m_partNumber,
-                                         m_revision, m_drawnBy, m_date, m_material, m_company,
-                                         m_partsList}) {
+    for (QWidget* field : std::initializer_list<QWidget*>{
+             m_name, m_sizeBox, m_standardBox, m_title, m_partNumber, m_revision, m_drawnBy, m_date,
+             m_material, m_company, m_partsList}) {
         field->setEnabled(m_hasDrawing);
     }
     if (m_hasDrawing) {
@@ -370,6 +415,19 @@ void DrawingPanel::fill() {
         m_centerMarks->setChecked(view->centerMarks);
         m_flipped->setChecked(view->sectionFlipped);
         m_flipped->setVisible(view->kind == ViewKind::Section);
+        // A section or a detail shows its parent's parts as they are there.
+        const bool own = view->kind != ViewKind::Section && view->kind != ViewKind::Detail;
+        m_explodeRow->setVisible(own);
+        m_viewBox->findChild<QFormLayout*>()->setRowVisible(m_explodeRow, own);
+        const QSignalBlocker e(m_explode);
+        const QSignalBlocker f(m_explodeAmount);
+        m_explode->setCurrentIndex(
+            view->explode == 0.0 ? 0
+                                 : m_explode->findData(static_cast<int>(view->explodeDirection)));
+        if (view->explode != 0.0) {
+            m_explodeAmount->setValue(view->explode);
+        }
+        m_explodeAmount->setEnabled(view->explode != 0.0);
     }
     m_dimensionBox->setVisible(dimension != nullptr);
     if (dimension != nullptr) {

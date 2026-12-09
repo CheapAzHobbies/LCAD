@@ -512,6 +512,41 @@ TEST_CASE("A balloon is a numbered circle with a leader that follows its view", 
     CHECK_THAT(moved->y - tip->y, WithinAbs(0.0, 1e-6));
 }
 
+TEST_CASE("An exploded view draws the parts of an assembly apart", "[drawing]") {
+    Document document;
+    const ObjectId lower = document.addComponent("Lower");
+    document.addBody("Lower", kernel::makeBox(20.0, 20.0, 10.0), lower);
+    const ObjectId upper =
+        document.addComponent("Upper", {}, kernel::translation({0.0, 0.0, 10.0}));
+    document.addBody("Upper", kernel::makeBox(20.0, 20.0, 10.0), upper);
+    Drawing drawing = frontView(document);
+    SheetBuilder builder(document);
+    const auto heightOf = [](const Sheet& sheet) {
+        return sheet.views.front().top - sheet.views.front().bottom;
+    };
+    // Put together, 20 high; apart along Z by its whole distance, each part moves 5 away.
+    CHECK_THAT(heightOf(builder.build(drawing)), WithinAbs(20.0, 1e-6));
+    drawing.views[0].explode = 1.0;
+    drawing.views[0].explodeDirection = ExplodeDirection::Z;
+    CHECK_THAT(heightOf(builder.build(drawing)), WithinAbs(30.0, 1e-6));
+    // A detail shows its parent as it is drawn, apart.
+    DrawingView detail;
+    detail.id = document.newId();
+    detail.kind = ViewKind::Detail;
+    detail.label = "A";
+    detail.parent = drawing.views[0].id;
+    detail.scale = 2.0;
+    detail.x = 300.0;
+    detail.y = 150.0;
+    detail.detailRadius = 40.0;
+    drawing.views.push_back(detail);
+    const Sheet sheet = builder.build(drawing);
+    CHECK(sheet.problems.empty());
+    // Together again, as before.
+    drawing.views[0].explode = 0.0;
+    CHECK_THAT(heightOf(builder.build(drawing)), WithinAbs(20.0, 1e-6));
+}
+
 TEST_CASE("Standard views fit the sheet, and go where the standard puts them", "[drawing]") {
     for (const DrawingStandard standard : {DrawingStandard::Iso, DrawingStandard::Ansi}) {
         Document document;

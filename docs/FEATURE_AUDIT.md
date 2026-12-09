@@ -131,7 +131,7 @@ large project of its own. Both come after the gaps in mechanical modeling below.
 | Interference checking, materials, mass properties | Have | |
 | Linked parts from other documents | Have | |
 | Rigid groups, motion links, contact sets | No | |
-| Exploded views | No | |
+| Exploded views | Have | Since 2026-12-09: in the 3D view, and as drawing views; outward or along an axis. |
 
 ## 6. Measuring and inspection
 
@@ -205,4 +205,4 @@ large project of its own. Both come after the gaps in mechanical modeling below.
    sketch or a surface, planes and axes through corners, a plane along a path, rib, split face,
    surface loft and sweep, trimming, extending, and filling surfaces, construction points,
    sketch intersect, web, replace face, draft, curvature, and thickness analysis, folders in the
-   timeline, and configurations. Done.
+   timeline, configurations, and exploded views. Done.

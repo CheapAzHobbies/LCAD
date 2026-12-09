@@ -22,6 +22,7 @@ using document::DrawingDimension;
 using document::DrawingPoint;
 using document::DrawingStandard;
 using document::DrawingView;
+using document::ExplodeDirection;
 using document::ObjectId;
 using document::SheetSize;
 using document::ViewKind;
@@ -436,8 +437,8 @@ void addPartsList(Sheet& sheet, const document::Document& document) {
     const double rowHeight = 6.0;
     const double columns[] = {left, left + 12.0, left + 112.0, left + 128.0, right};
     double y = margin + titleHeight;
-    const auto row = [&](const std::string& item, const std::string& name,
-                         const std::string& count, const std::string& material, bool bold) {
+    const auto row = [&](const std::string& item, const std::string& name, const std::string& count,
+                         const std::string& material, bool bold) {
         const double top = y + rowHeight;
         sheet.strokes.push_back(lineOf(Pen::Frame, {left, top}, {right, top}));
         for (const double x : columns) {
@@ -528,29 +529,60 @@ std::string lengthText(double millimeters) {
 }
 
 struct SheetBuilder::Impl {
-    explicit Impl(const document::Document& model) : document(model) {}
+    explicit Impl(const document::Document& shown) : document(shown) {}
 
     const document::Document& document;
-    std::vector<Part> parts;
-    bool partsKnown = false;
-    kernel::Shape whole;
-    std::map<std::string, ViewLines> kept;
+    // The model as a view shows it: put together, or exploded so far one way.
+    struct Model {
+        std::vector<Part> parts;
+        bool partsKnown = false;
+        kernel::Shape whole;
+        std::map<std::string, ViewLines> kept;
+    };
+    using Explode = std::pair<double, ExplodeDirection>;
+    std::map<Explode, Model> models;
+    Explode explode{0.0, ExplodeDirection::Outward};
 
     void forget() {
-        parts.clear();
-        partsKnown = false;
-        whole = {};
-        kept.clear();
+        models.clear();
+        use({0.0, ExplodeDirection::Outward});
+    }
+
+    // What follows is about the model exploded this way.
+    void use(const Explode& how) {
+        explode = how.first == 0.0 ? Explode{0.0, ExplodeDirection::Outward} : how;
+    }
+
+    [[nodiscard]] Model& model() { return models[explode]; }
+
+    // How far apart a view shows the parts: a section or a detail as its parent does.
+    static Explode explodeOf(const Drawing& drawing, const DrawingView& view) {
+        const DrawingView* shown = &view;
+        for (int depth = 0; depth < 3 && shown != nullptr &&
+                            (shown->kind == ViewKind::Section || shown->kind == ViewKind::Detail);
+             ++depth) {
+            shown = findView(drawing, shown->parent);
+        }
+        if (shown == nullptr) {
+            return {0.0, ExplodeDirection::Outward};
+        }
+        return {shown->explode, shown->explodeDirection};
     }
 
     // Each body shown, once for each place it appears.
     const std::vector<Part>& modelParts() {
-        if (partsKnown) {
+        Model& current = model();
+        std::vector<Part>& parts = current.parts;
+        if (current.partsKnown) {
             return parts;
         }
-        partsKnown = true;
+        current.partsKnown = true;
         std::vector<kernel::Shape> shapes;
-        for (const document::Instance& instance : document.instances()) {
+        const std::vector<document::Instance> instances =
+            explode.first == 0.0
+                ? document.instances()
+                : document::explodedInstances(document, explode.first, explode.second);
+        for (const document::Instance& instance : instances) {
             if (!instance.visible) {
                 continue;
             }
@@ -572,7 +604,7 @@ struct SheetBuilder::Impl {
                 parts.push_back(std::move(part));
             }
         }
-        whole = kernel::makeCompound(shapes);
+        current.whole = kernel::makeCompound(shapes);
         return parts;
     }
 
@@ -588,6 +620,8 @@ struct SheetBuilder::Impl {
                 << section->origin.z << ' ' << section->normal.x << ' ' << section->normal.y << ' '
                 << section->normal.z;
         }
+        std::map<std::string, ViewLines>& kept = model().kept;
+        const kernel::Shape& whole = model().whole;
         const auto found = kept.find(key.str());
         if (found != kept.end()) {
             return found->second;
@@ -870,7 +904,6 @@ struct SheetBuilder::Impl {
         if (drawing.partsList) {
             addPartsList(sheet, document);
         }
-        modelParts();
 
         std::map<ObjectId, Placed> placedViews;
         std::map<ObjectId, ViewBox> boxes;
@@ -893,12 +926,14 @@ struct SheetBuilder::Impl {
                 break;
             }
             const DrawingView& view = *viewPointer;
+            use(explodeOf(drawing, view));
+            modelParts();
             const auto frame = frameOf(drawing, view);
             if (!frame.has_value()) {
                 sheet.problems.push_back("A view has lost the view it was taken from.");
                 continue;
             }
-            if (whole.isNull()) {
+            if (model().whole.isNull()) {
                 sheet.problems.push_back("There is no body to show.");
                 continue;
             }
@@ -999,6 +1034,9 @@ struct SheetBuilder::Impl {
 
         for (const DrawingDimension& dimension : drawing.dimensions) {
             const auto placed = placedViews.find(dimension.view);
+            if (placed != placedViews.end()) {
+                use(explodeOf(drawing, *placed->second.view));
+            }
             if (placed == placedViews.end() || !addDimension(sheet, dimension, placed->second)) {
                 sheet.lostDimensions.push_back(dimension.id);
                 continue;

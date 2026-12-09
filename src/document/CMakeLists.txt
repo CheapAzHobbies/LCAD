@@ -7,6 +7,7 @@ add_library(lcad_document STATIC
     src/Assembly.cpp
     src/Document.cpp
     src/File.cpp
+    src/Explode.cpp
     src/Feature.cpp
     src/Links.cpp
     src/Migration.cpp

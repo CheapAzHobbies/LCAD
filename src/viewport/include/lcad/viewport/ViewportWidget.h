@@ -239,6 +239,9 @@ public:
     /// Shows the occurrences where these say instead of where the document has them: for
     /// joints in motion. An empty list shows them where the document has them again.
     void showInstances(const std::vector<document::Instance>& instances);
+    /// What showInstances() was last given: empty while the occurrences are shown where the
+    /// document has them.
+    [[nodiscard]] const std::vector<document::Instance>& shownInstances() const;
     /// Shows shapes, placed in the root's coordinates, in the conflict color over everything:
     /// where parts overlap. An empty list removes them.
     void setHighlights(const std::vector<kernel::Shape>& shapes);
