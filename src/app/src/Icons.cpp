@@ -618,6 +618,14 @@ const QHash<QString, Drawing>& drawings() {
              i.poly({{3, 3}, {7, 3}, {7, 18}, {21, 18}, {21, 21}, {3, 21}});
              i.line(7, 7, 16, 18);
          }},
+        {QStringLiteral("web"),
+         [](const Ink& i) {
+             // A tray seen from above, with two walls, tinted, crossing its hollow.
+             i.fill({{6, 11}, {18, 11}, {18, 13}, {6, 13}});
+             i.fill({{11, 6}, {13, 6}, {13, 18}, {11, 18}});
+             i.poly({{3, 3}, {21, 3}, {21, 21}, {3, 21}});
+             i.poly({{6, 6}, {18, 6}, {18, 18}, {6, 18}});
+         }},
         {QStringLiteral("pattern-path"),
          [](const Ink& i) {
              // The original, tinted, and its copies along a curve.

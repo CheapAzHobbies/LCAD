@@ -746,6 +746,57 @@ TEST_CASE("A rib fills from an open line to the body", "[kernel][modeling]") {
     CHECK_THROWS_AS(rib(middle, line, bracket, 0.0, false, "3"), std::invalid_argument);
 }
 
+TEST_CASE("A web of walls across a hollow, carried on to its sides", "[kernel][modeling]") {
+    // A tray: a box 100 by 60 by 30, hollowed out 3 thick, open at the top.
+    const NamedShape box =
+        pull(planeXY(), {Region{rectangle(planeXY(), 0.0, 0.0, 100.0, 60.0), {}}}, 0.0, 30.0, "1");
+    const NamedShape hollow =
+        pull(planeXY(), {Region{rectangle(planeXY(), 3.0, 3.0, 94.0, 54.0), {}}}, 3.0, 40.0, "2");
+    const NamedShape tray = combine(box, hollow, Combination::Cut);
+    const double before = volume(tray.shape);
+    // On the plane of the rim, two lines across the hollow that stop short of its sides.
+    const Plane rim = makePlane({0.0, 0.0, 30.0}, {0.0, 0.0, 1.0}, {1.0, 0.0, 0.0});
+    const std::vector<OutlineCurve> lines{
+        {makeSegment({20.0, 30.0, 30.0}, {80.0, 30.0, 30.0}), "1"},
+        {makeSegment({50.0, 10.0, 30.0}, {50.0, 50.0, 30.0}), "2"}};
+    // 2 thick, 20 down into the hollow: each wall runs from side to side.
+    const NamedShape webbed = web(rim, lines, tray, 2.0, -20.0, "3");
+    CHECK(countTopology(webbed.shape).solids == 1);
+    const double along = 94.0 * 2.0 * 20.0;
+    const double across = 54.0 * 2.0 * 20.0;
+    const double shared = 2.0 * 2.0 * 20.0;
+    CHECK_THAT(volume(webbed.shape), WithinRel(before + along + across - shared, 1e-6));
+    // Each wall's faces are named after it, and no two alike.
+    const auto named = [&webbed](const std::string& start) {
+        return std::count_if(
+            webbed.faceNames.begin(), webbed.faceNames.end(),
+            [&start](const std::string& name) { return name.rfind(start, 0) == 0; });
+    };
+    CHECK(named("3/web/1/") >= 4);
+    CHECK(named("3/web/2/") >= 4);
+    CHECK(findFace(webbed, "3/web/1/left") >= 0);
+    CHECK(std::set<std::string>(webbed.faceNames.begin(), webbed.faceNames.end()).size() ==
+          webbed.faceNames.size());
+
+    // Up out of the tray there is nothing to carry the walls on to: only the lines as drawn,
+    // standing on the rim where they cross it... which they do not, so only what stands on it.
+    const std::vector<OutlineCurve> over{{makeSegment({-10.0, 1.5, 30.0}, {20.0, 1.5, 30.0}), "1"}};
+    const NamedShape standing = web(rim, over, tray, 2.0, 5.0, "3");
+    // From x = -10 to 20, where it stands on the rim 3 wide: all of it, as drawn.
+    CHECK_THAT(volume(standing.shape), WithinRel(before + 30.0 * 2.0 * 5.0, 1e-6));
+    CHECK(countTopology(standing.shape).solids == 1);
+
+    // A line beside the tray reaches nothing.
+    const std::vector<OutlineCurve> beside{
+        {makeSegment({20.0, 80.0, 30.0}, {80.0, 80.0, 30.0}), "1"}};
+    CHECK_THROWS_AS(web(rim, beside, tray, 2.0, -20.0, "3"), Error);
+    // A closed line makes no web.
+    const std::vector<OutlineCurve> loop{{makeCircleEdge(rim, 50.0, 30.0, 10.0), "1"}};
+    CHECK_THROWS_AS(web(rim, loop, tray, 2.0, -20.0, "3"), Error);
+    CHECK_THROWS_AS(web(rim, lines, tray, 0.0, -20.0, "3"), std::invalid_argument);
+    CHECK_THROWS_AS(web(rim, lines, tray, 2.0, 0.0, "3"), std::invalid_argument);
+}
+
 TEST_CASE("Edges and faces stand for axes", "[kernel][modeling]") {
     // A cylinder of radius 5 and height 10 standing at (20, 0, 0).
     const Shape rod = translated(makeCylinder(5.0, 10.0), 20.0, 0.0, 0.0);

@@ -89,7 +89,8 @@ large project of its own. Both come after the gaps in mechanical modeling below.
 | Coil, pipe | Have | Since 2026-11-12. |
 | Emboss and engrave text | Have | Create > Text. |
 | Rib | Have | Since 2026-12-09: from an open line of a sketch to the body, joined to it. |
-| Web (a grid of ribs), emboss of a sketch onto a curved face | No | |
+| Web (a grid of ribs) | Have | Since 2026-12-09: walls along open lines, carried on to the body. |
+| Emboss of a sketch onto a curved face | No | |
 | Primitives: box, cylinder, sphere, cone, torus | Have | |
 | Fillet, chamfer, shell | Have | One radius or distance per feature; chamfer by one distance or two. |
 | Draft | Have | Since 2026-11-12, about an origin or construction plane. |

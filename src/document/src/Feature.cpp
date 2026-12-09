@@ -28,6 +28,7 @@ constexpr KindName kindNames[] = {
     {FeatureKind::SplitFace, "Split Face"},
     {FeatureKind::TrimSurface, "Trim Surface"},
     {FeatureKind::Point, "Point"},
+    {FeatureKind::Web, "Web"},
     {FeatureKind::Plane, "Plane"},
     {FeatureKind::Hole, "Hole"},
     {FeatureKind::Axis, "Axis"},

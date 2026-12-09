@@ -1511,6 +1511,34 @@ kernel::NamedShape evaluate(const Feature& feature, const Document& document,
             }
             return kernel::rib(sketch->plane, curves, body, feature.size, feature.flipped, tag);
         }
+        case FeatureKind::Web: {
+            const kernel::NamedShape& body = targetOf(feature, document, bodies);
+            const SketchItem* sketch = document.findSketch(feature.sketch);
+            if (sketch == nullptr) {
+                throw FeatureFailure("The sketch of its lines is gone.");
+            }
+            const std::vector<kernel::OutlineCurve> curves = sketchCurves(*sketch);
+            if (curves.empty()) {
+                throw FeatureFailure("Its sketch, " + sketch->name + ", has no curves.");
+            }
+            if (!std::isfinite(feature.size) || feature.size <= 1e-6) {
+                throw FeatureFailure("Its thickness has to be more than zero.");
+            }
+            if (!std::isfinite(feature.distance) || feature.distance <= 1e-6) {
+                throw FeatureFailure("Its depth has to be more than zero.");
+            }
+            try {
+                return kernel::web(sketch->plane, curves, body, feature.size,
+                                   feature.flipped ? feature.distance : -feature.distance, tag);
+            } catch (const kernel::Error& error) {
+                if (std::string(error.what()).find("does not reach") == std::string::npos) {
+                    throw;
+                }
+                throw FeatureFailure(
+                    "It does not reach the body. Draw its lines over the body or across a "
+                    "hollow in it, and flip its direction if it goes away from the body.");
+            }
+        }
         case FeatureKind::SplitBody: {
             const kernel::NamedShape& body = targetOf(feature, document, bodies);
             const Cutter cutter = cutterOf(feature, body, document, bodies, tag);

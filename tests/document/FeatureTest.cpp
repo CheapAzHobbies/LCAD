@@ -2886,6 +2886,70 @@ TEST_CASE("A body splits along a sketch or with a surface", "[document][feature]
     CHECK_THAT(document.featureError(parted), ContainsSubstring("itself"));
 }
 
+TEST_CASE("A web of walls across a tray, carried on to its sides", "[document][feature]") {
+    Document document;
+    // A tray: a block 100 by 60 by 30, with a pocket 27 deep leaving walls 3 thick.
+    const ObjectId blockSketch = document.addSketch("Block", lcad::kernel::planeXY());
+    lcad::sketch::Sketch block;
+    lcad::sketch::addRectangle(block, {0.0, 0.0}, {100.0, 60.0});
+    document.setSketchGeometry(blockSketch, block, "Draw");
+    const ObjectId body =
+        document.findFeature(document.addFeature(pullOf(blockSketch, 30.0)))->body;
+    lcad::kernel::Plane rim = lcad::kernel::planeXY();
+    rim.origin = {0.0, 0.0, 30.0};
+    const ObjectId pocketSketch = document.addSketch("Pocket", rim);
+    lcad::sketch::Sketch pocket;
+    lcad::sketch::addRectangle(pocket, {3.0, 3.0}, {97.0, 57.0});
+    document.setSketchGeometry(pocketSketch, pocket, "Draw");
+    const ObjectId cut = document.addFeature(pullOf(pocketSketch, -27.0, Operation::Cut, body));
+    REQUIRE(document.featureError(cut).empty());
+    const double before = lcad::kernel::volume(document.findBody(body)->shape);
+    REQUIRE_THAT(before, WithinRel(100.0 * 60.0 * 30.0 - 94.0 * 54.0 * 27.0, 1e-9));
+
+    // On the plane of the rim, two lines across the hollow, short of its sides.
+    const ObjectId linesSketch = document.addSketch("Web", rim);
+    lcad::sketch::Sketch lines;
+    lines.addLine({20.0, 30.0}, {80.0, 30.0});
+    lines.addLine({50.0, 10.0}, {50.0, 50.0});
+    document.setSketchGeometry(linesSketch, lines, "Lines");
+    Feature web;
+    web.kind = FeatureKind::Web;
+    web.body = body;
+    web.sketch = linesSketch;
+    web.size = 2.0;
+    web.distance = 20.0;
+    const ObjectId added = document.addFeature(web);
+    REQUIRE(document.featureError(added).empty());
+    // Down into the hollow, from side to side.
+    const double walls = 94.0 * 2.0 * 20.0 + 54.0 * 2.0 * 20.0 - 2.0 * 2.0 * 20.0;
+    CHECK_THAT(lcad::kernel::volume(document.findBody(body)->shape),
+               WithinRel(before + walls, 1e-6));
+    CHECK(lcad::kernel::countTopology(document.findBody(body)->shape).solids == 1);
+    CHECK(sketchesOf(*document.findFeature(added)) == std::vector<ObjectId>{linesSketch});
+
+    // Saved and opened again, it is the same web.
+    const lcad::test::TempDir directory;
+    const auto path = directory.file("web.lcad");
+    saveDocument(document, path);
+    const LoadedDocument loaded = loadDocument(path);
+    CHECK(loaded.warnings.empty());
+    REQUIRE(loaded.document->findFeature(added) != nullptr);
+    CHECK(*loaded.document->findFeature(added) == *document.findFeature(added));
+    CHECK(loaded.document->featureError(added).empty());
+
+    // Flipped, the walls stand up out of the hollow, over nothing: they reach no body.
+    web.flipped = true;
+    document.changeFeature(added, web);
+    CHECK_THAT(document.featureError(added), ContainsSubstring("does not reach the body"));
+    saveDocument(document, path);
+    CHECK(loadDocument(path).document->findFeature(added)->flipped);
+    // No depth is no web.
+    web.flipped = false;
+    web.distance = 0.0;
+    document.changeFeature(added, web);
+    CHECK_THAT(document.featureError(added), ContainsSubstring("depth"));
+}
+
 TEST_CASE("A rib fills from a line of a sketch to a body", "[document][feature]") {
     Document document;
     // An L: a base 40 by 20 by 5, and a wall 5 thick and 40 high at x = 0.

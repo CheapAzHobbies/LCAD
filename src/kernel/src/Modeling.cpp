@@ -89,6 +89,7 @@
 #include <Geom_Surface.hxx>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -1031,6 +1032,196 @@ NamedShape rib(const Plane& plane, const std::vector<OutlineCurve>& curves, cons
                                          "the body, on a plane through it");
         }
         NamedShape result = std::move(ways[chosen]);
+        return result;
+    });
+}
+
+NamedShape web(const Plane& plane, const std::vector<OutlineCurve>& curves, const NamedShape& body,
+               double thickness, double depth, const std::string& tag) {
+    if (!std::isfinite(thickness) || thickness <= 1e-7) {
+        throw std::invalid_argument("web: the thickness has to be more than zero");
+    }
+    if (!std::isfinite(depth) || std::abs(depth) <= 1e-7) {
+        throw std::invalid_argument("web: the depth has to be other than zero");
+    }
+    if (curves.empty()) {
+        throw std::invalid_argument("web: there are no lines");
+    }
+    if (body.shape.isNull()) {
+        throw std::invalid_argument("web: there is no body");
+    }
+    return occt::guarded("web", [&] {
+        // The lines: the curves joined end to end.
+        Handle(TopTools_HSequenceOfShape) edges = new TopTools_HSequenceOfShape();
+        for (const OutlineCurve& curve : curves) {
+            edges->Append(occt::unwrap(curve.edge));
+        }
+        Handle(TopTools_HSequenceOfShape) chains;
+        ShapeAnalysis_FreeBounds::ConnectEdgesToWires(edges, outlineTolerance, Standard_False,
+                                                      chains);
+        if (chains.IsNull() || chains->IsEmpty()) {
+            throw Error("web", "its lines could not be followed");
+        }
+        Bnd_Box box;
+        BRepBndLib::Add(occt::unwrap(body.shape), box);
+        for (int i = 1; i <= chains->Length(); ++i) {
+            BRepBndLib::Add(chains->Value(i), box);
+        }
+        double x0 = 0.0;
+        double y0 = 0.0;
+        double z0 = 0.0;
+        double x1 = 0.0;
+        double y1 = 0.0;
+        double z1 = 0.0;
+        box.Get(x0, y0, z0, x1, y1, z1);
+        // Far enough that a line carried on that far is past the body.
+        const double far = 2.0 * gp_Pnt(x0, y0, z0).Distance(gp_Pnt(x1, y1, z1)) + 10.0;
+        const gp_Dir normal(plane.normal.x, plane.normal.y, plane.normal.z);
+        const gp_Vec down = gp_Vec(normal) * depth;
+        const auto solids = [](const TopoDS_Shape& shape) {
+            int count = 0;
+            for (TopExp_Explorer it(shape, TopAbs_SOLID); it.More(); it.Next()) {
+                ++count;
+            }
+            return count;
+        };
+        const auto touches = [](const TopoDS_Shape& a, const TopoDS_Shape& b) {
+            BRepExtrema_DistShapeShape distance(a, b);
+            return distance.IsDone() && distance.Value() <= 1e-6;
+        };
+        // The section of a wall where a line goes `way` from `at`: across the line, and down
+        // from it. Its edges are, in order, left, near, right, and far.
+        const auto sectionAt = [&](const gp_Pnt& at, const gp_Vec& way) {
+            const gp_Vec across = gp_Vec(normal).Crossed(way) * (thickness / 2.0);
+            const gp_Pnt a = at.Translated(across);
+            const gp_Pnt b = at.Translated(across.Reversed());
+            const gp_Pnt c = b.Translated(down);
+            const gp_Pnt d = a.Translated(down);
+            return BRepBuilderAPI_MakePolygon(d, a, b, c, Standard_True).Wire();
+        };
+        // The edges of a section, as the wire has them.
+        const auto edgesOf = [](const TopoDS_Wire& section) {
+            std::vector<TopoDS_Edge> found;
+            for (BRepTools_WireExplorer it(section); it.More(); it.Next()) {
+                found.push_back(it.Current());
+            }
+            return found;
+        };
+        const char* sides[] = {"left", "near", "right", "far"};
+        // A straight wall from the end of a line, carried on `way`: where it stops is where the
+        // body stops it.
+        struct Extension {
+            NamedShape wall;
+            TopoDS_Vertex from;
+            TopoDS_Vertex to;
+        };
+        std::vector<TopoDS_Wire> lines;
+        std::vector<Extension> extensions;
+        std::optional<NamedShape> walls;
+        for (int i = 1; i <= chains->Length(); ++i) {
+            const TopoDS_Wire line = TopoDS::Wire(chains->Value(i));
+            const BRepAdaptor_CompCurve along(line, Standard_True);
+            gp_Pnt start;
+            gp_Pnt end;
+            gp_Vec startWay;
+            gp_Vec endWay;
+            along.D1(along.FirstParameter(), start, startWay);
+            along.D1(along.LastParameter(), end, endWay);
+            if (start.IsEqual(end, outlineTolerance)) {
+                throw Error("web", "one of its lines closes on itself. A web is drawn with open "
+                                   "lines");
+            }
+            if (startWay.Magnitude() < 1e-12 || endWay.Magnitude() < 1e-12) {
+                throw Error("web", "one of its lines has an end that goes no way");
+            }
+            startWay.Normalize();
+            endWay.Normalize();
+            lines.push_back(line);
+            const std::string prefix = tag + "/web/" + std::to_string(i) + "/";
+            // The wall along the line itself.
+            const TopoDS_Wire profile = sectionAt(start, startWay);
+            const std::vector<TopoDS_Edge> section = edgesOf(profile);
+            BRepOffsetAPI_MakePipeShell maker(line);
+            maker.SetMode(normal);
+            maker.SetTransitionMode(BRepBuilderAPI_RightCorner);
+            maker.Add(profile);
+            maker.Build();
+            if (!maker.IsDone() || !maker.MakeSolid() || !hasSolid(maker.Shape())) {
+                throw Error("web", "a wall could not be made along one of its lines");
+            }
+            const TopoDS_Shape solid = maker.Shape();
+            FaceNamer namer(solid);
+            for (std::size_t k = 0; k < section.size() && k < 4; ++k) {
+                namer.offerAll(maker.Generated(section[k]), prefix + sides[k]);
+            }
+            namer.offer(maker.FirstShape(), prefix + "start");
+            namer.offer(maker.LastShape(), prefix + "end");
+            namer.offerUnnamed([&](const TopoDS_Face&) { return prefix + "side"; });
+            NamedShape wall = named(solid, namer, tag);
+            walls = walls.has_value() ? combine(*walls, wall, Combination::Join) : wall;
+            // And straight on from each end.
+            for (const auto& [at, way, where] : {std::tuple{start, startWay.Reversed(), "/before"},
+                                                 std::tuple{end, endWay, "/after"}}) {
+                const TopoDS_Wire capWire = sectionAt(at, way);
+                const std::vector<TopoDS_Edge> cap = edgesOf(capWire);
+                const TopoDS_Face face = BRepBuilderAPI_MakeFace(capWire, Standard_True).Face();
+                BRepPrimAPI_MakePrism prism(face, way * far);
+                const TopoDS_Shape straight = prism.Shape();
+                FaceNamer straightNamer(straight);
+                for (std::size_t k = 0; k < cap.size() && k < 4; ++k) {
+                    // After the line's own in the alphabet: where the two make one face, it
+                    // is named as the line's.
+                    straightNamer.offerAll(prism.Generated(cap[k]), prefix + sides[k] + where);
+                }
+                straightNamer.offerUnnamed(
+                    [&](const TopoDS_Face&) { return prefix + "end" + where; });
+                extensions.push_back(
+                    {named(straight, straightNamer, tag), BRepBuilderAPI_MakeVertex(at).Vertex(),
+                     BRepBuilderAPI_MakeVertex(at.Translated(way * far)).Vertex()});
+            }
+        }
+        // What is outside the body, of the walls along the lines, and of those carried on from
+        // their ends where the body stops them.
+        std::vector<NamedShape> kept;
+        for (const NamedShape& piece : separated(combine(*walls, body, Combination::Cut))) {
+            if (std::any_of(lines.begin(), lines.end(), [&](const TopoDS_Wire& line) {
+                    return touches(occt::unwrap(piece.shape), line);
+                })) {
+                kept.push_back(piece);
+            }
+        }
+        for (const Extension& extension : extensions) {
+            for (const NamedShape& piece :
+                 separated(combine(extension.wall, body, Combination::Cut))) {
+                if (touches(occt::unwrap(piece.shape), extension.from) &&
+                    !touches(occt::unwrap(piece.shape), extension.to)) {
+                    kept.push_back(piece);
+                }
+            }
+        }
+        const int bodySolids = solids(occt::unwrap(body.shape));
+        NamedShape result = body;
+        bool reached = false;
+        // Each in turn, those that do not join the body yet waiting for those that join them to
+        // it.
+        for (bool progress = true; progress && !kept.empty();) {
+            progress = false;
+            for (auto it = kept.begin(); it != kept.end();) {
+                NamedShape joined = combine(result, *it, Combination::Join);
+                if (solids(occt::unwrap(joined.shape)) <= bodySolids) {
+                    result = std::move(joined);
+                    reached = true;
+                    progress = true;
+                    it = kept.erase(it);
+                } else {
+                    ++it;
+                }
+            }
+        }
+        if (!reached) {
+            throw Error("web", "it does not reach the body. Draw its lines over the body, or "
+                               "across a hollow in it, and its depth into it");
+        }
         return result;
     });
 }

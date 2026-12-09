@@ -113,6 +113,10 @@ enum class FeatureKind {
     /// edge crosses a plane, or where three planes meet. Planes through three points and axes
     /// through two can go through it. It makes no solid.
     Point,
+    /// Walls along the open lines of `sketch`, `size` thick, half each side of a line, and
+    /// `distance` deep against the sketch's normal (along it if `flipped`). A line's ends go on
+    /// straight until its wall meets `body`, which the walls are joined to.
+    Web,
 };
 
 [[nodiscard]] const char* toString(FeatureKind kind);

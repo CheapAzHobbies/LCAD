@@ -1200,8 +1200,18 @@ void MainWindow::defineCommands() {
         c = make("solid.rib", tr("R&ib"), create,
                  tr("A thin wall from an open line of a sketch to a body, joined to it"));
         c.iconName = QStringLiteral("rib");
-        c.aliases = {tr("rib"), tr("web"), tr("gusset"), tr("stiffener"), tr("brace")};
+        c.aliases = {tr("rib"), tr("gusset"), tr("stiffener"), tr("brace")};
         c.run = [this](bool) { startFeature(FeatureKind::Rib); };
+        c.isEnabled = hasBody;
+        m_commands->add(std::move(c));
+
+        c = make("solid.web", tr("&Web"), create,
+                 tr("Thin walls along open lines of a sketch, carried on until they meet a "
+                    "body, and joined to it"));
+        c.iconName = QStringLiteral("web");
+        c.aliases = {tr("web"),         tr("grid of ribs"), tr("ribs"), tr("stiffening walls"),
+                     tr("cross walls"), tr("partitions")};
+        c.run = [this](bool) { startFeature(FeatureKind::Web); };
         c.isEnabled = hasBody;
         m_commands->add(std::move(c));
 
@@ -2172,7 +2182,7 @@ void MainWindow::createTopBar() {
     create->addActions({action("solid.pull"), action("solid.revolve"), action("solid.loft"),
                         action("solid.sweep"), action("solid.pipe"), action("solid.coil"),
                         action("solid.hole"), action("solid.thread"), action("solid.text"),
-                        action("solid.rib")});
+                        action("solid.rib"), action("solid.web")});
     QMenu* surfaces = create->addMenu(tr("S&urface"));
     surfaces->setObjectName(QStringLiteral("menu.surface"));
     surfaces->addActions({action("surface.pull"), action("surface.revolve"), action("surface.loft"),
@@ -3974,10 +3984,13 @@ void MainWindow::startFeature(document::FeatureKind kind) {
     if (kind == document::FeatureKind::Combine || kind == document::FeatureKind::MoveBody ||
         kind == document::FeatureKind::Stitch || kind == document::FeatureKind::Thicken ||
         kind == document::FeatureKind::OffsetSurface || kind == document::FeatureKind::Rib ||
-        kind == document::FeatureKind::TrimSurface) {
+        kind == document::FeatureKind::Web || kind == document::FeatureKind::TrimSurface) {
         // A rib's line is the sketch selected or just drawn.
-        if (kind == document::FeatureKind::Rib) {
+        if (kind == document::FeatureKind::Rib || kind == document::FeatureKind::Web) {
             seed.sketch = from;
+        }
+        if (kind == document::FeatureKind::Web) {
+            seed.distance = 10.0;
         }
         const std::vector<document::ObjectId> bodies = targetBodies();
         if (!bodies.empty()) {
@@ -4149,7 +4162,7 @@ void MainWindow::startFeature(document::FeatureKind kind) {
                kind == document::FeatureKind::SurfaceRevolve ||
                kind == document::FeatureKind::OffsetSurface ||
                kind == document::FeatureKind::Text || kind == document::FeatureKind::Rib ||
-               kind == document::FeatureKind::SurfaceLoft ||
+               kind == document::FeatureKind::Web || kind == document::FeatureKind::SurfaceLoft ||
                kind == document::FeatureKind::SurfaceSweep ||
                kind == document::FeatureKind::TrimSurface) {
         m_featurePanel->setFeature(seed);
@@ -4251,6 +4264,7 @@ bool MainWindow::editFeature(document::ObjectId id) {
         if (feature.kind == document::FeatureKind::Repair ||
             feature.kind == document::FeatureKind::SplitBody ||
             feature.kind == document::FeatureKind::Rib ||
+            feature.kind == document::FeatureKind::Web ||
             feature.kind == document::FeatureKind::TrimSurface) {
             items.push_back({feature.body, SelectedItem::Kind::Body, -1});
         } else if (picksFaces(feature.kind)) {
@@ -4292,7 +4306,7 @@ void MainWindow::openFeaturePanel(document::FeatureKind kind) {
             kind == document::FeatureKind::Combine || kind == document::FeatureKind::MoveBody ||
             kind == document::FeatureKind::Stitch || kind == document::FeatureKind::Thicken ||
             kind == document::FeatureKind::OffsetSurface || kind == document::FeatureKind::Rib ||
-            kind == document::FeatureKind::TrimSurface) {
+            kind == document::FeatureKind::Web || kind == document::FeatureKind::TrimSurface) {
             filter = SelectionFilter::Bodies;
         } else if (picksFaces(kind) || kind == document::FeatureKind::Mirror) {
             filter = SelectionFilter::Faces;
@@ -4558,7 +4572,7 @@ void MainWindow::takeFeaturePicks() {
         kind == document::FeatureKind::Combine || kind == document::FeatureKind::MoveBody ||
         kind == document::FeatureKind::Stitch || kind == document::FeatureKind::Thicken ||
         kind == document::FeatureKind::OffsetSurface || kind == document::FeatureKind::Rib ||
-        kind == document::FeatureKind::TrimSurface) {
+        kind == document::FeatureKind::Web || kind == document::FeatureKind::TrimSurface) {
         // The body clicked is the one to repair, split, move, or thicken, or to combine with,
         // sew on, or brace with a rib.
         for (const SelectedItem& item : m_viewport->selection()) {
@@ -4822,6 +4836,7 @@ void MainWindow::acceptFeature() {
                 feature.kind == document::FeatureKind::Pipe ||
                 feature.kind == document::FeatureKind::PathPattern ||
                 feature.kind == document::FeatureKind::Rib ||
+                feature.kind == document::FeatureKind::Web ||
                 ((feature.kind == document::FeatureKind::SplitBody ||
                   feature.kind == document::FeatureKind::SplitFace ||
                   feature.kind == document::FeatureKind::TrimSurface) &&

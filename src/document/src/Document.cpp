@@ -68,7 +68,8 @@ bool usesSketch(const Feature& feature) {
            feature.kind == FeatureKind::Sweep || feature.kind == FeatureKind::SurfacePull ||
            feature.kind == FeatureKind::Patch || feature.kind == FeatureKind::SurfaceRevolve ||
            feature.kind == FeatureKind::Text || feature.kind == FeatureKind::Rib ||
-           feature.kind == FeatureKind::SurfaceLoft || feature.kind == FeatureKind::SurfaceSweep;
+           feature.kind == FeatureKind::Web || feature.kind == FeatureKind::SurfaceLoft ||
+           feature.kind == FeatureKind::SurfaceSweep;
 }
 
 // Whether every sketch a feature is made from is in the document. `missing` is set to the

@@ -362,6 +362,15 @@ touching the body. Choose the body and the sketch, and the **Thickness**, half o
 sketch's plane. The rib fills from the line toward the body, on whichever side reaches it;
 **Flip Direction** takes the other side, which is the larger one when both do.
 
+**Web** (under **Create**) makes thin walls along open lines of a sketch: the walls across the
+inside of a tray or a box, say. Draw the lines on the plane of its rim, over the hollow; they
+need not reach its sides, since each line goes on straight from its ends until its wall meets
+the body. Choose the body and the sketch, the **Thickness** of each wall, half on each side of
+its line, and the **Depth** it reaches from the sketch's plane, into the body, away from where
+the sketch is seen from; **Flip Direction** reaches the other way. Lines that cross make walls
+that cross. What a wall would reach past the body is left out, and a wall that meets no body is
+an error.
+
 **Thread** cuts a 60° screw thread along the round face you click: the outside of a rod, or
 the inside of a hole. Choose a metric **Size**, M2 to M30, coarse or fine, for its pitch, or type
 the **Pitch**. The hole or rod should already be the size the thread is for. The thread runs in

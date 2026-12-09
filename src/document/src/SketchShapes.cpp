@@ -7,8 +7,8 @@
 
 #include <algorithm>
 #include <cmath>
-#include <stdexcept>
 #include <map>
+#include <stdexcept>
 #include <vector>
 
 namespace lcad::document {
@@ -149,8 +149,8 @@ kernel::Region kernelRegion(const SketchItem& sketch, const sketch::Region& regi
                                        piece.end.y);
         }
         const int number = seen[piece.curve]++;
-        made.outer.push_back({edge, std::to_string(piece.curve) +
-                                        (number > 0 ? "." + std::to_string(number) : "")});
+        made.outer.push_back(
+            {edge, std::to_string(piece.curve) + (number > 0 ? "." + std::to_string(number) : "")});
     }
     for (const std::vector<sketch::EntityId>& hole : region.holes) {
         made.holes.push_back(outline(hole));

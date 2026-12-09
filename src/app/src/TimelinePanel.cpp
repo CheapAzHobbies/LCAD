@@ -307,6 +307,8 @@ QString TimelineStrip::iconName(document::ObjectId item) const {
             return QStringLiteral("axis");
         case FeatureKind::Point:
             return QStringLiteral("construction-point");
+        case FeatureKind::Web:
+            return QStringLiteral("web");
         case FeatureKind::OffsetFace:
             return QStringLiteral("offset-face");
         case FeatureKind::MoveFace:

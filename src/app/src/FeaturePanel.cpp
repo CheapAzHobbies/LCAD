@@ -95,6 +95,8 @@ QString featureKindName(FeatureKind kind) {
         return FeaturePanel::tr("Pattern on Path");
     case FeatureKind::Rib:
         return FeaturePanel::tr("Rib");
+    case FeatureKind::Web:
+        return FeaturePanel::tr("Web");
     case FeatureKind::SurfaceLoft:
         return FeaturePanel::tr("Surface Loft");
     case FeatureKind::SurfaceSweep:
@@ -300,10 +302,13 @@ FeaturePanel::FeaturePanel(FeatureKind kind, const document::Document* document,
         fillSketches();
     }
     if (kind == FeatureKind::Repair || kind == FeatureKind::SplitBody || kind == FeatureKind::Rib ||
-        kind == FeatureKind::TrimSurface) {
+        kind == FeatureKind::TrimSurface || kind == FeatureKind::Web) {
         m_body = new QComboBox(this);
         m_body->setObjectName(QStringLiteral("body"));
         m_body->setToolTip(kind == FeatureKind::Repair ? tr("The body to repair.")
+                           : kind == FeatureKind::Web
+                               ? tr("The body the walls run to, and are joined to. Click a body "
+                                    "in the 3D view to pick it.")
                            : kind == FeatureKind::TrimSurface
                                ? tr("The surface to trim. Click it in the 3D view to pick it.")
                            : kind == FeatureKind::Rib
@@ -678,6 +683,31 @@ FeaturePanel::FeaturePanel(FeatureKind kind, const document::Document* document,
         auto* flip = new QPushButton(tr("Flip Direction"), this);
         flip->setObjectName(QStringLiteral("flipRib"));
         flip->setToolTip(tr("Fill toward the body the other way from the line."));
+        connect(flip, &QPushButton::clicked, this, [this] {
+            m_feature.flipped = !m_feature.flipped;
+            readFields();
+        });
+        m_form->addRow(QString(), flip);
+        break;
+    }
+    case FeatureKind::Web: {
+        auto* lines = new QComboBox(this);
+        lines->setObjectName(QStringLiteral("ribSketch"));
+        lines->setToolTip(tr("The sketch with the web's lines: open lines over the body, or "
+                             "across a hollow in it, usually on the plane of its rim."));
+        connect(lines, &QComboBox::activated, this, [this] { readFields(); });
+        m_form->addRow(tr("Lines"), lines);
+        m_size = addField(QStringLiteral("size"), tr("Thickness"), 0.0, largestInput, tr(" mm"));
+        m_size->setValue(2.0);
+        m_size->setToolTip(tr("How thick each wall is, half each side of its line."));
+        m_distance =
+            addField(QStringLiteral("distance"), tr("Depth"), 0.0, largestInput, tr(" mm"));
+        m_distance->setValue(10.0);
+        m_distance->setToolTip(tr("How far the walls reach from the sketch's plane: into the "
+                                  "body, the way the sketch is looked at from."));
+        auto* flip = new QPushButton(tr("Flip Direction"), this);
+        flip->setObjectName(QStringLiteral("flipWeb"));
+        flip->setToolTip(tr("Reach out of the sketch's plane the other way."));
         connect(flip, &QPushButton::clicked, this, [this] {
             m_feature.flipped = !m_feature.flipped;
             readFields();
@@ -1714,7 +1744,11 @@ void FeaturePanel::setFeature(const document::Feature& feature) {
         m_section->setValue(feature.section);
     }
     if (feature.kind == FeatureKind::Repair || feature.kind == FeatureKind::SplitBody ||
-        feature.kind == FeatureKind::Rib || feature.kind == FeatureKind::TrimSurface) {
+        feature.kind == FeatureKind::Rib || feature.kind == FeatureKind::TrimSurface ||
+        feature.kind == FeatureKind::Web) {
+        if (feature.kind == FeatureKind::Web) {
+            m_distance->setValue(feature.distance);
+        }
         fillBodies();
         const int index = m_body->findData(QVariant::fromValue<qulonglong>(feature.body.value));
         if (index >= 0) {
@@ -1920,9 +1954,9 @@ void FeaturePanel::setBody(document::ObjectId body) {
     if (m_body == nullptr ||
         (m_feature.kind != FeatureKind::Repair && m_feature.kind != FeatureKind::SplitBody &&
          m_feature.kind != FeatureKind::Rib && m_feature.kind != FeatureKind::TrimSurface &&
-         m_feature.kind != FeatureKind::Combine && m_feature.kind != FeatureKind::MoveBody &&
-         m_feature.kind != FeatureKind::Stitch && m_feature.kind != FeatureKind::Thicken &&
-         m_feature.kind != FeatureKind::OffsetSurface)) {
+         m_feature.kind != FeatureKind::Web && m_feature.kind != FeatureKind::Combine &&
+         m_feature.kind != FeatureKind::MoveBody && m_feature.kind != FeatureKind::Stitch &&
+         m_feature.kind != FeatureKind::Thicken && m_feature.kind != FeatureKind::OffsetSurface)) {
         return;
     }
     // A body clicked for a combine or a stitch is one to take in, or let go.
@@ -2070,6 +2104,7 @@ bool FeaturePanel::hasInput() const {
     case FeatureKind::PathPattern:
         return m_feature.body.isValid() && m_feature.pathSketch.isValid();
     case FeatureKind::Rib:
+    case FeatureKind::Web:
         return m_feature.body.isValid() && m_feature.sketch.isValid();
     case FeatureKind::SurfaceLoft:
         return m_feature.sketch.isValid() && !m_feature.sections.empty();
@@ -2360,9 +2395,13 @@ void FeaturePanel::readFields() {
         m_feature.reference = m_reference->currentData().toString().toStdString();
     }
     if (m_feature.kind == FeatureKind::Repair || m_feature.kind == FeatureKind::SplitBody ||
-        m_feature.kind == FeatureKind::Rib || m_feature.kind == FeatureKind::TrimSurface) {
+        m_feature.kind == FeatureKind::Rib || m_feature.kind == FeatureKind::TrimSurface ||
+        m_feature.kind == FeatureKind::Web) {
         m_feature.body =
             document::ObjectId{m_body->count() > 0 ? m_body->currentData().toULongLong() : 0};
+    }
+    if (m_feature.kind == FeatureKind::Web) {
+        m_feature.distance = m_distance->value();
     }
     if (auto* through = findChild<QListWidget*>(QStringLiteral("loftSketches"))) {
         // The sketches gone through, in order; the others, to add.
@@ -2949,6 +2988,11 @@ void FeaturePanel::updatePicked() {
     case FeatureKind::Rib:
         text = tr("Choose the sketch with the rib's line: an open line beside the body, on a "
                   "plane through it. The rib fills from the line to the body, and joins it.");
+        break;
+    case FeatureKind::Web:
+        text = tr("Choose the sketch with the web's lines: open lines over the body or across a "
+                  "hollow in it. Each becomes a wall, carried on straight until it meets the "
+                  "body, and joined to it.");
         break;
     case FeatureKind::SplitBody:
         text = m_feature.sketch.isValid()

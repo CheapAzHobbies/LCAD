@@ -150,6 +150,18 @@ struct Region {
                              const NamedShape& body, double thickness, bool flipped,
                              const std::string& tag);
 
+/// A web: a wall along each open line of `curves` (in `plane`; curves that join end to end make
+/// one line), `thickness` thick, half each side of the line, and `depth` deep along the plane's
+/// normal, or against it if `depth` is negative. The ends of each line go on straight until the
+/// wall meets `body`, which the walls are joined to; what a wall would reach beyond the body is
+/// left out. The faces of the walls are named `tag`/web/<n>/<side>, n counting the lines from 1
+/// and side left, right, near (in the plane), or far; where a wall is carried on from the start
+/// or the end of its line, `tag`/web/<n>/<side>/before or `tag`/web/<n>/<side>/after. Throws
+/// kernel::Error if a line is closed or no wall reaches the body.
+[[nodiscard]] NamedShape web(const Plane& plane, const std::vector<OutlineCurve>& curves,
+                             const NamedShape& body, double thickness, double depth,
+                             const std::string& tag);
+
 /// Divides faces of a body where `tool` (a surface, or the faces of another body) crosses
 /// them, leaving it one body: the faces numbered `faces`, as subShape() numbers them, or every
 /// face it crosses if `faces` is empty. The pieces of a face keep its name, numbered after the

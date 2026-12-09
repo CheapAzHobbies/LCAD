@@ -120,6 +120,7 @@ private slots:
     void constructionPointsArePlacedAndClicked();
     void aBodySplitsAlongASketchOrWithASurface();
     void aRibBracesACorner();
+    void aWebCrossesATray();
     void surfacesAreLoftedAndSwept();
     void aPlaneStandsAlongAPath();
     void aFaceSplitsAlongAPlane();
@@ -1547,6 +1548,74 @@ void ModelingInterfaceTest::aBodySplitsAlongASketchOrWithASurface() {
     QCOMPARE(solids(), 2);
     render(window);
     keepFrame(window.grab().toImage(), "modeling-split-surface");
+}
+
+void ModelingInterfaceTest::aWebCrossesATray() {
+    MainWindow window;
+    show(window);
+    // A tray: a block 100 by 60 by 30, with a pocket 27 deep leaving walls 3 thick.
+    lcad::document::Document& document = *window.document();
+    const ObjectId blockSketch = document.addSketch("Block", lcad::kernel::planeXY());
+    lcad::sketch::Sketch block = document.findSketch(blockSketch)->geometry;
+    lcad::sketch::addRectangle(block, {0.0, 0.0}, {100.0, 60.0});
+    document.setSketchGeometry(blockSketch, block, "Draw");
+    lcad::document::Feature pull;
+    pull.kind = lcad::document::FeatureKind::Pull;
+    pull.sketch = blockSketch;
+    pull.distance = 30.0;
+    const ObjectId body = document.findFeature(document.addFeature(pull))->body;
+    lcad::kernel::Plane rim = lcad::kernel::planeXY();
+    rim.origin = {0.0, 0.0, 30.0};
+    const ObjectId pocketSketch = document.addSketch("Pocket", rim);
+    lcad::sketch::Sketch pocket = document.findSketch(pocketSketch)->geometry;
+    lcad::sketch::addRectangle(pocket, {3.0, 3.0}, {97.0, 57.0});
+    document.setSketchGeometry(pocketSketch, pocket, "Draw");
+    pull.sketch = pocketSketch;
+    pull.distance = -27.0;
+    pull.operation = lcad::document::Operation::Cut;
+    pull.body = body;
+    document.addFeature(pull);
+    document.setSketchVisible(blockSketch, false);
+    document.setSketchVisible(pocketSketch, false);
+    const double before = lcad::kernel::volume(document.findBody(body)->shape);
+    // On the plane of the rim, two lines across the hollow, short of its sides.
+    const ObjectId lines = document.addSketch("Lines", rim);
+    lcad::sketch::Sketch cross = document.findSketch(lines)->geometry;
+    cross.addLine({20.0, 30.0}, {80.0, 30.0});
+    cross.addLine({50.0, 10.0}, {50.0, 50.0});
+    document.setSketchGeometry(lines, cross, "Lines");
+    window.viewport()->setStandardView(StandardView::Home);
+    window.viewport()->fitAll();
+    render(window);
+
+    // Started with the lines selected in the browser.
+    window.browser()->setSelection({}, {lines});
+    QVERIFY(trigger(window, "solid.web"));
+    FeaturePanel* web = panel(window);
+    QVERIFY(web != nullptr);
+    QCOMPARE(web->feature().body, body);
+    QCOMPARE(web->feature().sketch, lines);
+    typeInto(web, "distance", 20.0);
+    QTRY_VERIFY2(web->errorText().isEmpty(), qPrintable(web->errorText()));
+    // Flipped, it stands over the hollow, and reaches nothing; flipped back, it crosses it.
+    QTest::mouseClick(web->findChild<QPushButton*>(QStringLiteral("flipWeb")), Qt::LeftButton);
+    QTRY_VERIFY(web->errorText().contains(QStringLiteral("does not reach")));
+    QVERIFY(!okButton(web)->isEnabled());
+    QTest::mouseClick(web->findChild<QPushButton*>(QStringLiteral("flipWeb")), Qt::LeftButton);
+    QTRY_VERIFY2(web->errorText().isEmpty(), qPrintable(web->errorText()));
+    render(window);
+    keepFrame(window.grab().toImage(), "modeling-web-preview");
+    QTest::mouseClick(okButton(web), Qt::LeftButton);
+    QTRY_VERIFY(panel(window) == nullptr);
+    const ObjectId added = document.features().back().id;
+    QCOMPARE(document.findFeature(added)->kind, lcad::document::FeatureKind::Web);
+    QVERIFY(document.featureError(added).empty());
+    const double walls = 94.0 * 2.0 * 20.0 + 54.0 * 2.0 * 20.0 - 2.0 * 2.0 * 20.0;
+    QVERIFY(nearly(lcad::kernel::volume(document.findBody(body)->shape), before + walls));
+    // The lines have done their work.
+    QVERIFY(!document.findSketch(lines)->visible);
+    render(window);
+    keepFrame(window.grab().toImage(), "modeling-web");
 }
 
 void ModelingInterfaceTest::aRibBracesACorner() {
