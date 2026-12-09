@@ -34,6 +34,7 @@
 #include <BRepBuilderAPI_MakePolygon.hxx>
 #include <BRepLib.hxx>
 #include <BRepTools.hxx>
+#include <BRepTools_WireExplorer.hxx>
 #include <Geom_CylindricalSurface.hxx>
 #include <Geom2d_Line.hxx>
 #include <gp_Circ.hxx>
@@ -882,6 +883,21 @@ NamedShape loft(const std::vector<std::vector<OutlineCurve>>& sections, const st
         namer.offer(maker.FirstShape(), tag + "/start/" + keyOf(first));
         namer.offer(maker.LastShape(), tag + "/end/" + keyOf(last));
         return named(solid, namer, tag);
+    });
+}
+
+std::vector<OutlineCurve> faceOutline(const Shape& face) {
+    if (face.isNull() || occt::unwrap(face).ShapeType() != TopAbs_FACE) {
+        throw std::invalid_argument("faceOutline: it is not a face");
+    }
+    return occt::guarded("find the outline of a face", [&] {
+        std::vector<OutlineCurve> curves;
+        const TopoDS_Face f = TopoDS::Face(occt::unwrap(face));
+        int index = 0;
+        for (BRepTools_WireExplorer it(BRepTools::OuterWire(f), f); it.More(); it.Next()) {
+            curves.push_back({occt::wrap(it.Current()), "f" + std::to_string(++index)});
+        }
+        return curves;
     });
 }
 

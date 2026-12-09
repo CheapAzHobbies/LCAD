@@ -55,7 +55,8 @@ public:
                      const std::vector<std::vector<sketch::EntityId>>& outlines);
     /// Loft: the sections, in order, each a sketch and the curves of one outline of it.
     void setSections(
-        const std::vector<std::pair<document::ObjectId, std::vector<sketch::EntityId>>>& sections);
+        const std::vector<std::pair<document::ObjectId, std::vector<sketch::EntityId>>>& sections,
+        const std::vector<std::pair<document::ObjectId, std::string>>& faces = {});
     /// Fillet and chamfer: the edges, of one body, by name.
     void setEdges(document::ObjectId body, const std::vector<std::string>& edges);
     /// Shell: the faces to leave open, of one body, by name.

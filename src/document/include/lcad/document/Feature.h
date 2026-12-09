@@ -151,10 +151,12 @@ enum class HoleKind {
 [[nodiscard]] std::optional<HoleKind> holeKindFromString(const std::string& name);
 
 /// A section of a loft after its first: one outline of a sketch, by the curves of its outline,
-/// sorted.
+/// sorted; or, with `face` set, the outline of a face of `body`, by the face's name.
 struct LoftSection {
     ObjectId sketch;
     std::vector<sketch::EntityId> region;
+    ObjectId body;
+    std::string face;
 
     friend bool operator==(const LoftSection&, const LoftSection&) = default;
 };

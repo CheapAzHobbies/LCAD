@@ -153,6 +153,30 @@ kernel::NamedShape madeBy(const Feature& feature, const Document& document,
         solidOnly(regions.front(), sketch->name);
         std::vector<std::vector<kernel::OutlineCurve>> outlines{regions.front().outer};
         for (const LoftSection& section : feature.sections) {
+            if (!section.face.empty()) {
+                // The outline of a face of a body.
+                const Body* owner = document.findBody(section.body);
+                const auto found =
+                    bodies != nullptr ? bodies->find(section.body) : BodyStates::const_iterator{};
+                if (owner == nullptr || bodies == nullptr || found == bodies->end() ||
+                    found->second.shape.isNull()) {
+                    throw FeatureFailure(owner != nullptr
+                                             ? "The body with a face it goes through, " +
+                                                   owner->name +
+                                                   ", does not exist at this point in the "
+                                                   "timeline."
+                                             : std::string("The body with a face it goes "
+                                                           "through is gone."));
+                }
+                const int index = kernel::findFace(found->second, section.face);
+                if (index < 0) {
+                    throw FeatureFailure("A face it goes through no longer exists: " +
+                                         describeName(document, section.face) + ".");
+                }
+                outlines.push_back(kernel::faceOutline(
+                    kernel::subShape(found->second.shape, kernel::SubShapeKind::Face, index)));
+                continue;
+            }
             const SketchItem* item = document.findSketch(section.sketch);
             if (item == nullptr) {
                 throw FeatureFailure("A sketch it goes through is gone.");

@@ -107,6 +107,10 @@ struct Region {
 [[nodiscard]] NamedShape loft(const std::vector<std::vector<OutlineCurve>>& sections,
                               const std::string& tag);
 
+/// The outer outline of a face, as curves joined end to end, for a loft to go through. Its holes
+/// are left out. Throws std::invalid_argument for a shape that is not a face.
+[[nodiscard]] std::vector<OutlineCurve> faceOutline(const Shape& face);
+
 /// Moves regions of a plane along a path: the edges of `path`, in model space, joined end to
 /// end into one chain, open or closed. The regions keep their place, so the path usually
 /// starts on them. Faces are named as by pull(). Throws kernel::Error if the edges do not join

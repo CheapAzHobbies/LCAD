@@ -644,6 +644,12 @@ nlohmann::ordered_json writeFeature(const Feature& feature) {
         out["sections"] = ordered_json::array();
         for (const LoftSection& section : feature.sections) {
             ordered_json s;
+            if (!section.face.empty()) {
+                s["body"] = section.body.value;
+                s["face"] = section.face;
+                out["sections"].push_back(std::move(s));
+                continue;
+            }
             s["sketch"] = section.sketch.value;
             s["region"] = section.region;
             out["sections"].push_back(std::move(s));
@@ -823,6 +829,12 @@ Feature readFeature(const json& entry, const std::filesystem::path& path) {
                 damaged(path, "\"sections\" in " + where + " holds something that is not a section");
             }
             LoftSection section;
+            if (s.contains("face")) {
+                section.body = ObjectId{idMember(s, "body", where, path)};
+                section.face = stringMember(s, "face", where, path);
+                feature.sections.push_back(std::move(section));
+                continue;
+            }
             section.sketch = ObjectId{idMember(s, "sketch", where, path)};
             const json& region = member(s, "region", where, path);
             if (!region.is_array()) {

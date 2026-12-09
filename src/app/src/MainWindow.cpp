@@ -4003,7 +4003,8 @@ void MainWindow::startFeature(document::FeatureKind kind) {
         m_viewport->clearSelection();
         m_settingPicks = false;
     } else if (usesProfiles(kind)) {
-        m_viewport->setProfileSketches(profileSketches(from), kind == document::FeatureKind::Pull);
+        m_viewport->setProfileSketches(profileSketches(from), kind == document::FeatureKind::Pull ||
+                                                                  kind == document::FeatureKind::Loft);
         // A sketch with one closed area leaves no doubt about which is meant.
         std::vector<viewport::Profile> profiles;
         for (const viewport::Profile& profile : m_viewport->pickableProfiles()) {
@@ -4050,7 +4051,8 @@ bool MainWindow::editFeature(document::ObjectId id) {
                 sketches.push_back(used);
             }
         }
-        m_viewport->setProfileSketches(sketches, feature.kind == document::FeatureKind::Pull);
+        m_viewport->setProfileSketches(sketches, feature.kind == document::FeatureKind::Pull ||
+                                                     feature.kind == document::FeatureKind::Loft);
         std::vector<viewport::Profile> profiles;
         for (const viewport::Profile& profile : m_viewport->pickableProfiles()) {
             const bool used =
@@ -4060,8 +4062,16 @@ bool MainWindow::editFeature(document::ObjectId id) {
                 profiles.push_back(profile);
             }
         }
-        // A loft's other sections, in order.
+        // A loft's other sections, in order, and the faces it goes through.
+        std::vector<SelectedItem> faces;
         for (const document::LoftSection& section : feature.sections) {
+            if (!section.face.empty()) {
+                const int index = kernel::findFace(document()->namedBody(section.body),
+                                                   section.face);
+                if (index >= 0) {
+                    faces.push_back({section.body, SelectedItem::Kind::Face, index});
+                }
+            }
             for (const viewport::Profile& profile : m_viewport->pickableProfiles()) {
                 if (profile.sketch == section.sketch && profile.outline == section.region) {
                     profiles.push_back(profile);
@@ -4069,6 +4079,9 @@ bool MainWindow::editFeature(document::ObjectId id) {
             }
         }
         m_viewport->setPickedProfiles(profiles);
+        if (!faces.empty()) {
+            m_viewport->setSelection(faces);
+        }
     } else if (copiesFeatures(feature.kind) || feature.kind == document::FeatureKind::Plane ||
                feature.kind == document::FeatureKind::Axis ||
                feature.kind == document::FeatureKind::Hole) {
@@ -4211,9 +4224,9 @@ void MainWindow::takeFeaturePicks() {
     }
     const document::FeatureKind kind = m_featurePanel->kind();
     if (usesProfiles(kind)) {
-        // A face clicked is where a pull up to a face ends.
+        // A face clicked is where a pull up to a face ends. A loft can go to it instead.
         for (const SelectedItem& item : m_viewport->selection()) {
-            if (item.kind != SelectedItem::Kind::Face) {
+            if (item.kind != SelectedItem::Kind::Face || kind == document::FeatureKind::Loft) {
                 continue;
             }
             const kernel::NamedShape named = document()->namedBody(item.body);
@@ -4253,7 +4266,16 @@ void MainWindow::takeFeaturePicks() {
                                                        profile.outline.begin(),
                                                        profile.outline.end()));
             }
-            m_featurePanel->setSections(taken);
+            std::vector<std::pair<document::ObjectId, std::string>> faces;
+            for (const SelectedItem& item : m_viewport->selection()) {
+                if (item.kind != SelectedItem::Kind::Face) {
+                    continue;
+                }
+                if (const std::string name = nameOf(item); !name.empty()) {
+                    faces.emplace_back(item.body, name);
+                }
+            }
+            m_featurePanel->setSections(taken, faces);
             return;
         }
         // All from one sketch: the one clicked last.
@@ -4442,7 +4464,9 @@ void MainWindow::updateFeaturePreview() {
         const bool showTool = !trial.error.empty() ||
                               feature.operation == document::Operation::Cut ||
                               feature.operation == document::Operation::Intersect;
-        m_viewport->setFeaturePreview(feature.body, trial.result.shape);
+        // A loft can go to a face of the body, which has to stay there to be clicked.
+        m_viewport->setFeaturePreview(feature.body, trial.result.shape,
+                                      feature.kind == document::FeatureKind::Loft);
         m_viewport->setPreview(showTool ? trial.tool.shape : kernel::Shape());
     } else {
         // In place of the body, which stays there unseen, so that its edges and faces can still

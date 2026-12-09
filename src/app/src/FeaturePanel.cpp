@@ -1438,7 +1438,8 @@ void FeaturePanel::setProfiles(document::ObjectId sketch,
 }
 
 void FeaturePanel::setSections(
-    const std::vector<std::pair<document::ObjectId, std::vector<sketch::EntityId>>>& sections) {
+    const std::vector<std::pair<document::ObjectId, std::vector<sketch::EntityId>>>& sections,
+    const std::vector<std::pair<document::ObjectId, std::string>>& faces) {
     m_feature.sketch = {};
     m_feature.regions.clear();
     m_feature.sections.clear();
@@ -1449,7 +1450,23 @@ void FeaturePanel::setSections(
             m_feature.sketch = sketch;
             m_feature.regions = {curves};
         } else {
-            m_feature.sections.push_back(document::LoftSection{sketch, curves});
+            m_feature.sections.push_back(document::LoftSection{sketch, curves, {}, {}});
+        }
+    }
+    // Faces of bodies come after the sketches. A loft onto a face usually joins its body.
+    for (const auto& [body, face] : faces) {
+        m_feature.sections.push_back(document::LoftSection{{}, {}, body, face});
+        if (m_body != nullptr) {
+            const int index = m_body->findData(QVariant::fromValue<qulonglong>(body.value));
+            if (index >= 0) {
+                m_body->setCurrentIndex(index);
+            }
+        }
+        if (m_operation != nullptr && !m_operationChosen) {
+            const int join = m_operation->findData(static_cast<int>(Operation::Join));
+            if (join >= 0) {
+                m_operation->setCurrentIndex(join);
+            }
         }
     }
     readFields();
@@ -1964,8 +1981,8 @@ void FeaturePanel::updatePicked() {
         const std::size_t count = m_feature.sketch.isValid() ? m_feature.sections.size() + 1 : 0;
         if (count == 0) {
             text = tr("Click a closed area of a sketch in the 3D view, then one of another "
-                      "sketch, such as one on an offset plane. The loft goes through them in "
-                      "the order they are clicked.");
+                      "sketch, such as one on an offset plane, or a flat face of a body. The "
+                      "loft goes through them in the order they are clicked.");
         } else {
             QStringList names;
             for (const document::ObjectId id : document::sketchesOf(m_feature)) {
@@ -1973,9 +1990,19 @@ void FeaturePanel::updatePicked() {
                     names.push_back(QString::fromStdString(sketch->name));
                 }
             }
-            text = (count == 1 ? tr("Through %1. Click an area of another sketch to go on to it.")
+            for (const document::LoftSection& section : m_feature.sections) {
+                if (section.sketch.isValid()) {
+                    continue;
+                }
+                const document::Body* body = m_document->findBody(section.body);
+                names.push_back(body != nullptr
+                                    ? tr("a face of %1").arg(QString::fromStdString(body->name))
+                                    : tr("a face"));
+            }
+            text = (count == 1 ? tr("Through %1. Click an area of another sketch or a face of a "
+                                    "body to go on to it.")
                                : tr("Through %1, in that order. Click an area of another sketch "
-                                    "to go on to it, or a picked one to let it go."))
+                                    "or a face to go on to it, or a picked one to let it go."))
                        .arg(names.join(QStringLiteral(" → ")));
         }
         break;

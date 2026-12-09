@@ -750,6 +750,13 @@ std::string Document::componentProblem(const Feature& feature) const {
             return problem;
         }
     }
+    for (const LoftSection& section : feature.sections) {
+        if (const Body* from = findBody(section.body)) {
+            if (std::string problem = check(from->component, from->name); !problem.empty()) {
+                return problem;
+            }
+        }
+    }
     for (const std::string& reference : {feature.reference, feature.reference2}) {
         if (const Feature* construction = findFeature(constructionNamed(reference))) {
             if (std::string problem = check(construction->component, construction->name);
@@ -1188,6 +1195,11 @@ ObjectId Document::makeComponent(std::string name, const std::vector<ObjectId>& 
         if (const Body* limit = findBody(feature.extentBody)) {
             conflict(limit->id, limit->name);
         }
+        for (const LoftSection& section : feature.sections) {
+            if (const Body* through = findBody(section.body)) {
+                conflict(through->id, through->name);
+            }
+        }
         if (const Body* body = findBody(feature.body); body != nullptr && !moves) {
             conflict(body->id, body->name);
         }
@@ -1379,6 +1391,7 @@ ObjectId Document::copyComponent(ObjectId occurrenceId) {
                     edit.feature.pathSketch = map(feature->pathSketch);
                     for (LoftSection& section : edit.feature.sections) {
                         section.sketch = map(section.sketch);
+                        section.body = map(section.body);
                     }
                     edit.feature.extentBody = map(feature->extentBody);
                     edit.feature.reference = remapped(feature->reference, ids);

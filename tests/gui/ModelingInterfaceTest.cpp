@@ -105,6 +105,7 @@ private slots:
     void edgesArePickedInTheViewForAFilletOrChamfer();
     void shellAndRevolveWork();
     void loftAndSweepWork();
+    void loftGoesToAFace();
     void planesAtAnAngleAndMidplanes();
     void throughAllDraftAndSplit();
     void combineMovePipeCoilAndThread();
@@ -847,6 +848,64 @@ void ModelingInterfaceTest::loftAndSweepWork() {
     window.viewport()->fitAll();
     render(window);
     lcad::test::keepFrame(window.grab().toImage(), "loft-and-sweep");
+}
+
+void ModelingInterfaceTest::loftGoesToAFace() {
+    MainWindow window;
+    show(window);
+    // A 20 by 20 box 10 high, and a circle of radius 4 on a plane 30 above the XY plane.
+    const ObjectId base = window.document()->addSketch("Base", lcad::kernel::planeXY());
+    lcad::sketch::Sketch square = window.document()->findSketch(base)->geometry;
+    lcad::sketch::addRectangle(square, {-10.0, -10.0}, {10.0, 10.0});
+    window.document()->setSketchGeometry(base, square, "Rectangle");
+    lcad::document::Feature pull;
+    pull.kind = lcad::document::FeatureKind::Pull;
+    pull.sketch = base;
+    pull.distance = 10.0;
+    const ObjectId box = window.document()->addFeature(pull);
+    const ObjectId body = window.document()->findFeature(box)->body;
+    window.document()->setSketchVisible(base, false);
+    const double before = volumeOf(window, box);
+    const ObjectId top = window.document()->addSketch(
+        "Top", lcad::kernel::makePlane({0.0, 0.0, 30.0}, {0.0, 0.0, 1.0}, {1.0, 0.0, 0.0}));
+    lcad::sketch::Sketch round = window.document()->findSketch(top)->geometry;
+    round.addCircle({0.0, 0.0}, 4.0);
+    window.document()->setSketchGeometry(top, round, "Circle");
+    window.viewport()->setStandardView(StandardView::Home);
+    window.viewport()->fitAll();
+    render(window);
+
+    QVERIFY(trigger(window, "solid.loft"));
+    FeaturePanel* loft = panel(window);
+    QVERIFY(loft != nullptr);
+    click(window, at(window, 0.0, 0.0, 30.0));
+    QCOMPARE(loft->feature().sketch, top);
+    // Then the top face of the box, where the circle does not hide it.
+    click(window, at(window, 8.0, -8.0, 10.0));
+    QCOMPARE(loft->feature().sections.size(), std::size_t{1});
+    QCOMPARE(loft->feature().sections.front().body, body);
+    QVERIFY(!loft->feature().sections.front().face.empty());
+    QCOMPARE(loft->feature().operation, Operation::Join);
+    QCOMPARE(loft->feature().body, body);
+    QVERIFY(loft->findChild<QLabel*>(QStringLiteral("featureInput"))
+                ->text()
+                .contains(QStringLiteral("a face of")));
+    QTRY_VERIFY2(loft->errorText().isEmpty(), qPrintable(loft->errorText()));
+    QTest::mouseClick(okButton(loft), Qt::LeftButton);
+    QTRY_VERIFY(panel(window) == nullptr);
+    QCOMPARE(window.document()->bodies().size(), std::size_t{1});
+    const double after = volumeOf(window, window.document()->features().back().id);
+    QVERIFY(after > before + pi * 16.0 * 20.0);
+    QVERIFY(after < before + 400.0 * 20.0);
+
+    // Edited again, the face is still what it goes to.
+    QVERIFY(window.editFeature(window.document()->features().back().id));
+    loft = panel(window);
+    QVERIFY(loft != nullptr);
+    QCOMPARE(loft->feature().sections.front().body, body);
+    QVERIFY(!window.viewport()->selection().empty());
+    render(window);
+    lcad::test::keepFrame(window.grab().toImage(), "loft-to-face");
 }
 
 void ModelingInterfaceTest::planesAtAnAngleAndMidplanes() {

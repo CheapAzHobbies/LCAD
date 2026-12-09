@@ -2017,6 +2017,20 @@ std::string Document::orderProblem(const std::vector<ObjectId>& order) const {
                 return feature.name + " copies " + copied->name + ", so it cannot come before it.";
             }
         }
+        // A loft through a face comes after what makes the face.
+        for (const LoftSection& section : feature.sections) {
+            const Body* from = findBody(section.body);
+            if (from == nullptr) {
+                continue;
+            }
+            const Feature* maker = findFeature(from->madeBy);
+            const ObjectId first = maker != nullptr ? maker->id : from->id;
+            if (first != feature.id && at(first) > place) {
+                return feature.name + " goes through a face of " + from->name +
+                       (maker != nullptr ? ", which " + maker->name + " makes" : std::string()) +
+                       ", so it cannot come before it.";
+            }
+        }
         // A pull up to a face comes after what makes the face.
         if (const Body* limit = findBody(feature.extentBody);
             limit != nullptr && !feature.extentFace.empty()) {
@@ -2309,6 +2323,11 @@ void Document::rebuild() {
                         }) ||
             (feature.extentBody.isValid() &&
              (changed.contains(feature.extentBody) || m_touched.contains(feature.extentBody))) ||
+            std::any_of(feature.sections.begin(), feature.sections.end(),
+                        [&](const LoftSection& section) {
+                            return section.body.isValid() && (changed.contains(section.body) ||
+                                                              m_touched.contains(section.body));
+                        }) ||
             movedConstruction.contains(constructionIn(feature.reference)) ||
             movedConstruction.contains(constructionIn(feature.reference2));
         if (!stale) {

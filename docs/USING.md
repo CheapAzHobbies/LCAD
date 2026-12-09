@@ -300,6 +300,10 @@ on. The loft goes through them in the order they are clicked; click a picked one
 it go, or another area of the same sketch to take its place. A square to a circle, or a large
 outline to a small one, both work. Each area has to be an outline without holes in it.
 
+A loft can also end on a flat face of a body: after the sketch areas, click the face, such as the
+top of a box, and the loft runs from the sketch to the face's outline and joins that body. A
+loft starts from a sketch, so click a sketch area first.
+
 **Sweep** moves closed areas of a sketch along a path: the curves of another sketch, which have
 to join end to end, open or closed. Click the areas in the 3D view and choose the path's sketch
 under **Path** (a sketch with no closed outline is offered first). The areas stay where they

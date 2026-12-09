@@ -2054,7 +2054,7 @@ TEST_CASE("A loft goes through outlines of sketches on planes of their own",
     loft.kind = FeatureKind::Loft;
     loft.sketch = base;
     loft.regions = {document.findSketch(base)->geometry.regions().front().key};
-    loft.sections = {LoftSection{top, {circle}}};
+    loft.sections = {LoftSection{top, {circle}, {}, {}}};
     const ObjectId made = document.addFeature(loft);
     CHECK(document.featureError(made).empty());
     CHECK(document.findFeature(made)->name == "Loft 1");
@@ -2087,6 +2087,58 @@ TEST_CASE("A loft goes through outlines of sketches on planes of their own",
     alone.sections.clear();
     document.changeFeature(made, alone);
     CHECK_THAT(document.featureError(made), ContainsSubstring("second outline"));
+}
+
+TEST_CASE("A loft goes from an outline to a face of a body", "[document][feature]") {
+    Bracket made;
+    drawOutline(made, 20.0, 20.0);
+    Document& document = made.document;
+    const ObjectId box = document.addFeature(pullOf(made.outline, 10.0));
+    REQUIRE(document.featureError(box).empty());
+    const ObjectId body = document.findFeature(box)->body;
+    const std::string top = topFace(document, body);
+    REQUIRE_FALSE(top.empty());
+    const double before = lcad::kernel::volume(document.findBody(body)->shape);
+
+    // A circle 30 above the box, lofted down to its top face and joined to it.
+    const ObjectId high = document.addSketch(
+        "High", lcad::kernel::makePlane({10.0, 10.0, 30.0}, {0.0, 0.0, 1.0}, {1.0, 0.0, 0.0}));
+    lcad::sketch::Sketch round;
+    const lcad::sketch::EntityId circle = round.addCircle({0.0, 0.0}, 4.0);
+    document.setSketchGeometry(high, round, "Draw");
+
+    Feature loft;
+    loft.kind = FeatureKind::Loft;
+    loft.sketch = high;
+    loft.regions = {{circle}};
+    loft.sections = {LoftSection{{}, {}, body, top}};
+    loft.operation = Operation::Join;
+    loft.body = body;
+    const ObjectId lofted = document.addFeature(loft);
+    REQUIRE(document.featureError(lofted).empty());
+    const double after = lcad::kernel::volume(document.findBody(body)->shape);
+    // Between a cylinder of the circle and a prism of the square, 20 high.
+    CHECK(after > before + pi * 16.0 * 20.0);
+    CHECK(after < before + 400.0 * 20.0);
+
+    // Saved and opened again, it goes to the same face.
+    const lcad::test::TempDir directory;
+    const auto path = directory.file("loft-face.lcad");
+    saveDocument(document, path);
+    const LoadedDocument loaded = loadDocument(path);
+    CHECK(loaded.warnings.empty());
+    const Feature* reread = loaded.document->findFeature(lofted);
+    REQUIRE(reread != nullptr);
+    CHECK(reread->sections == document.findFeature(lofted)->sections);
+    CHECK(loaded.document->featureError(lofted).empty());
+    CHECK_THAT(lcad::kernel::volume(loaded.document->findBody(body)->shape),
+               WithinRel(after, 1e-6));
+
+    // A face that is not there is named in what it says.
+    Feature lost = *document.findFeature(lofted);
+    lost.sections.front().face = "nothing";
+    document.changeFeature(lofted, lost);
+    CHECK_THAT(document.featureError(lofted), ContainsSubstring("no longer exists"));
 }
 
 TEST_CASE("A sweep moves an outline along the curves of another sketch", "[document][feature]") {
