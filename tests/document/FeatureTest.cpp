@@ -562,6 +562,115 @@ TEST_CASE("Timeline items are grouped, and moving them in or out regroups them",
     CHECK_THROWS_AS(document.ungroup(ObjectId{999}), std::invalid_argument);
 }
 
+TEST_CASE("Configurations set parameters and suppression, and follow the model",
+          "[document][feature]") {
+    Bracket made;
+    drawOutline(made, 60.0, 40.0);
+    Document& document = made.document;
+    const ObjectId width = document.addParameter("width", "60 mm");
+    const ObjectId thick = document.addParameter("thick", "8 mm");
+    document.setDimensionExpression(made.outline, made.width, "width");
+    Feature plate = pullOf(made.outline, 1.0);
+    plate.expressions["distance"] = "thick";
+    made.plate = document.addFeature(plate);
+    const ObjectId body = document.findFeature(made.plate)->body;
+    made.holes = document.addSketch("Holes", lcad::kernel::planeXY());
+    lcad::sketch::Sketch s;
+    s.addCircle({20.0, 20.0}, 6.0);
+    document.setSketchGeometry(made.holes, s, "Circle");
+    made.hole = document.addFeature(pullOf(made.holes, 8.0, Operation::Cut, body));
+    const double hole = pi * 36.0;
+    CHECK_THAT(made.volume(), WithinRel((2400.0 - hole) * 8.0, 1e-9));
+
+    // The first configuration is the active one; it sets nothing yet.
+    CHECK_THROWS_AS(document.setParameterConfigured(width, true), std::invalid_argument);
+    CHECK(document.uniqueConfigurationName("Configuration") == "Configuration 1");
+    const ObjectId small = document.addConfiguration("Small");
+    CHECK(document.undoLabel() == "New Configuration");
+    CHECK(document.activeConfiguration() == small);
+    document.setParameterConfigured(width, true);
+    document.setParameterConfigured(thick, true);
+    document.setFeatureConfigured(made.hole, true);
+    CHECK(document.configuredParameters() == std::vector<ObjectId>{width, thick});
+    CHECK(document.configuredFeatures() == std::vector<ObjectId>{made.hole});
+    CHECK(document.findConfiguration(small)->parameters.at(width) == "60 mm");
+    CHECK(document.findConfiguration(small)->suppressed.at(made.hole) == false);
+
+    // A second one sets the same, to what the model has; it is not active until chosen.
+    const ObjectId large = document.addConfiguration("Large");
+    CHECK(document.activeConfiguration() == small);
+    Configuration changed = *document.findConfiguration(large);
+    CHECK(changed.parameters.at(thick) == "8 mm");
+    changed.parameters[width] = "90 mm";
+    changed.parameters[thick] = "12 mm";
+    changed.suppressed[made.hole] = true;
+    document.changeConfiguration(changed);
+    CHECK_THAT(made.volume(), WithinRel((2400.0 - hole) * 8.0, 1e-9));
+    Configuration missing = changed;
+    missing.parameters.erase(thick);
+    CHECK_THROWS_AS(document.changeConfiguration(missing), std::invalid_argument);
+
+    // Choosing it sets the model, as one step.
+    document.activateConfiguration(large);
+    CHECK(document.activeConfiguration() == large);
+    CHECK(document.undoLabel() == "Switch to Large");
+    CHECK(document.findParameter(width)->expression == "90 mm");
+    CHECK(document.findFeature(made.hole)->suppressed);
+    CHECK_THAT(made.volume(), WithinRel(90.0 * 40.0 * 12.0, 1e-9));
+    document.undo();
+    CHECK(document.activeConfiguration() == small);
+    CHECK_THAT(made.volume(), WithinRel((2400.0 - hole) * 8.0, 1e-9));
+    document.redo();
+    CHECK_THAT(made.volume(), WithinRel(90.0 * 40.0 * 12.0, 1e-9));
+
+    // A change in the model to what the active one sets is a change to it, in the same step.
+    Parameter thicker = *document.findParameter(thick);
+    thicker.expression = "15 mm";
+    document.changeParameter(thick, thicker);
+    CHECK(document.findConfiguration(large)->parameters.at(thick) == "15 mm");
+    CHECK(document.findConfiguration(small)->parameters.at(thick) == "8 mm");
+    document.setFeatureSuppressed(made.hole, false);
+    CHECK(document.findConfiguration(large)->suppressed.at(made.hole) == false);
+    document.undo();
+    CHECK(document.findConfiguration(large)->suppressed.at(made.hole) == true);
+    CHECK(document.findFeature(made.hole)->suppressed);
+
+    // Changing the active one changes the model; a new name for a parameter follows into all.
+    Configuration larger = *document.findConfiguration(large);
+    larger.parameters[width] = "width2";
+    document.addParameter("width2", "100 mm");
+    document.changeConfiguration(larger);
+    CHECK_THAT(made.volume(), WithinRel(100.0 * 40.0 * 15.0, 1e-9));
+    Parameter renamed = *document.findParameter(document.findParameter("width2")->id);
+    renamed.name = "broad";
+    document.changeParameter(renamed.id, renamed);
+    CHECK(document.findConfiguration(large)->parameters.at(width) == "broad");
+
+    // Saved, and opened again, with the active one.
+    const lcad::test::TempDir directory;
+    const auto path = directory.file("configured.lcad");
+    saveDocument(document, path);
+    const LoadedDocument loaded = loadDocument(path);
+    CHECK(loaded.warnings.empty());
+    REQUIRE(loaded.document->configurations().size() == 2);
+    CHECK(loaded.document->configurations() == document.configurations());
+    CHECK(loaded.document->activeConfiguration() == large);
+
+    // Back to the first, and then without it: the model stays as it is.
+    document.activateConfiguration(small);
+    CHECK_THAT(made.volume(), WithinRel((2400.0 - hole) * 8.0, 1e-9));
+    document.removeConfiguration(small);
+    CHECK_FALSE(document.activeConfiguration().isValid());
+    CHECK_THAT(made.volume(), WithinRel((2400.0 - hole) * 8.0, 1e-9));
+    document.undo();
+    CHECK(document.activeConfiguration() == small);
+
+    // No longer set by any, a parameter is left as it is.
+    document.setParameterConfigured(thick, false);
+    CHECK(document.configuredParameters() == std::vector<ObjectId>{width});
+    CHECK(document.undoLabel() == "Stop Configuring thick");
+}
+
 TEST_CASE("Only what depends on a change is built again", "[document][feature]") {
     Bracket made;
     drawOutline(made, 60.0, 40.0);

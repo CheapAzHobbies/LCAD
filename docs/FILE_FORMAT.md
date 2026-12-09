@@ -177,6 +177,12 @@ A feature may have `expressions`, an object from the name of a value (`distance`
 the id of a dimension to its expression. The values stored next to them are what the
 expressions came to when the file was saved; on opening they are worked out again.
 
+`configurations`, left out when there are none, lists the variants of the design, each with an
+`id`, a `name`, `parameters`, a list of `{"parameter", "expression"}`: the id of a parameter and
+the expression it takes in that configuration, and `features`, a list of `{"feature",
+"suppressed"}`. `activeConfiguration`, if present, is the id of the one the model is in; the
+parameters and features in the file are already as it sets them.
+
 A sketch that follows something has `attachedTo`, the id of a construction plane or of a body,
 and `attachedFace`, the name of the body's face (empty for a plane). Its `plane` is then where it
 was when the file was saved, and it is placed again from what it follows on opening.

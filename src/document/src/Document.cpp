@@ -151,7 +151,8 @@ Document::Document(DocumentState state)
       m_joints(std::move(state.joints)), m_materials(std::move(state.materials)),
       m_drawings(std::move(state.drawings)), m_tools(std::move(state.tools)),
       m_setups(std::move(state.setups)), m_views(std::move(state.views)),
-      m_groups(std::move(state.groups)), m_timeline(std::move(state.timeline)),
+      m_groups(std::move(state.groups)), m_configurations(std::move(state.configurations)),
+      m_activeConfiguration(state.activeConfiguration), m_timeline(std::move(state.timeline)),
       m_marker(state.marker), m_nextId(state.nextId) {
     std::unordered_set<ObjectId> seen;
     const auto claim = [this, &seen](ObjectId id, const char* what) {
@@ -254,6 +255,13 @@ Document::Document(DocumentState state)
     for (const TimelineGroup& group : m_groups) {
         claim(group.id, "group");
         requireName(group.name, "Document");
+    }
+    for (const Configuration& configuration : m_configurations) {
+        claim(configuration.id, "configuration");
+        requireName(configuration.name, "Document");
+    }
+    if (m_activeConfiguration.isValid() && findConfiguration(m_activeConfiguration) == nullptr) {
+        throw std::invalid_argument("Document: the active configuration is not one it has");
     }
     for (const Tool& tool : m_tools) {
         claim(tool.id, "tool");
@@ -872,7 +880,17 @@ void Document::setFeatureSuppressed(ObjectId id, bool suppressed) {
     edit.newFeature = *feature;
     edit.newFeature.suppressed = suppressed;
     const std::string label = (suppressed ? "Suppress " : "Restore ") + feature->name;
-    record(std::move(edit), label);
+    std::vector<Edit> follows = configurationsFollowing(id, suppressed);
+    if (follows.empty()) {
+        record(std::move(edit), label);
+        return;
+    }
+    inOneStep(label, [&] {
+        record(std::move(edit), label);
+        for (Edit& follow : follows) {
+            record(std::move(follow), label);
+        }
+    });
 }
 
 std::string Document::featureError(ObjectId id) const {
@@ -1097,7 +1115,18 @@ void Document::changeParameter(ObjectId id, Parameter definition) {
             }
         }
     }
-    record(std::move(edit), "Change Parameter");
+    const std::string label = "Change Parameter";
+    std::vector<Edit> follows = configurationsFollowing(edit.parameter, edit.newParameter);
+    if (follows.empty()) {
+        record(std::move(edit), label);
+        return;
+    }
+    inOneStep(label, [&] {
+        record(std::move(edit), label);
+        for (Edit& follow : follows) {
+            record(std::move(follow), label);
+        }
+    });
 }
 
 void Document::removeParameter(ObjectId id) {
@@ -1742,6 +1771,12 @@ void Document::apply(const Edit& edit) {
     case Edit::Kind::ChangeGroup:
         applyGroup(edit, true);
         break;
+    case Edit::Kind::AddConfiguration:
+    case Edit::Kind::RemoveConfiguration:
+    case Edit::Kind::ChangeConfiguration:
+    case Edit::Kind::SetActiveConfiguration:
+        applyConfiguration(edit, true);
+        break;
     }
 }
 
@@ -1953,6 +1988,12 @@ void Document::revert(const Edit& edit) {
     case Edit::Kind::RemoveGroup:
     case Edit::Kind::ChangeGroup:
         applyGroup(edit, false);
+        break;
+    case Edit::Kind::AddConfiguration:
+    case Edit::Kind::RemoveConfiguration:
+    case Edit::Kind::ChangeConfiguration:
+    case Edit::Kind::SetActiveConfiguration:
+        applyConfiguration(edit, false);
         break;
     }
 }

@@ -51,6 +51,7 @@ class FeaturePanel;
 class GeometryCheckDialog;
 class MeasurePanel;
 class ParametersDialog;
+class ConfigurationsDialog;
 class TimelinePanel;
 class CommandSearch;
 class PropertiesPanel;
@@ -210,6 +211,15 @@ public:
     void showParameters();
     /// The parameter table, once it has been opened, or nullptr.
     [[nodiscard]] ParametersDialog* parametersDialog() const { return m_parametersDialog; }
+    /// Opens the configuration table of the current document.
+    void showConfigurations();
+    /// The configuration table, once it has been opened, or nullptr.
+    [[nodiscard]] ConfigurationsDialog* configurationsDialog() const {
+        return m_configurationsDialog;
+    }
+    /// The box in the status bar that switches between configurations, shown while there are
+    /// any.
+    [[nodiscard]] QComboBox* configurationBox() const { return m_configurationBox; }
 
     // Sketching
 
@@ -435,6 +445,8 @@ private:
     [[nodiscard]] kernel::Shape shapeOf(const viewport::SelectedItem& item) const;
     void showTimelineMenu(document::ObjectId item, const QPoint& where);
     void showTimelineGroupMenu(document::ObjectId group, const QPoint& where);
+    /// Lists the configurations in the status bar, the active one chosen.
+    void refreshConfigurationBox();
     /// Asks for a group's new name, and gives it.
     void renameTimelineGroup(document::ObjectId group);
 
@@ -495,6 +507,8 @@ private:
     FeaturePanel* m_featurePanel = nullptr;
     MeasurePanel* m_measurePanel = nullptr;
     ParametersDialog* m_parametersDialog = nullptr;
+    ConfigurationsDialog* m_configurationsDialog = nullptr;
+    QComboBox* m_configurationBox = nullptr;
     GeometryCheckDialog* m_checkDialog = nullptr;
     JointPanel* m_jointPanel = nullptr;
     /// The joint being edited in the Joint panel, or an invalid id for a new one.

@@ -156,6 +156,9 @@ struct Change {
         MachiningChanged,
         /// A saved view (`body` is its id) was added, removed, or renamed.
         ViewsChanged,
+        /// A configuration (`body` is its id) was added, removed, or changed, or another one
+        /// is active.
+        ConfigurationsChanged,
     };
     Kind kind = Kind::HistoryChanged;
     /// The body or sketch concerned. Not valid for HistoryChanged, TimelineChanged, and the
@@ -172,6 +175,20 @@ struct TimelineGroup {
     std::vector<ObjectId> items;
 
     friend bool operator==(const TimelineGroup&, const TimelineGroup&) = default;
+};
+
+/// A variant of the design: what some parameters are set to, and whether some features are
+/// suppressed. Every configuration of a document sets the same ones; the active one is what the
+/// model has. See Document::activateConfiguration().
+struct Configuration {
+    ObjectId id;
+    std::string name;
+    /// The expression each parameter it sets takes.
+    std::map<ObjectId, std::string> parameters;
+    /// Whether each feature it sets is suppressed.
+    std::map<ObjectId, bool> suppressed;
+
+    friend bool operator==(const Configuration&, const Configuration&) = default;
 };
 
 /// Everything needed to rebuild a document, as read from a file.
@@ -200,6 +217,9 @@ struct DocumentState {
     std::vector<Setup> setups;
     std::vector<SavedView> views;
     std::vector<TimelineGroup> groups;
+    std::vector<Configuration> configurations;
+    /// The configuration the model is in, or an invalid id for none.
+    ObjectId activeConfiguration;
 };
 
 /// What a feature would give if it were applied now. See Document::tryFeature().
@@ -378,6 +398,38 @@ public:
     void renameGroup(ObjectId group, std::string name);
     /// Takes a group away. Its items stay where they are.
     void ungroup(ObjectId group);
+    // Configurations
+
+    [[nodiscard]] const std::vector<Configuration>& configurations() const {
+        return m_configurations;
+    }
+    /// The configuration with this id, or nullptr. The pointer is valid until the next edit.
+    [[nodiscard]] const Configuration* findConfiguration(ObjectId id) const;
+    /// The configuration the model is in, or an invalid id for none.
+    [[nodiscard]] ObjectId activeConfiguration() const { return m_activeConfiguration; }
+    /// `base` followed by the lowest number no configuration has yet: "Configuration 1".
+    [[nodiscard]] std::string uniqueConfigurationName(std::string_view base) const;
+    /// The parameters, and the features, that the configurations set, in the document's order.
+    [[nodiscard]] std::vector<ObjectId> configuredParameters() const;
+    [[nodiscard]] std::vector<ObjectId> configuredFeatures() const;
+    /// Adds a configuration that sets what the others set, to what the model has now, and
+    /// returns its id. If none is active, it is. Throws std::invalid_argument without a name.
+    ObjectId addConfiguration(std::string name);
+    /// Replaces the configuration with the same id. If it is the active one, the model takes
+    /// what it sets, in the same step. Throws std::invalid_argument for one that does not set
+    /// what the others set, or without a name.
+    void changeConfiguration(const Configuration& configuration);
+    /// Removes a configuration. The model stays as it is.
+    void removeConfiguration(ObjectId id);
+    /// Puts the model in a configuration: its parameters take the expressions it gives, and its
+    /// features are suppressed or not as it says. From then on, until another is active,
+    /// changing one of those in the model changes it in the configuration too.
+    void activateConfiguration(ObjectId id);
+    /// Makes every configuration set a parameter, to what it is now, or none of them.
+    void setParameterConfigured(ObjectId parameter, bool configured);
+    /// Makes every configuration set whether a feature is suppressed, as it is now, or none.
+    void setFeatureConfigured(ObjectId feature, bool configured);
+
     /// Moves a group's items, together, to before the item at `index` of the timeline as it is,
     /// or to its end for the timeline's size. Throws std::invalid_argument, saying what stands
     /// in the way, if that would put a feature before something it depends on, or the group
@@ -695,6 +747,10 @@ private:
             AddGroup,
             RemoveGroup,
             ChangeGroup,
+            AddConfiguration,
+            RemoveConfiguration,
+            ChangeConfiguration,
+            SetActiveConfiguration,
         };
         Kind kind;
         ObjectId id;
@@ -765,6 +821,12 @@ private:
         // The group of the timeline added, removed, or changed: before and after.
         TimelineGroup group;
         TimelineGroup newGroup;
+        // The configuration added, removed, or changed: before and after. SetActiveConfiguration:
+        // the active one before and after.
+        Configuration configuration;
+        Configuration newConfiguration;
+        ObjectId oldActive;
+        ObjectId newActive;
     };
 
     struct Step {
@@ -811,6 +873,17 @@ private:
     void applyAssembly(const Edit& edit, bool forward);
     void applyOutput(const Edit& edit, bool forward);
     void applyGroup(const Edit& edit, bool forward);
+    void applyConfiguration(const Edit& edit, bool forward);
+    /// The edits that make the configurations follow a change to a parameter: the active one
+    /// takes its new expression, if it sets it, and each one its new name.
+    [[nodiscard]] std::vector<Edit> configurationsFollowing(const Parameter& before,
+                                                            const Parameter& after) const;
+    /// The edit that makes the active configuration follow a feature being suppressed or
+    /// restored, if it sets it.
+    [[nodiscard]] std::vector<Edit> configurationsFollowing(ObjectId feature,
+                                                            bool suppressed) const;
+    /// Records making the model what a configuration sets, as part of the step under way.
+    void takeConfiguration(const Configuration& configuration, const std::string& label);
     /// Where a group's items begin and end in `order`, or notFound twice if none is in it.
     [[nodiscard]] std::pair<std::size_t, std::size_t>
     groupSpan(const TimelineGroup& group, const std::vector<ObjectId>& order) const;
@@ -861,6 +934,8 @@ private:
     std::vector<Setup> m_setups;
     std::vector<SavedView> m_views;
     std::vector<TimelineGroup> m_groups;
+    std::vector<Configuration> m_configurations;
+    ObjectId m_activeConfiguration;
     /// Where each occurrence is in its parent, as the joints last placed it, and why a joint
     /// does not hold.
     std::unordered_map<ObjectId, kernel::Placement> m_solved;

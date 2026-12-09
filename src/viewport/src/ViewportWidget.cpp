@@ -2251,6 +2251,7 @@ public:
         case Kind::DrawingsChanged:
         case Kind::MachiningChanged:
         case Kind::ViewsChanged:
+        case Kind::ConfigurationsChanged:
         case Kind::MaterialsChanged:
             return;
         }

@@ -22,6 +22,7 @@ qt_add_library(lcad_app STATIC
     include/lcad/app/MovePanel.h
     include/lcad/app/Paths.h
     include/lcad/app/ParametersDialog.h
+    include/lcad/app/ConfigurationsDialog.h
     include/lcad/app/PrimitivePanel.h
     include/lcad/app/PropertiesPanel.h
     include/lcad/app/Recovery.h
@@ -53,6 +54,7 @@ qt_add_library(lcad_app STATIC
     src/MovePanel.cpp
     src/Paths.cpp
     src/ParametersDialog.cpp
+    src/ConfigurationsDialog.cpp
     src/PrimitivePanel.cpp
     src/PropertiesPanel.cpp
     src/Recovery.cpp

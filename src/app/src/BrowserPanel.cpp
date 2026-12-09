@@ -1031,6 +1031,7 @@ void BrowserPanel::onDocumentChanged(const document::Change& change) {
     case Kind::DrawingsChanged:
     case Kind::MachiningChanged:
     case Kind::ViewsChanged:
+    case Kind::ConfigurationsChanged:
     case Kind::MaterialsChanged:
     case Kind::ParametersChanged:
     case Kind::HistoryChanged:

@@ -2,6 +2,7 @@
 
 #include <lcad/app/BrowserPanel.h>
 #include <lcad/app/Commands.h>
+#include <lcad/app/ConfigurationsDialog.h>
 #include <lcad/app/FeaturePanel.h>
 #include <lcad/app/MainWindow.h>
 #include <lcad/app/MeasurePanel.h>
@@ -23,6 +24,7 @@
 #include <GraphicsMessages.h>
 #include <GuiHelpers.h>
 
+#include <QAction>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDockWidget>
@@ -30,6 +32,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QMenu>
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QScrollArea>
@@ -137,6 +140,7 @@ private slots:
     void aPullTapersOrGoesUpToAFace();
     void partsThatDoNotTouchAreBodiesOfTheirOwn();
     void parametersDriveTheModel();
+    void configurationsSwitchTheModel();
     void constructionAxesGuideRevolvesAndPatterns();
     void axesWhereTwoPlanesMeetAndTangentPlanes();
 
@@ -2908,6 +2912,89 @@ void ModelingInterfaceTest::partsThatDoNotTouchAreBodiesOfTheirOwn() {
     QVERIFY(window.browser()->bodyItem(second)->isHidden());
     document->undo();
     QVERIFY(!window.browser()->bodyItem(second)->isHidden());
+}
+
+void ModelingInterfaceTest::configurationsSwitchTheModel() {
+    MainWindow window;
+    show(window);
+    const auto [outline, width] = drawPlate(window, 50.0, 40.0);
+    const ObjectId plate = pullPlate(window);
+    QTRY_VERIFY(panel(window) == nullptr);
+    lcad::document::Document& document = *window.document();
+    const ObjectId body = bodyOf(window, plate).id;
+    document.addParameter("width", "50 mm");
+    document.setDimensionExpression(outline, width, "width");
+    window.viewport()->setSelectionFilter(lcad::viewport::SelectionFilter::Edges);
+    window.viewport()->setSelection(uprightEdges(window, body));
+    QVERIFY(trigger(window, "solid.fillet"));
+    typeInto(panel(window), "size", 5.0);
+    QTest::mouseClick(okButton(panel(window)), Qt::LeftButton);
+    QTRY_VERIFY(panel(window) == nullptr);
+    const ObjectId rounds = document.features().back().id;
+    const double corners = (4.0 - pi) * 25.0 * 8.0;
+    QVERIFY(nearly(volumeOf(window, plate), 50.0 * 40.0 * 8.0 - corners));
+    QVERIFY(!window.configurationBox()->isVisible());
+
+    // The table, from the Modify menu. Configuring the width makes the first configuration.
+    QVERIFY(trigger(window, "model.configurations"));
+    lcad::app::ConfigurationsDialog* dialog = window.configurationsDialog();
+    QVERIFY(dialog != nullptr);
+    QVERIFY(dialog->isVisible());
+    QTableWidget* table = dialog->table();
+    QCOMPARE(table->rowCount(), 0);
+    const auto configureAction = [dialog](const QString& name) -> QAction* {
+        for (QAction* action : dialog->configureMenu()->actions()) {
+            if (action->text() == name && action->isCheckable()) {
+                return action;
+            }
+        }
+        return nullptr;
+    };
+    QVERIFY(configureAction(QStringLiteral("width")) != nullptr);
+    configureAction(QStringLiteral("width"))->setChecked(true);
+    QTRY_COMPARE(table->rowCount(), 1);
+    QCOMPARE(table->columnCount(), 2);
+    QCOMPARE(table->item(0, 1)->text(), QStringLiteral("50 mm"));
+    QTRY_VERIFY(configureAction(QStringLiteral("Fillet 1")) != nullptr);
+    configureAction(QStringLiteral("Fillet 1"))->setChecked(true);
+    QTRY_COMPARE(table->columnCount(), 3);
+    QCOMPARE(table->item(0, 2)->checkState(), Qt::Checked);
+    QVERIFY(document.activeConfiguration().isValid());
+
+    // A second, wider and with square corners; the model stays in the first.
+    dialog->findChild<QPushButton*>(QStringLiteral("addConfiguration"))->click();
+    QTRY_COMPARE(table->rowCount(), 2);
+    table->item(1, 0)->setText(QStringLiteral("Wide"));
+    QTRY_COMPARE(document.configurations().back().name, std::string("Wide"));
+    table->item(1, 1)->setText(QStringLiteral("80 mm"));
+    QTRY_COMPARE(table->item(1, 1)->text(), QStringLiteral("80 mm"));
+    table->item(1, 2)->setCheckState(Qt::Unchecked);
+    QTRY_VERIFY(document.configurations().back().suppressed.at(rounds));
+    QVERIFY(nearly(volumeOf(window, plate), 50.0 * 40.0 * 8.0 - corners));
+    QCOMPARE(table->verticalHeaderItem(0)->text(), QStringLiteral("●"));
+    keepFrame(dialog->grab().toImage(), "modeling-configurations-table");
+
+    // The box in the status bar switches to it.
+    QComboBox* box = window.configurationBox();
+    QTRY_VERIFY(box->isVisible());
+    QCOMPARE(box->count(), 2);
+    QCOMPARE(box->currentText(), QStringLiteral("Configuration 1"));
+    emit box->activated(1);
+    QCOMPARE(document.activeConfiguration(), document.configurations().back().id);
+    QVERIFY(nearly(volumeOf(window, plate), 80.0 * 40.0 * 8.0));
+    QVERIFY(document.findFeature(rounds)->suppressed);
+    QCOMPARE(box->currentText(), QStringLiteral("Wide"));
+    QTRY_COMPARE(table->verticalHeaderItem(1)->text(), QStringLiteral("●"));
+
+    // And Activate, in the table, back.
+    table->selectRow(0);
+    dialog->findChild<QPushButton*>(QStringLiteral("activateConfiguration"))->click();
+    QVERIFY(nearly(volumeOf(window, plate), 50.0 * 40.0 * 8.0 - corners));
+    QCOMPARE(box->currentText(), QStringLiteral("Configuration 1"));
+    QVERIFY(trigger(window, "edit.undo"));
+    QVERIFY(nearly(volumeOf(window, plate), 80.0 * 40.0 * 8.0));
+    QCOMPARE(box->currentText(), QStringLiteral("Wide"));
+    dialog->close();
 }
 
 void ModelingInterfaceTest::parametersDriveTheModel() {

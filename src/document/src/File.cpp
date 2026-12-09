@@ -1928,6 +1928,32 @@ DocumentState interpret(const ArchiveContents& contents, const std::filesystem::
             state.groups.push_back(std::move(group));
         }
     }
+    if (const json* configurations = optionalList(contents.document, "configurations", path)) {
+        for (const json& entry : *configurations) {
+            Configuration configuration;
+            const std::string where = "a configuration";
+            configuration.id = ObjectId{idMember(entry, "id", where, path)};
+            configuration.name = stringMember(entry, "name", where, path);
+            if (const json* parameterSettings = optionalList(entry, "parameters", path)) {
+                for (const json& setting : *parameterSettings) {
+                    configuration
+                        .parameters[ObjectId{idMember(setting, "parameter", where, path)}] =
+                        stringMember(setting, "expression", where, path);
+                }
+            }
+            if (const json* featureSettings = optionalList(entry, "features", path)) {
+                for (const json& setting : *featureSettings) {
+                    configuration.suppressed[ObjectId{idMember(setting, "feature", where, path)}] =
+                        boolMember(setting, "suppressed", where, path);
+                }
+            }
+            state.configurations.push_back(std::move(configuration));
+        }
+    }
+    if (contents.document.contains("activeConfiguration")) {
+        state.activeConfiguration =
+            ObjectId{idMember(contents.document, "activeConfiguration", documentName, path)};
+    }
     // And, in Phase 5, components, occurrences, joints, and materials.
     readAssembly(contents.document, path, state);
     readOutputs(contents.document, path, state);
@@ -2035,6 +2061,28 @@ void saveDocument(const Document& document, const std::filesystem::path& path,
             written["items"].push_back(item.value);
         }
         model["groups"].push_back(std::move(written));
+    }
+    for (const Configuration& configuration : document.configurations()) {
+        ordered_json written{{"id", configuration.id.value}, {"name", configuration.name}};
+        // What it sets of what the document still has.
+        written["parameters"] = ordered_json::array();
+        for (const auto& [parameter, expression] : configuration.parameters) {
+            if (document.findParameter(parameter) != nullptr) {
+                written["parameters"].push_back(
+                    ordered_json{{"parameter", parameter.value}, {"expression", expression}});
+            }
+        }
+        written["features"] = ordered_json::array();
+        for (const auto& [feature, suppressed] : configuration.suppressed) {
+            if (document.findFeature(feature) != nullptr) {
+                written["features"].push_back(
+                    ordered_json{{"feature", feature.value}, {"suppressed", suppressed}});
+            }
+        }
+        model["configurations"].push_back(std::move(written));
+    }
+    if (document.activeConfiguration().isValid()) {
+        model["activeConfiguration"] = document.activeConfiguration().value;
     }
     writeAssembly(document, model, options);
     writeOutputs(document, model);

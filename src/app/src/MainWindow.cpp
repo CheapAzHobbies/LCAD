@@ -7,6 +7,7 @@
 #include <lcad/app/BrowserPanel.h>
 #include <lcad/app/CommandSearch.h>
 #include <lcad/app/Commands.h>
+#include <lcad/app/ConfigurationsDialog.h>
 #include <lcad/app/DrawingWorkspace.h>
 #include <lcad/app/FeaturePanel.h>
 #include <lcad/app/GeometryCheckDialog.h>
@@ -192,6 +193,20 @@ MainWindow::MainWindow(QWidget* parent)
     m_commandLabel = new RoomyLabel(this);
     m_commandLabel->setObjectName(QStringLiteral("activeCommand"));
     statusBar()->addPermanentWidget(m_commandLabel);
+    m_configurationBox = new QComboBox(this);
+    m_configurationBox->setObjectName(QStringLiteral("configurationBox"));
+    m_configurationBox->setToolTip(tr("The configuration the model is in. Choose another to "
+                                      "switch to it."));
+    m_configurationBox->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+    m_configurationBox->hide();
+    connect(m_configurationBox, &QComboBox::activated, this, [this](int index) {
+        const document::ObjectId id{m_configurationBox->itemData(index).toULongLong()};
+        if (document()->findConfiguration(id) != nullptr &&
+            id != document()->activeConfiguration()) {
+            document()->activateConfiguration(id);
+        }
+    });
+    statusBar()->addPermanentWidget(m_configurationBox);
     auto* units = new QLabel(tr("mm"), this);
     units->setToolTip(tr("Lengths are in millimeters."));
     statusBar()->addPermanentWidget(units);
@@ -522,6 +537,9 @@ void MainWindow::detachFromDocument() {
     if (m_parametersDialog != nullptr) {
         m_parametersDialog->setDocument(nullptr);
     }
+    if (m_configurationsDialog != nullptr) {
+        m_configurationsDialog->setDocument(nullptr);
+    }
     m_properties->refresh(nullptr, {}, {});
 }
 
@@ -533,6 +551,36 @@ void MainWindow::showParameters() {
     m_parametersDialog->show();
     m_parametersDialog->raise();
     m_parametersDialog->activateWindow();
+}
+
+void MainWindow::showConfigurations() {
+    if (m_configurationsDialog == nullptr) {
+        m_configurationsDialog = new ConfigurationsDialog(this);
+    }
+    m_configurationsDialog->setDocument(document());
+    m_configurationsDialog->show();
+    m_configurationsDialog->raise();
+    m_configurationsDialog->activateWindow();
+}
+
+void MainWindow::refreshConfigurationBox() {
+    if (m_configurationBox == nullptr) {
+        return;
+    }
+    const QSignalBlocker blocker(m_configurationBox);
+    m_configurationBox->clear();
+    const document::Document* model = document();
+    for (const document::Configuration& configuration : model->configurations()) {
+        m_configurationBox->addItem(QString::fromStdString(configuration.name),
+                                    QVariant::fromValue<qulonglong>(configuration.id.value));
+        if (configuration.id == model->activeConfiguration()) {
+            m_configurationBox->setCurrentIndex(m_configurationBox->count() - 1);
+        }
+    }
+    if (!model->activeConfiguration().isValid()) {
+        m_configurationBox->setCurrentIndex(-1);
+    }
+    m_configurationBox->setVisible(!model->configurations().empty());
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1188,6 +1236,14 @@ void MainWindow::defineCommands() {
         c.aliases = {tr("variables"), tr("user parameters"), tr("equations"), tr("expressions"),
                      tr("change parameters")};
         c.run = [this](bool) { showParameters(); };
+        m_commands->add(std::move(c));
+
+        c = make("model.configurations", tr("C&onfigurations…"), modify,
+                 tr("Keep variants of the design, each with its own parameter values and "
+                    "suppressed features, and switch between them"));
+        c.aliases = {tr("configuration table"), tr("variants"), tr("family table"),
+                     tr("design table")};
+        c.run = [this](bool) { showConfigurations(); };
         m_commands->add(std::move(c));
 
         c = make("solid.fillet", tr("&Fillet"), modify, tr("Round edges of a body"));
@@ -2305,6 +2361,7 @@ void MainWindow::createTopBar() {
                             action("solid.repair")});
     modifyMenu->addSeparator();
     modifyMenu->addAction(action("model.parameters"));
+    modifyMenu->addAction(action("model.configurations"));
     QMenu* timelineMenu = modifyMenu->addMenu(tr("&Timeline"));
     timelineMenu->addActions({action("timeline.edit"), action("timeline.rename"),
                               action("timeline.suppress"), action("timeline.buildAgain")});
@@ -3145,6 +3202,9 @@ void MainWindow::activate(int index) {
     if (m_parametersDialog != nullptr) {
         m_parametersDialog->setDocument(session.document.get());
     }
+    if (m_configurationsDialog != nullptr) {
+        m_configurationsDialog->setDocument(session.document.get());
+    }
     {
         const QSignalBlocker blocker(m_tabs);
         m_tabs->setCurrentIndex(index);
@@ -3191,6 +3251,7 @@ void MainWindow::updateDocumentState() {
         }
     }
     m_commands->refresh();
+    refreshConfigurationBox();
     const QString name = documentName();
     setWindowTitle(QStringLiteral("%1[*] - LCAD").arg(name));
     setWindowModified(document()->isModified());

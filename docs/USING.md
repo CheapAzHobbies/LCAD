@@ -339,6 +339,22 @@ one was. Expressions take units (mm, cm, m, in, ft for lengths; deg, rad for ang
 and ^, parentheses, and sqrt, abs, sin, cos, tan, asin, acos, atan, min, max, round, floor, ceil,
 and pi.
 
+### Configurations
+
+One design can have several variants, such as a short, a long, and a long one without holes.
+**Modify > Configurations…** opens a table with a row for each. Under **Configure**, check the
+parameters and features the variants differ in: each becomes a column, and the first check makes
+the first configuration, set to what the model has. **Add** a row for each variant, name it, and
+type the expression each parameter takes in it; a feature's box is checked where the feature is
+applied and cleared where it is suppressed.
+
+The row marked **●** is the configuration the model is in. Double-click another row's mark, click
+**Activate**, or choose it in the box at the right of the status bar, which shows while there are
+configurations, to switch: the parameters take its values and the features are suppressed or
+restored, as one step that undo takes back. While a configuration is active, changing one of its
+parameters or suppressing one of its features in the model changes the configuration too.
+Configurations are saved with the document, with the one the model is in.
+
 **Loft** makes a solid through closed areas of two or more sketches, usually each on an offset
 plane of its own: click an area of the first sketch in the 3D view, then one of the next, and so
 on. The loft goes through them in the order they are clicked; click a picked one again to let

@@ -151,7 +151,7 @@ large project of its own. Both come after the gaps in mechanical modeling below.
 | Dependent features update; failures say why | Have | |
 | Undo and redo | Have | |
 | Folders in the timeline | Have | Since 2026-12-09: groups that fold away, move as one, and are saved. |
-| Configurations | No | |
+| Configurations | Have | Since 2026-12-09: a table of variants setting parameters and suppression, switched from the status bar. |
 | Direct editing of imported solids | Have | |
 
 ## 8. Drawings
@@ -204,5 +204,5 @@ large project of its own. Both come after the gaps in mechanical modeling below.
 8. **Against Fusion 360, 2026-12-09:** a loft to a face, pattern along a path, split by a
    sketch or a surface, planes and axes through corners, a plane along a path, rib, split face,
    surface loft and sweep, trimming, extending, and filling surfaces, construction points,
-   sketch intersect, web, replace face, draft, curvature, and thickness analysis, and folders
-   in the timeline. Done.
+   sketch intersect, web, replace face, draft, curvature, and thickness analysis, folders in the
+   timeline, and configurations. Done.
