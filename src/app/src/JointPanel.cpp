@@ -42,6 +42,10 @@ QString jointKindName(document::JointKind kind) {
         return JointPanel::tr("Planar");
     case document::JointKind::Ball:
         return JointPanel::tr("Ball");
+    case document::JointKind::RigidGroup:
+        return JointPanel::tr("Rigid group");
+    case document::JointKind::MotionLink:
+        return JointPanel::tr("Motion link");
     }
     return {};
 }

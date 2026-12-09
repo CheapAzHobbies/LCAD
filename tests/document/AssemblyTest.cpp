@@ -816,3 +816,195 @@ TEST_CASE("An occurrence moved into another component stays where it is", "[docu
     CHECK_THROWS_AS(document.moveOccurrence(document.occurrencesOf(frame).front(), wheel.component),
                     std::invalid_argument);
 }
+
+TEST_CASE("A rigid group holds components where they are against each other",
+          "[document][assembly]") {
+    lcad::test::TempDir directory;
+    Document document;
+    const Part plate = makeBlock(document, "Plate", 60.0, 60.0, 5.0);
+    document.setOccurrenceGrounded(plate.occurrence, true);
+    const Part arm = makeBlock(document, "Arm", 40.0, 10.0, 5.0, somewhereElse());
+    const Part pin =
+        makeBlock(document, "Pin", 4.0, 4.0, 12.0, lcad::kernel::translation({-80.0, 10.0, 0.0}));
+    Joint joint;
+    joint.kind = JointKind::Revolute;
+    joint.moving = faceOf(document, arm, down);
+    joint.fixed = faceOf(document, plate, up);
+    const ObjectId hinge = document.addJoint(joint);
+    REQUIRE(document.jointError(hinge).empty());
+    // Where the pin stands against the arm, now.
+    const Placement against = lcad::kernel::inverse(document.placementOf(arm.occurrence)) *
+                              document.placementOf(pin.occurrence);
+    const Placement pinAlone = document.placementOf(pin.occurrence);
+
+    const ObjectId group = document.addRigidGroup({arm.occurrence, pin.occurrence});
+    REQUIRE(document.jointError(group).empty());
+    const Joint* found = document.findJoint(group);
+    REQUIRE(found != nullptr);
+    CHECK(found->kind == JointKind::RigidGroup);
+    CHECK(found->name == "Rigid Group 1");
+    CHECK(heldBy(*found) == std::vector<ObjectId>{arm.occurrence, pin.occurrence});
+    CHECK(motionsOf(JointKind::RigidGroup).empty());
+    CHECK_FALSE(joinsSides(JointKind::RigidGroup));
+    // Grouping moves nothing.
+    CHECK(lcad::kernel::samePlacement(document.placementOf(pin.occurrence), pinAlone, tolerance));
+
+    // Turning the arm carries the pin with it.
+    Joint turned = *document.findJoint(hinge);
+    turned.values[0] = 90.0;
+    document.changeJoint(hinge, turned);
+    const Placement armNow = document.placementOf(arm.occurrence);
+    CHECK(lcad::kernel::samePlacement(document.placementOf(pin.occurrence), armNow * against,
+                                      tolerance));
+    CHECK_FALSE(
+        lcad::kernel::samePlacement(document.placementOf(pin.occurrence), pinAlone, tolerance));
+
+    // Suppressed, it holds nothing: the pin goes back to where it was put.
+    Joint off = *document.findJoint(group);
+    off.suppressed = true;
+    document.changeJoint(group, off);
+    CHECK(lcad::kernel::samePlacement(document.placementOf(pin.occurrence), pinAlone, tolerance));
+    document.undo();
+    CHECK(lcad::kernel::samePlacement(document.placementOf(pin.occurrence), armNow * against,
+                                      tolerance));
+
+    // Saved and opened, it holds as it did.
+    const auto path = directory.file("group.lcad");
+    saveDocument(document, path);
+    {
+        LoadedDocument loaded = loadDocument(path);
+        CHECK(loaded.warnings.empty());
+        const Joint* back = loaded.document->findJoint(group);
+        REQUIRE(back != nullptr);
+        CHECK(*back == *document.findJoint(group));
+        CHECK(lcad::kernel::samePlacement(loaded.document->placementOf(pin.occurrence),
+                                          armNow * against, tolerance));
+    }
+
+    // Deleted, it leaves the pin where it was carried to; undone, it is back.
+    document.removeJoint(group);
+    CHECK(document.findJoint(group) == nullptr);
+    CHECK(lcad::kernel::samePlacement(document.placementOf(pin.occurrence), armNow * against,
+                                      tolerance));
+    document.undo();
+    CHECK(document.findJoint(group) != nullptr);
+
+    // A component in a group cannot be moved into another component; deleting it takes the
+    // group with it.
+    CHECK_THROWS_AS(document.moveOccurrence(pin.occurrence, plate.component),
+                    std::invalid_argument);
+    document.removeOccurrence(pin.occurrence);
+    CHECK(document.findJoint(group) == nullptr);
+    document.undo();
+    CHECK(document.findJoint(group) != nullptr);
+
+    // Two at least, that the document has.
+    CHECK_THROWS_AS(document.addRigidGroup({arm.occurrence}), std::invalid_argument);
+    CHECK_THROWS_AS(document.addRigidGroup({arm.occurrence, ObjectId{9999}}),
+                    std::invalid_argument);
+    CHECK_THROWS_AS(document.addRigidGroup({arm.occurrence, arm.occurrence}),
+                    std::invalid_argument);
+}
+
+TEST_CASE("A motion link moves one joint with another", "[document][assembly]") {
+    lcad::test::TempDir directory;
+    Document document;
+    const Part plate = makeBlock(document, "Plate", 100.0, 100.0, 5.0);
+    document.setOccurrenceGrounded(plate.occurrence, true);
+    const Part gear = makeBlock(document, "Gear", 40.0, 10.0, 5.0, somewhereElse());
+    const Part wheel =
+        makeBlock(document, "Wheel", 40.0, 10.0, 5.0, lcad::kernel::translation({0.0, 0.0, 50.0}));
+    const Part rack =
+        makeBlock(document, "Rack", 10.0, 10.0, 5.0, lcad::kernel::translation({0.0, 0.0, 90.0}));
+    const auto join = [&](const Part& part, JointKind kind) {
+        Joint joint;
+        joint.kind = kind;
+        joint.moving = faceOf(document, part, down);
+        joint.fixed = faceOf(document, plate, up);
+        const ObjectId id = document.addJoint(joint);
+        REQUIRE(document.jointError(id).empty());
+        return id;
+    };
+    const ObjectId driver = join(gear, JointKind::Revolute);
+    const ObjectId follower = join(wheel, JointKind::Revolute);
+    const ObjectId slider = join(rack, JointKind::Slider);
+    const auto turn = [&](ObjectId id, double value) {
+        Joint changed = *document.findJoint(id);
+        changed.values[0] = value;
+        document.changeJoint(id, changed);
+    };
+    const auto extentX = [&](const Part& part) {
+        const lcad::kernel::BoundingBox b = boundsOf(document, part);
+        return b.max.x - b.min.x;
+    };
+    turn(follower, 10.0);
+
+    // A wheel twice as large turns half as far, the other way, on from where it stands.
+    const ObjectId gearing = document.addMotionLink(driver, 0, follower, 0, -0.5);
+    REQUIRE(document.jointError(gearing).empty());
+    CHECK(document.findJoint(gearing)->name == "Motion Link 1");
+    CHECK(heldBy(*document.findJoint(gearing)).empty());
+    CHECK_THAT(document.jointValuesNow(follower)[0], WithinAbs(10.0, 1e-12));
+    turn(driver, 90.0);
+    CHECK_THAT(document.jointValuesNow(follower)[0], WithinAbs(10.0 - 45.0, 1e-12));
+    // Its own value stays what it was: where it is with the driver at 0.
+    CHECK_THAT(document.findJoint(follower)->values[0], WithinAbs(10.0, 1e-12));
+    const double at35 = 40.0 * std::cos(35.0 * 3.14159265358979323846 / 180.0) +
+                        10.0 * std::sin(35.0 * 3.14159265358979323846 / 180.0);
+    CHECK_THAT(extentX(wheel), WithinAbs(at35, tolerance));
+
+    // A rack moves 0.1 mm for each degree of its pinion.
+    const ObjectId pinion = document.addMotionLink(driver, 0, slider, 0, 0.1);
+    REQUIRE(document.jointError(pinion).empty());
+    CHECK_THAT(document.jointValuesNow(slider)[0], WithinAbs(9.0, 1e-12));
+    CHECK_THAT(boundsOf(document, rack).min.z, WithinAbs(5.0 + 9.0, tolerance));
+
+    // Shown moving without changing the document, the links move with the driver.
+    const std::vector<Instance> moving = document.instancesWith({{driver, {0.0, 0.0, 0.0}}});
+    const auto rackNow = std::find_if(moving.begin(), moving.end(), [&](const Instance& i) {
+        return i.path == std::vector<ObjectId>{rack.occurrence};
+    });
+    REQUIRE(rackNow != moving.end());
+    CHECK_THAT(rackNow->placement.origin.z,
+               WithinAbs(document.placementOf(rack.occurrence).origin.z - 9.0, tolerance));
+
+    // What cannot be linked.
+    CHECK_THROWS_AS(document.addMotionLink(driver, 0, follower, 0, 2.0), std::invalid_argument);
+    CHECK_THROWS_AS(document.addMotionLink(follower, 0, driver, 0, 2.0), std::invalid_argument);
+    CHECK_THROWS_AS(document.addMotionLink(driver, 0, driver, 0, 2.0), std::invalid_argument);
+    CHECK_THROWS_AS(document.addMotionLink(slider, 0, ObjectId{9999}, 0, 2.0),
+                    std::invalid_argument);
+    CHECK_THROWS_AS(document.addMotionLink(slider, 1, follower, 0, 2.0), std::invalid_argument);
+    Joint zero = *document.findJoint(pinion);
+    zero.ratio = 0.0;
+    CHECK_THROWS_AS(document.changeJoint(pinion, zero), std::invalid_argument);
+
+    // Saved and opened, the links drive as they did.
+    const auto path = directory.file("links.lcad");
+    saveDocument(document, path);
+    {
+        LoadedDocument loaded = loadDocument(path);
+        CHECK(loaded.warnings.empty());
+        CHECK(*loaded.document->findJoint(gearing) == *document.findJoint(gearing));
+        CHECK_THAT(loaded.document->jointValuesNow(slider)[0], WithinAbs(9.0, 1e-12));
+    }
+
+    // Deleting a link leaves what it drove where it was.
+    document.removeJoint(gearing);
+    CHECK_THAT(document.findJoint(follower)->values[0], WithinAbs(-35.0, 1e-12));
+    CHECK_THAT(extentX(wheel), WithinAbs(at35, tolerance));
+    document.undo();
+    CHECK(document.findJoint(gearing) != nullptr);
+    CHECK_THAT(document.findJoint(follower)->values[0], WithinAbs(10.0, 1e-12));
+
+    // Deleting the driver takes its links with it, in one step.
+    document.removeJoint(driver);
+    CHECK(document.findJoint(gearing) == nullptr);
+    CHECK(document.findJoint(pinion) == nullptr);
+    CHECK_THAT(document.findJoint(slider)->values[0], WithinAbs(9.0, 1e-12));
+    document.undo();
+    CHECK(document.findJoint(driver) != nullptr);
+    CHECK(document.findJoint(gearing) != nullptr);
+    CHECK(document.findJoint(pinion) != nullptr);
+    CHECK_THAT(document.jointValuesNow(slider)[0], WithinAbs(9.0, 1e-12));
+}

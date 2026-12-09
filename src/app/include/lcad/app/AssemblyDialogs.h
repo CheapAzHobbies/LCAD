@@ -14,6 +14,8 @@
 #include <optional>
 #include <vector>
 
+class QComboBox;
+class QDoubleSpinBox;
 class QLabel;
 class QPushButton;
 class QTableWidget;
@@ -23,6 +25,33 @@ class QTreeWidget;
 // and which files the document links to. Each shows what the window works out, and says what
 // the user asks for by signals.
 namespace lcad::app {
+
+/// Ties one joint's motion to another's, as gears or a rack and pinion do: which of the two
+/// drives, by which of its motions, and how far the other moves for each degree or millimeter.
+class MotionLinkDialog : public QDialog {
+    Q_OBJECT
+
+public:
+    /// Between two joints that move. The first drives, to start with.
+    MotionLinkDialog(const document::Joint& first, const document::Joint& second,
+                     QWidget* parent = nullptr);
+
+    /// Shows a link there is: who drives, the motions, the ratio.
+    void setLink(const document::Joint& link);
+    /// The link as set: a joint of kind MotionLink with its driver, driven, motions, and ratio.
+    [[nodiscard]] document::Joint link() const;
+
+private:
+    void refill();
+
+    document::Joint m_first;
+    document::Joint m_second;
+    QComboBox* m_driver;
+    QComboBox* m_driverMotion;
+    QLabel* m_driven;
+    QComboBox* m_drivenMotion;
+    QDoubleSpinBox* m_ratio;
+};
 
 /// Two parts that share space, and the space they share, in the root's coordinates.
 struct Interference {

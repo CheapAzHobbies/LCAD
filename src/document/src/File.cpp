@@ -1162,6 +1162,21 @@ nlohmann::ordered_json writeJoint(const Joint& joint) {
         out["limits"].push_back(std::move(entry));
     }
     out["suppressed"] = joint.suppressed;
+    if (joint.kind == JointKind::RigidGroup) {
+        out["members"] = ordered_json::array();
+        for (std::size_t i = 0; i < joint.members.size(); ++i) {
+            out["members"].push_back(
+                ordered_json{{"occurrence", joint.members[i].value},
+                             {"placement", writePlacement(joint.memberPlacements[i])}});
+        }
+    }
+    if (joint.kind == JointKind::MotionLink) {
+        out["driver"] = joint.driver.value;
+        out["driverMotion"] = joint.driverMotion;
+        out["driven"] = joint.driven.value;
+        out["drivenMotion"] = joint.drivenMotion;
+        out["ratio"] = joint.ratio;
+    }
     return out;
 }
 
@@ -1204,6 +1219,26 @@ Joint readJoint(const json& entry, const std::filesystem::path& path) {
         }
     }
     joint.suppressed = boolMember(entry, "suppressed", where, path);
+    if (joint.kind == JointKind::RigidGroup) {
+        const json& members = member(entry, "members", where, path);
+        if (!members.is_array()) {
+            damaged(path, "\"members\" in " + where + " is not a list");
+        }
+        for (const json& item : members) {
+            if (!item.is_object()) {
+                damaged(path, "a member of " + where + " is not an object");
+            }
+            joint.members.push_back(ObjectId{idMember(item, "occurrence", where, path)});
+            joint.memberPlacements.push_back(readPlacement(item, where, path));
+        }
+    }
+    if (joint.kind == JointKind::MotionLink) {
+        joint.driver = ObjectId{idMember(entry, "driver", where, path)};
+        joint.driven = ObjectId{idMember(entry, "driven", where, path)};
+        joint.driverMotion = static_cast<int>(numberMember(entry, "driverMotion", where, path));
+        joint.drivenMotion = static_cast<int>(numberMember(entry, "drivenMotion", where, path));
+        joint.ratio = numberMember(entry, "ratio", where, path);
+    }
     return joint;
 }
 

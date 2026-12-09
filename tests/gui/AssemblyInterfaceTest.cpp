@@ -145,6 +145,7 @@ private slots:
     void aLinkedPartIsInsertedListedAndPackaged();
     void unsavedWorkSurvivesACrash();
     void thePullArrowIsDraggedAndTyped();
+    void rigidGroupsAndMotionLinksAreMadeFromTheBrowser();
 
 private:
     static QAction* action(const MainWindow& window, const char* id) {
@@ -664,4 +665,112 @@ void AssemblyInterfaceTest::thePullArrowIsDraggedAndTyped() {
 }
 
 QTEST_MAIN(AssemblyInterfaceTest)
+
+void AssemblyInterfaceTest::rigidGroupsAndMotionLinksAreMadeFromTheBrowser() {
+    MainWindow window;
+    show(window);
+    lcad::document::Document* document = window.document();
+    const Part plate = makePart(*document, "Plate", 100.0, 100.0, 5.0);
+    document->setOccurrenceGrounded(plate.occurrence, true);
+    const Part gear =
+        makePart(*document, "Gear", 40.0, 10.0, 5.0, lcad::kernel::translation({0.0, 0.0, 20.0}));
+    const Part wheel =
+        makePart(*document, "Wheel", 40.0, 10.0, 5.0, lcad::kernel::translation({0.0, 0.0, 50.0}));
+    const auto faceSide = [&](const Part& part, double z) {
+        lcad::document::JointSide side;
+        side.path = {part.occurrence};
+        side.kind = lcad::document::JointSide::Kind::Face;
+        side.body = part.body;
+        side.name = document->findBody(part.body)
+                        ->faceNames[static_cast<std::size_t>(faceFacing(*document, part.body, z))];
+        return side;
+    };
+    const auto revolute = [&](const Part& part) {
+        lcad::document::Joint joint;
+        joint.kind = lcad::document::JointKind::Revolute;
+        joint.moving = faceSide(part, -1.0);
+        joint.fixed = faceSide(plate, 1.0);
+        return document->addJoint(joint);
+    };
+    const ObjectId driver = revolute(gear);
+    const ObjectId follower = revolute(wheel);
+
+    // Two joints selected: one is made to turn the other, half as far and the other way.
+    window.browser()->setAssemblySelection({}, {driver, follower});
+    emit window.browser()->bodySelectionChanged();
+    QVERIFY(action(window, "assembly.motionLink")->isEnabled());
+    QVERIFY(!action(window, "assembly.rigidGroup")->isEnabled());
+    QVERIFY(trigger(window, "assembly.motionLink"));
+    auto* dialog =
+        window.findChild<lcad::app::MotionLinkDialog*>(QStringLiteral("motionLinkDialog"));
+    QVERIFY(dialog != nullptr);
+    QTRY_VERIFY(dialog->isVisible());
+    QCOMPARE(dialog->findChild<QLabel*>(QStringLiteral("linkDriven"))->text(),
+             QString::fromStdString(document->findJoint(follower)->name));
+    auto* ratio = dialog->findChild<QDoubleSpinBox*>(QStringLiteral("linkRatio"));
+    ratio->setValue(-0.5);
+    QVERIFY(ratio->suffix().contains(QStringLiteral("°")));
+    QTest::qWait(50);
+    lcad::test::keepFrame(dialog->grab().toImage(), "motion-link-dialog");
+    dialog->accept();
+    QTRY_VERIFY(window.findChild<lcad::app::MotionLinkDialog*>() == nullptr);
+    QCOMPARE(document->joints().size(), std::size_t{3});
+    const lcad::document::Joint link = document->joints().back();
+    QCOMPARE(link.kind, lcad::document::JointKind::MotionLink);
+    QCOMPARE(link.driver, driver);
+    QCOMPARE(link.driven, follower);
+    QCOMPARE(link.ratio, -0.5);
+    QVERIFY(document->jointError(link.id).empty());
+    // Listed with its own icon and what it does.
+    QTreeWidgetItem* listed = window.browser()->jointItem(link.id);
+    QVERIFY(listed != nullptr);
+    QVERIFY(listed->toolTip(0).contains(QStringLiteral("motion link")));
+
+    // Turning the driver turns the wheel with it.
+    lcad::document::Joint turned = *document->findJoint(driver);
+    turned.values[0] = 90.0;
+    document->changeJoint(driver, turned);
+    QVERIFY(nearly(document->jointValuesNow(follower)[0], -45.0));
+
+    // Edited from the browser: the same dialog opens, with the link's settings.
+    emit window.browser()->jointActivated(link.id);
+    QVERIFY(window.jointPanel() == nullptr);
+    QTRY_VERIFY(window.findChild<lcad::app::MotionLinkDialog*>() != nullptr);
+    dialog = window.findChild<lcad::app::MotionLinkDialog*>();
+    ratio = dialog->findChild<QDoubleSpinBox*>(QStringLiteral("linkRatio"));
+    QCOMPARE(ratio->value(), -0.5);
+    ratio->setValue(-0.25);
+    dialog->accept();
+    QCOMPARE(document->findJoint(link.id)->ratio, -0.25);
+    QVERIFY(nearly(document->jointValuesNow(follower)[0], -22.5));
+    QTRY_VERIFY(window.findChild<lcad::app::MotionLinkDialog*>() == nullptr);
+
+    // Two components selected become a rigid group, and stay where they are.
+    const Part bracket = makePart(*document, "Bracket", 10.0, 10.0, 10.0,
+                                  lcad::kernel::translation({0.0, 0.0, 80.0}));
+    const Part pin =
+        makePart(*document, "Pin", 2.0, 2.0, 20.0, lcad::kernel::translation({4.0, 4.0, 85.0}));
+    const lcad::kernel::BoundingBox pinBefore = boundsOf(*document, pin);
+    window.browser()->setAssemblySelection({{bracket.occurrence}, {pin.occurrence}}, {});
+    emit window.browser()->bodySelectionChanged();
+    QVERIFY(action(window, "assembly.rigidGroup")->isEnabled());
+    QVERIFY(trigger(window, "assembly.rigidGroup"));
+    const lcad::document::Joint group = document->joints().back();
+    QCOMPARE(group.kind, lcad::document::JointKind::RigidGroup);
+    QCOMPARE(group.members.size(), std::size_t{2});
+    QVERIFY(document->jointError(group.id).empty());
+    QVERIFY(nearly(boundsOf(*document, pin).min.z, pinBefore.min.z));
+    QVERIFY(window.browser()->jointItem(group.id)->toolTip(0).contains(QStringLiteral("Pin:1")));
+    // Moving one takes the other with it.
+    document->setOccurrencePlacement(bracket.occurrence,
+                                     lcad::kernel::translation({30.0, 0.0, 80.0}));
+    QVERIFY(nearly(boundsOf(*document, pin).min.x, pinBefore.min.x + 30.0));
+    keep(window, "rigid-group-and-motion-link");
+
+    // Undone, they are gone again.
+    document->undo();
+    document->undo();
+    QCOMPARE(document->joints().size(), std::size_t{3});
+}
+
 #include "AssemblyInterfaceTest.moc"

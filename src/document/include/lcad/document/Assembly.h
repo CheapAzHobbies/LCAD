@@ -82,6 +82,12 @@ enum class JointKind {
     Planar,
     /// It turns any way about the joint's origin.
     Ball,
+    /// Not a joint between two sides, but components held where they are against each other,
+    /// as one: see Joint::members.
+    RigidGroup,
+    /// Not a joint between two sides, but one joint moving with another, as gears or a rack and
+    /// pinion do: see Joint::driver.
+    MotionLink,
 };
 
 [[nodiscard]] const char* toString(JointKind kind);
@@ -94,8 +100,12 @@ struct JointMotion {
     bool turns;
 };
 
-/// The ways a joint of this kind moves, in the order of Joint::values. None for Rigid.
+/// The ways a joint of this kind moves, in the order of Joint::values. None for Rigid, and for a
+/// rigid group or a motion link.
 [[nodiscard]] std::vector<JointMotion> motionsOf(JointKind kind);
+
+/// Whether a joint of this kind holds two sides together: all but rigid groups and motion links.
+[[nodiscard]] bool joinsSides(JointKind kind);
 
 /// How far a joint may move one way: the least and the most, where there are such limits.
 struct JointLimits {
@@ -128,6 +138,9 @@ struct JointSide {
 /// against Z) unless `flipped`, after `offset` and `angle` and however far the joint has moved.
 /// If the moving side cannot move (it is grounded, or another joint already holds it), the
 /// fixed side moves instead.
+///
+/// A rigid group and a motion link are kept with the joints, and named, suppressed, and undone
+/// as they are, but have no sides: see `members` and `driver`.
 struct Joint {
     ObjectId id;
     std::string name;
@@ -149,8 +162,47 @@ struct Joint {
     /// A suppressed joint holds nothing.
     bool suppressed = false;
 
-    friend bool operator==(const Joint&, const Joint&) = default;
+    /// For a rigid group: the occurrences it holds, directly inside its component, and where
+    /// each stands to the first, in the first one's coordinates, as when they were grouped.
+    std::vector<ObjectId> members;
+    std::vector<kernel::Placement> memberPlacements;
+
+    /// For a motion link: the joint that drives, and the one that moves with it, by the index of
+    /// one of their motions (see motionsOf()). The driven joint is where its own value says when
+    /// the driver is at 0, and moves `ratio` times as far as the driver: degrees per degree,
+    /// millimeters per degree, and so on. A ratio below 0 moves it the other way.
+    ObjectId driver;
+    int driverMotion = 0;
+    ObjectId driven;
+    int drivenMotion = 0;
+    double ratio = 1.0;
+
+    friend bool operator==(const Joint& a, const Joint& b) {
+        const auto samePlacements = [](const std::vector<kernel::Placement>& p,
+                                       const std::vector<kernel::Placement>& q) {
+            if (p.size() != q.size()) {
+                return false;
+            }
+            for (std::size_t i = 0; i < p.size(); ++i) {
+                if (!kernel::samePlacement(p[i], q[i], 0.0)) {
+                    return false;
+                }
+            }
+            return true;
+        };
+        return a.id == b.id && a.name == b.name && a.kind == b.kind &&
+               a.component == b.component && a.moving == b.moving && a.fixed == b.fixed &&
+               a.offset == b.offset && a.angle == b.angle && a.flipped == b.flipped &&
+               a.values == b.values && a.limits == b.limits && a.suppressed == b.suppressed &&
+               a.members == b.members && samePlacements(a.memberPlacements, b.memberPlacements) &&
+               a.driver == b.driver && a.driverMotion == b.driverMotion &&
+               a.driven == b.driven && a.drivenMotion == b.drivenMotion && a.ratio == b.ratio;
+    }
 };
+
+/// The occurrences a joint holds: the first occurrence of each side of a joint, or the members
+/// of a rigid group. None for a motion link.
+[[nodiscard]] std::vector<ObjectId> heldBy(const Joint& joint);
 
 /// Where each occurrence is, put together from the root down: one entry for the root and one for
 /// every occurrence inside it, and inside those, in turn.

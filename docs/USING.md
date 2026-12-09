@@ -297,6 +297,22 @@ others one after another. A joint that cannot hold together with the others, bec
 parts are already placed, says so in the browser and in its properties, and leaves its part
 where it was.
 
+### Rigid groups and motion links
+
+**Assemble > Rigid Group** holds the components selected in the browser (two or more, directly
+inside the same component) where they are against each other, as if they were one part. A joint
+on any of them moves them all. It is listed under **Joints** with the joints; untick it to let
+them go, or delete it.
+
+**Assemble > Motion Link** makes one joint move with another, as gears or a rack and pinion do.
+Select the two joints in the browser, then say which drives, by which of its motions, and the
+**Ratio**: how far the other moves for each degree or millimeter of the driver. Below 0, it
+moves the other way, as meshing gears turn against each other: a wheel twice the size of its
+gear turns at -0.5. The driven joint moves on from where it already stands. Animating the
+driver moves the driven joint with it. Double-click the link to change it. Deleting it, or
+either joint, leaves the driven joint where the link last put it. A joint is driven by one link
+at most, and links cannot go round in a circle.
+
 ### Exploded view
 
 **View > Exploded View** draws the parts of the assembly apart, to show how it goes together. A

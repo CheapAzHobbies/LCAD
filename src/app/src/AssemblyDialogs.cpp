@@ -5,13 +5,17 @@
 #include <lcad/app/Paths.h>
 #include <lcad/app/PropertiesPanel.h>
 
+#include <QComboBox>
 #include <QDialogButtonBox>
 #include <QDir>
+#include <QDoubleSpinBox>
 #include <QFileInfo>
+#include <QFormLayout>
 #include <QHeaderView>
 #include <QLabel>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QSignalBlocker>
 #include <QTableWidget>
 #include <QTreeWidget>
 #include <QVBoxLayout>
@@ -36,6 +40,99 @@ QString mass(double grams) {
 } // namespace
 
 // ---------------------------------------------------------------------------------------------
+
+MotionLinkDialog::MotionLinkDialog(const document::Joint& first, const document::Joint& second,
+                                   QWidget* parent)
+    : QDialog(parent), m_first(first), m_second(second), m_driver(new QComboBox(this)),
+      m_driverMotion(new QComboBox(this)), m_driven(new QLabel(this)),
+      m_drivenMotion(new QComboBox(this)), m_ratio(new QDoubleSpinBox(this)) {
+    setObjectName(QStringLiteral("motionLinkDialog"));
+    setWindowTitle(tr("Motion Link"));
+    auto* layout = new QVBoxLayout(this);
+    auto* intro = new QLabel(tr("One joint drives, and the other moves with it, as gears or a "
+                                "rack and pinion do."),
+                             this);
+    intro->setWordWrap(true);
+    layout->addWidget(intro);
+    auto* form = new QFormLayout;
+    m_driver->setObjectName(QStringLiteral("linkDriver"));
+    m_driver->addItem(QString::fromStdString(first.name));
+    m_driver->addItem(QString::fromStdString(second.name));
+    form->addRow(tr("Drives"), m_driver);
+    m_driverMotion->setObjectName(QStringLiteral("linkDriverMotion"));
+    form->addRow(tr("By its"), m_driverMotion);
+    m_driven->setObjectName(QStringLiteral("linkDriven"));
+    form->addRow(tr("Moves"), m_driven);
+    m_drivenMotion->setObjectName(QStringLiteral("linkDrivenMotion"));
+    form->addRow(tr("Its"), m_drivenMotion);
+    m_ratio->setObjectName(QStringLiteral("linkRatio"));
+    m_ratio->setRange(-1000.0, 1000.0);
+    m_ratio->setDecimals(4);
+    m_ratio->setValue(1.0);
+    m_ratio->setToolTip(tr("How far the driven joint moves for each degree or millimeter of the "
+                           "driver. Below 0, it moves the other way: meshing gears turn against "
+                           "each other."));
+    form->addRow(tr("Ratio"), m_ratio);
+    layout->addLayout(form);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
+    connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
+    layout->addWidget(buttons);
+    connect(m_driver, &QComboBox::currentIndexChanged, this, &MotionLinkDialog::refill);
+    connect(m_driverMotion, &QComboBox::currentIndexChanged, this, &MotionLinkDialog::refill);
+    connect(m_drivenMotion, &QComboBox::currentIndexChanged, this, &MotionLinkDialog::refill);
+    refill();
+}
+
+void MotionLinkDialog::refill() {
+    const bool swapped = m_driver->currentIndex() == 1;
+    const document::Joint& driver = swapped ? m_second : m_first;
+    const document::Joint& driven = swapped ? m_first : m_second;
+    const auto fill = [](QComboBox* box, const document::Joint& joint) {
+        const int was = std::max(box->currentIndex(), 0);
+        const QSignalBlocker block(box);
+        box->clear();
+        for (const document::JointMotion& motion : document::motionsOf(joint.kind)) {
+            box->addItem(QString::fromLatin1(motion.name));
+        }
+        box->setCurrentIndex(std::min(was, box->count() - 1));
+        box->setEnabled(box->count() > 1);
+    };
+    fill(m_driverMotion, driver);
+    fill(m_drivenMotion, driven);
+    m_driven->setText(QString::fromStdString(driven.name));
+    const auto unit = [](const document::Joint& joint, int motion) {
+        const auto motions = document::motionsOf(joint.kind);
+        return motion >= 0 && static_cast<std::size_t>(motion) < motions.size() &&
+                       motions[static_cast<std::size_t>(motion)].turns
+                   ? QStringLiteral("°")
+                   : QStringLiteral("mm");
+    };
+    m_ratio->setSuffix(tr(" %1 per %2")
+                           .arg(unit(driven, m_drivenMotion->currentIndex()),
+                                unit(driver, m_driverMotion->currentIndex())));
+}
+
+void MotionLinkDialog::setLink(const document::Joint& link) {
+    m_driver->setCurrentIndex(link.driver == m_second.id ? 1 : 0);
+    refill();
+    m_driverMotion->setCurrentIndex(link.driverMotion);
+    m_drivenMotion->setCurrentIndex(link.drivenMotion);
+    m_ratio->setValue(link.ratio);
+}
+
+document::Joint MotionLinkDialog::link() const {
+    const bool swapped = m_driver->currentIndex() == 1;
+    document::Joint link;
+    link.kind = document::JointKind::MotionLink;
+    link.component = m_first.component;
+    link.driver = swapped ? m_second.id : m_first.id;
+    link.driven = swapped ? m_first.id : m_second.id;
+    link.driverMotion = std::max(m_driverMotion->currentIndex(), 0);
+    link.drivenMotion = std::max(m_drivenMotion->currentIndex(), 0);
+    link.ratio = m_ratio->value();
+    return link;
+}
 
 InterferenceDialog::InterferenceDialog(QWidget* parent) : QDialog(parent) {
     setWindowTitle(tr("Check Interference"));

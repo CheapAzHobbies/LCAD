@@ -568,7 +568,22 @@ public:
     /// std::invalid_argument for a joint whose sides do not lie in its component.
     ObjectId addJoint(Joint joint);
     void changeJoint(ObjectId id, Joint definition);
+    /// Takes with it the motion links that tie it. What it held stays where it is: a joint a
+    /// removed motion link drove keeps the value the link gave it.
     void removeJoint(ObjectId id);
+    /// Holds occurrences where they are against each other, as one, and returns the rigid
+    /// group's id. They have to be directly inside one component, two at least. Throws
+    /// std::invalid_argument otherwise.
+    ObjectId addRigidGroup(const std::vector<ObjectId>& occurrences);
+    /// Makes `driven` move with `driver`, `ratio` times as far, by the motions of the given
+    /// indexes (see motionsOf()), and returns the motion link's id. Throws std::invalid_argument
+    /// for joints that are not in one component, motions they do not have, a ratio of 0, a joint
+    /// that is driven already, or links that would go round in a circle.
+    ObjectId addMotionLink(ObjectId driver, int driverMotion, ObjectId driven, int drivenMotion,
+                           double ratio);
+    /// Where a joint is now along each way it moves: its own values, or for a joint a motion
+    /// link drives, as the link moves it.
+    [[nodiscard]] std::array<double, 3> jointValuesNow(ObjectId id) const;
     /// Why a joint does not hold, in a sentence fit to show, or empty.
     [[nodiscard]] std::string jointError(ObjectId id) const;
 

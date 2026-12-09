@@ -240,11 +240,15 @@ file had when it was last read. Each component appears at least once in `occurre
 
 | Field | Meaning |
 |---|---|
-| `kind` | `Rigid`, `Revolute`, `Slider`, `Cylindrical`, `Pin-Slot`, `Planar`, or `Ball`. |
+| `kind` | `Rigid`, `Revolute`, `Slider`, `Cylindrical`, `Pin-Slot`, `Planar`, `Ball`, `Rigid Group`, or `Motion Link`. |
 | `component` | The component the joint is part of; both sides lie in it. 0 for the document itself. |
 | `moving`, `fixed` | Where each side is: `path`, the occurrences from the joint's component down to the part (empty for the component's own bodies); `kind`, `origin`, `face`, or `edge`; the `body` and the `name` of its face or edge; and `snap`, `center`, `start`, or `end`, along a straight edge or a round face. |
 | `offset`, `angle`, `flipped` | How far the moving side stands off along the joint's axis, in millimeters, and turns about it, in degrees, and whether it faces the same way rather than against. |
 | `values`, `limits` | How far the joint has moved along each way it moves (in degrees or millimeters, in the order its kind lists them), and the least and most for each, where there are limits. |
+| `members` | For a rigid group only: the occurrences it holds, each `{"occurrence", "placement"}`, where it stands against the first, which stands as it is. They lie directly in the group's `component`. |
+| `driver`, `driverMotion`, `driven`, `drivenMotion`, `ratio` | For a motion link only: the joint that drives and the one it moves, the index of the motion of each (in the order its kind lists them), and how far the driven joint moves for each degree or millimeter of the driver. The driven joint's own `values` are where it stands with the driver at 0. |
+
+A rigid group and a motion link have no `moving` and `fixed` sides, and no `values` of their own.
 
 `materials` lists the document's own materials, `{"name", "density"}`, the density in grams per
 cubic centimeter. Names not among them are LCAD's own materials.

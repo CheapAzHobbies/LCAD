@@ -81,6 +81,9 @@ kernel::Placement linkOf(const Joint& joint, const std::array<double, 3>& values
     case JointKind::Ball:
         link = link * turn(z, values[2]) * turn(y, values[1]) * turn(x, values[0]);
         break;
+    case JointKind::RigidGroup:
+    case JointKind::MotionLink:
+        break;
     }
     if (!joint.flipped) {
         link = link * turn(x, 180.0);
@@ -205,6 +208,18 @@ void solveComponent(const Document& document, ObjectId component, const std::vec
         if (joint.component != component || joint.suppressed) {
             continue;
         }
+        if (joint.kind == JointKind::RigidGroup) {
+            // Each member is held to the first where it was when they were grouped.
+            for (std::size_t i = 1; i < joint.members.size(); ++i) {
+                pending.push_back({&joint, joint.members[i], joint.members.front(), {}, {},
+                                   kernel::inverse(joint.memberPlacements.front()) *
+                                       joint.memberPlacements[i]});
+            }
+            continue;
+        }
+        if (!joinsSides(joint.kind)) {
+            continue;
+        }
         try {
             for (const JointSide* side : {&joint.moving, &joint.fixed}) {
                 for (const ObjectId id : side->path) {
@@ -286,7 +301,47 @@ void solveComponent(const Document& document, ObjectId component, const std::vec
     }
 }
 
-Solution solve(const Document& document, const std::vector<Joint>& joints) {
+// The joints with their motion links applied: a driven joint moved on from its own value by
+// its link's ratio times however far its driver is, which may itself be driven.
+std::vector<Joint> linked(std::vector<Joint> joints) {
+    std::unordered_map<ObjectId, std::size_t> index;
+    std::unordered_map<ObjectId, const Joint*> drivenBy;
+    for (std::size_t i = 0; i < joints.size(); ++i) {
+        index[joints[i].id] = i;
+    }
+    for (const Joint& link : joints) {
+        if (link.kind == JointKind::MotionLink && !link.suppressed &&
+            index.contains(link.driver) && index.contains(link.driven)) {
+            drivenBy[link.driven] = &link;
+        }
+    }
+    if (drivenBy.empty()) {
+        return joints;
+    }
+    std::function<double(ObjectId, int, int)> valueOf = [&](ObjectId id, int motion, int depth) {
+        const Joint& joint = joints[index.at(id)];
+        const auto at = static_cast<std::size_t>(std::clamp(motion, 0, 2));
+        double value = limited(joint, joint.values)[at];
+        const auto link = drivenBy.find(id);
+        if (link != drivenBy.end() && link->second->drivenMotion == motion && depth < 16) {
+            value += link->second->ratio *
+                     valueOf(link->second->driver, link->second->driverMotion, depth + 1);
+        }
+        return value;
+    };
+    std::vector<std::pair<std::size_t, std::pair<std::size_t, double>>> moved;
+    for (const auto& [driven, link] : drivenBy) {
+        const auto at = static_cast<std::size_t>(std::clamp(link->drivenMotion, 0, 2));
+        moved.push_back({index.at(driven), {at, valueOf(driven, link->drivenMotion, 0)}});
+    }
+    for (const auto& [joint, value] : moved) {
+        joints[joint].values[value.first] = value.second;
+    }
+    return joints;
+}
+
+Solution solve(const Document& document, const std::vector<Joint>& given) {
+    const std::vector<Joint> joints = linked(given);
     Solution solution;
     for (const ObjectId component : innermostFirst(document)) {
         solveComponent(document, component, joints, solution);
@@ -356,6 +411,26 @@ ObjectId constructionNamed(const std::string& reference) {
 
 } // namespace
 
+bool joinsSides(JointKind kind) {
+    return kind != JointKind::RigidGroup && kind != JointKind::MotionLink;
+}
+
+std::vector<ObjectId> heldBy(const Joint& joint) {
+    if (joint.kind == JointKind::RigidGroup) {
+        return joint.members;
+    }
+    std::vector<ObjectId> held;
+    if (joint.kind == JointKind::MotionLink) {
+        return held;
+    }
+    for (const JointSide* side : {&joint.moving, &joint.fixed}) {
+        if (!side->path.empty()) {
+            held.push_back(side->path.front());
+        }
+    }
+    return held;
+}
+
 const char* toString(JointKind kind) {
     switch (kind) {
     case JointKind::Rigid:
@@ -372,6 +447,10 @@ const char* toString(JointKind kind) {
         return "Planar";
     case JointKind::Ball:
         return "Ball";
+    case JointKind::RigidGroup:
+        return "Rigid Group";
+    case JointKind::MotionLink:
+        return "Motion Link";
     }
     return "Rigid";
 }
@@ -379,7 +458,8 @@ const char* toString(JointKind kind) {
 std::optional<JointKind> jointKindFromString(const std::string& name) {
     for (const JointKind kind :
          {JointKind::Rigid, JointKind::Revolute, JointKind::Slider, JointKind::Cylindrical,
-          JointKind::PinSlot, JointKind::Planar, JointKind::Ball}) {
+          JointKind::PinSlot, JointKind::Planar, JointKind::Ball, JointKind::RigidGroup,
+          JointKind::MotionLink}) {
         if (name == toString(kind)) {
             return kind;
         }
@@ -403,6 +483,9 @@ std::vector<JointMotion> motionsOf(JointKind kind) {
         return {{"Slide X", false}, {"Slide Y", false}, {"Rotation", true}};
     case JointKind::Ball:
         return {{"Pitch", true}, {"Yaw", true}, {"Roll", true}};
+    case JointKind::RigidGroup:
+    case JointKind::MotionLink:
+        return {};
     }
     return {};
 }
@@ -800,6 +883,64 @@ std::string Document::jointProblem(const Joint& joint) const {
             }
         }
     }
+    if (joint.kind == JointKind::RigidGroup) {
+        if (joint.members.size() < 2 || joint.memberPlacements.size() != joint.members.size()) {
+            return "a rigid group holds two components at least, each with where it stands";
+        }
+        for (std::size_t i = 0; i < joint.members.size(); ++i) {
+            const Occurrence* member = findOccurrence(joint.members[i]);
+            if (member == nullptr || member->parent != joint.component) {
+                return "a component of the rigid group is not directly in the component it is "
+                       "part of";
+            }
+            if (std::count(joint.members.begin(), joint.members.end(), joint.members[i]) > 1) {
+                return "a component is in the rigid group twice";
+            }
+            if (!kernel::isRigid(joint.memberPlacements[i])) {
+                return "where a component of the rigid group stands does not only turn and move";
+            }
+        }
+    }
+    if (joint.kind == JointKind::MotionLink) {
+        const Joint* driver = findJoint(joint.driver);
+        const Joint* driven = findJoint(joint.driven);
+        if (driver == nullptr || driven == nullptr || driver == driven) {
+            return "a motion link ties two joints the document has";
+        }
+        const auto moves = [](const Joint& tied, int motion) {
+            return motion >= 0 && static_cast<std::size_t>(motion) < motionsOf(tied.kind).size();
+        };
+        if (!moves(*driver, joint.driverMotion) || !moves(*driven, joint.drivenMotion)) {
+            return "a motion link ties a way " + driver->name + " or " + driven->name +
+                   " does not move";
+        }
+        if (driver->component != joint.component || driven->component != joint.component) {
+            return "the joints a motion link ties are in the component it is part of";
+        }
+        if (!std::isfinite(joint.ratio) || joint.ratio == 0.0) {
+            return "a motion link's ratio is a number other than 0";
+        }
+        for (const Joint& other : m_joints) {
+            if (other.kind == JointKind::MotionLink && other.id != joint.id &&
+                other.driven == joint.driven && other.drivenMotion == joint.drivenMotion) {
+                return driven->name + " is driven already, by " + other.name;
+            }
+        }
+        // Following the drivers back from this one must not come round to what it drives.
+        ObjectId at = joint.driver;
+        for (std::size_t steps = 0; steps <= m_joints.size(); ++steps) {
+            if (at == joint.driven) {
+                return "the motion links would drive " + driven->name + " round in a circle";
+            }
+            const auto link = std::find_if(m_joints.begin(), m_joints.end(), [&](const Joint& j) {
+                return j.kind == JointKind::MotionLink && j.id != joint.id && j.driven == at;
+            });
+            if (link == m_joints.end()) {
+                break;
+            }
+            at = link->driver;
+        }
+    }
     for (std::size_t i = 0; i < joint.values.size(); ++i) {
         const JointLimits& limits = joint.limits[i];
         if (!std::isfinite(joint.values[i]) ||
@@ -888,15 +1029,21 @@ void Document::removeOccurrence(ObjectId id) {
         // The joints that hold it, or anything inside it, go with it.
         std::vector<ObjectId> holding;
         for (const Joint& joint : m_joints) {
+            const std::vector<ObjectId> held = heldBy(joint);
+            bool holds = std::find(held.begin(), held.end(), id) != held.end();
             for (const JointSide* side : {&joint.moving, &joint.fixed}) {
-                if (std::find(side->path.begin(), side->path.end(), id) != side->path.end()) {
-                    holding.push_back(joint.id);
-                    break;
-                }
+                holds = holds ||
+                        std::find(side->path.begin(), side->path.end(), id) != side->path.end();
+            }
+            if (holds) {
+                holding.push_back(joint.id);
             }
         }
         for (const ObjectId joint : holding) {
-            removeJoint(joint);
+            // Removing one joint can take a motion link with it.
+            if (findJoint(joint) != nullptr) {
+                removeJoint(joint);
+            }
         }
         Edit edit{};
         edit.kind = Edit::Kind::RemoveOccurrence;
@@ -1078,11 +1225,15 @@ void Document::moveOccurrence(ObjectId id, ObjectId parent) {
         throw std::invalid_argument(occurrenceName(id) + " cannot be put inside itself.");
     }
     for (const Joint& joint : m_joints) {
+        const std::vector<ObjectId> held = heldBy(joint);
+        bool holds = std::find(held.begin(), held.end(), id) != held.end();
         for (const JointSide* side : {&joint.moving, &joint.fixed}) {
-            if (std::find(side->path.begin(), side->path.end(), id) != side->path.end()) {
-                throw std::invalid_argument(joint.name + " holds " + occurrenceName(id) +
-                                            " where it is. Delete the joint first.");
-            }
+            holds =
+                holds || std::find(side->path.begin(), side->path.end(), id) != side->path.end();
+        }
+        if (holds) {
+            throw std::invalid_argument(joint.name + " holds " + occurrenceName(id) +
+                                        " where it is. Delete the joint first.");
         }
     }
     // Where it is now, and where the new parent is, through the first occurrence of each.
@@ -1460,6 +1611,11 @@ ObjectId Document::copyComponent(ObjectId occurrenceId) {
                         side->body = map(side->body);
                     }
                 }
+                for (ObjectId& member : edit.joint.members) {
+                    member = map(member);
+                }
+                edit.joint.driver = map(edit.joint.driver);
+                edit.joint.driven = map(edit.joint.driven);
                 record(std::move(edit), "Copy Component");
             }
             Edit placeCopy{};
@@ -1654,17 +1810,45 @@ void Document::removeJoint(ObjectId id) {
     const Joint joint = m_joints[index];
     // What it holds stays where it is, rather than going back to where it was put by hand.
     std::vector<std::pair<ObjectId, kernel::Placement>> held;
-    for (const JointSide* side : {&joint.moving, &joint.fixed}) {
-        if (!side->path.empty() && findOccurrence(side->path.front()) != nullptr) {
-            held.emplace_back(side->path.front(), placementOf(side->path.front()));
+    for (const ObjectId occurrence : heldBy(joint)) {
+        if (findOccurrence(occurrence) != nullptr) {
+            held.emplace_back(occurrence, placementOf(occurrence));
         }
     }
     inOneStep("Delete " + joint.name, [&] {
+        // The motion links that tie it go first.
+        std::vector<ObjectId> links;
+        for (const Joint& link : m_joints) {
+            if (link.kind == JointKind::MotionLink && (link.driver == id || link.driven == id)) {
+                links.push_back(link.id);
+            }
+        }
+        for (const ObjectId link : links) {
+            removeJoint(link);
+        }
+        // A joint a motion link drives stays where the link has it.
+        if (joint.kind == JointKind::MotionLink && findJoint(joint.driven) != nullptr) {
+            for (const Joint& now : linked(m_joints)) {
+                if (now.id != joint.driven) {
+                    continue;
+                }
+                Edit stay{};
+                stay.kind = Edit::Kind::ChangeJoint;
+                stay.id = now.id;
+                stay.joint = *findJoint(now.id);
+                stay.newJoint = stay.joint;
+                stay.newJoint.values = now.values;
+                if (!(stay.joint == stay.newJoint)) {
+                    record(std::move(stay), "Delete " + joint.name);
+                }
+            }
+        }
         Edit edit{};
         edit.kind = Edit::Kind::RemoveJoint;
         edit.id = id;
         edit.index = index;
-        edit.joint = joint;
+        edit.joint = *findJoint(id);
+        edit.index = jointIndexOf(id);
         record(std::move(edit), "Delete " + joint.name);
         for (const auto& [occurrence, now] : held) {
             if (findOccurrence(occurrence) == nullptr) {
@@ -1681,6 +1865,55 @@ void Document::removeJoint(ObjectId id) {
             }
         }
     });
+}
+
+ObjectId Document::addRigidGroup(const std::vector<ObjectId>& occurrences) {
+    if (occurrences.size() < 2) {
+        throw std::invalid_argument("addRigidGroup: a rigid group holds two components at least");
+    }
+    Joint group;
+    group.kind = JointKind::RigidGroup;
+    for (const ObjectId id : occurrences) {
+        const Occurrence* occurrence = findOccurrence(id);
+        if (occurrence == nullptr) {
+            throw std::invalid_argument("addRigidGroup: there is no occurrence with id " +
+                                        std::to_string(id.value));
+        }
+        if (id == occurrences.front()) {
+            group.component = occurrence->parent;
+        }
+        group.members.push_back(id);
+    }
+    // Where each is against the first, as they are now.
+    const kernel::Placement first = kernel::inverse(placementOf(occurrences.front()));
+    for (const ObjectId id : occurrences) {
+        group.memberPlacements.push_back(kernel::normalized(first * placementOf(id)));
+    }
+    return addJoint(std::move(group));
+}
+
+ObjectId Document::addMotionLink(ObjectId driver, int driverMotion, ObjectId driven,
+                                 int drivenMotion, double ratio) {
+    Joint link;
+    link.kind = JointKind::MotionLink;
+    if (const Joint* found = findJoint(driver)) {
+        link.component = found->component;
+    }
+    link.driver = driver;
+    link.driverMotion = driverMotion;
+    link.driven = driven;
+    link.drivenMotion = drivenMotion;
+    link.ratio = ratio;
+    return addJoint(std::move(link));
+}
+
+std::array<double, 3> Document::jointValuesNow(ObjectId id) const {
+    for (const Joint& joint : linked(m_joints)) {
+        if (joint.id == id) {
+            return limited(joint, joint.values);
+        }
+    }
+    return {};
 }
 
 void Document::setBodyMaterial(ObjectId id, std::string material) {

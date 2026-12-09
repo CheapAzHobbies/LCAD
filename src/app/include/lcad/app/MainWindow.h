@@ -278,6 +278,9 @@ public:
     [[nodiscard]] std::vector<std::vector<document::ObjectId>> selectedOccurrences() const;
     /// Opens the Joint panel: to add a joint, or with `joint` valid to edit that one.
     void startJoint(document::ObjectId joint = {});
+    /// Opens the motion link dialog between two joints: for a new link, or for `link`.
+    void editMotionLink(document::ObjectId first, document::ObjectId second,
+                        document::ObjectId link);
     [[nodiscard]] JointPanel* jointPanel() const { return m_jointPanel; }
     /// Opens the panel that moves the selected occurrence by hand.
     void startMoveComponent();

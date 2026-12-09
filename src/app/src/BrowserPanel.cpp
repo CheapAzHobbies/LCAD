@@ -9,6 +9,7 @@
 #include <QFont>
 #include <QHeaderView>
 #include <QLineEdit>
+#include <QLocale>
 #include <QPalette>
 #include <QRegularExpression>
 #include <QSet>
@@ -464,7 +465,10 @@ void BrowserPanel::fillPlanes() {
 QTreeWidgetItem* BrowserPanel::makeJointItem(const document::Joint& joint) {
     auto* item = new QTreeWidgetItem({QString::fromStdString(joint.name)});
     mark(item, EntryKind::Joint, joint.id, {});
-    item->setIcon(0, icon(QStringLiteral("joint")));
+    item->setIcon(
+        0, icon(joint.kind == document::JointKind::RigidGroup   ? QStringLiteral("rigid-group")
+                : joint.kind == document::JointKind::MotionLink ? QStringLiteral("motion-link")
+                                                                : QStringLiteral("joint")));
     item->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsEditable |
                    Qt::ItemIsUserCheckable);
     item->setCheckState(0, joint.suppressed ? Qt::Unchecked : Qt::Checked);
@@ -474,9 +478,29 @@ QTreeWidgetItem* BrowserPanel::makeJointItem(const document::Joint& joint) {
                    ? tr("the assembly")
                    : QString::fromStdString(m_document->occurrenceName(side.path.front()));
     };
-    QString tip = tr("A %1 joint holding %2 to %3. Clear to suppress it; double-click to edit it.")
-                      .arg(QString::fromLatin1(document::toString(joint.kind)).toLower(),
-                           sideName(joint.moving), sideName(joint.fixed));
+    const auto jointName = [this](document::ObjectId id) {
+        const document::Joint* other = m_document->findJoint(id);
+        return other != nullptr ? QString::fromStdString(other->name) : tr("a joint");
+    };
+    QString tip;
+    if (joint.kind == document::JointKind::RigidGroup) {
+        QStringList names;
+        for (const document::ObjectId member : joint.members) {
+            names << QString::fromStdString(m_document->occurrenceName(member));
+        }
+        tip = tr("A rigid group holding %1 where they are against each other. Clear to suppress "
+                 "it.")
+                  .arg(names.join(QStringLiteral(", ")));
+    } else if (joint.kind == document::JointKind::MotionLink) {
+        tip = tr("A motion link: %1 moves %2, %3 times as far. Clear to suppress it; double-click "
+                 "to edit it.")
+                  .arg(jointName(joint.driver), jointName(joint.driven),
+                       QLocale().toString(joint.ratio, 'g', 6));
+    } else {
+        tip = tr("A %1 joint holding %2 to %3. Clear to suppress it; double-click to edit it.")
+                  .arg(QString::fromLatin1(document::toString(joint.kind)).toLower(),
+                       sideName(joint.moving), sideName(joint.fixed));
+    }
     QFont font = item->font(0);
     font.setItalic(joint.suppressed || !error.empty());
     item->setFont(0, font);

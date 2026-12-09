@@ -10,6 +10,7 @@
 #include <QPainterPath>
 #include <QPixmap>
 
+#include <cmath>
 #include <functional>
 
 namespace lcad::app {
@@ -1137,6 +1138,32 @@ const QHash<QString, Drawing>& drawings() {
              pin.addEllipse(QPointF(12, 12), 3.5, 3.5);
              i.p.fillPath(pin, i.accent);
              i.p.drawPath(pin);
+         }},
+        {QStringLiteral("rigid-group"),
+         [](const Ink& i) {
+             // Three parts, and a tinted band that holds them as one.
+             i.p.drawRect(QRectF(2.5, 4, 8, 7));
+             i.p.drawRect(QRectF(13.5, 4, 8, 7));
+             i.p.drawRect(QRectF(8, 14, 8, 7));
+             i.fill({{6.5, 11}, {17.5, 11}, {12, 14}});
+             i.poly({{6.5, 11}, {17.5, 11}, {12, 14}});
+         }},
+        {QStringLiteral("motion-link"),
+         [](const Ink& i) {
+             // Two gears that mesh: one turns the other.
+             const auto gear = [&i](double x, double y, double r, int teeth) {
+                 i.p.drawEllipse(QPointF(x, y), r, r);
+                 for (int t = 0; t < teeth; ++t) {
+                     const double a = 2.0 * 3.14159265358979 * t / teeth;
+                     i.line(x + r * std::cos(a), y + r * std::sin(a), x + (r + 2.2) * std::cos(a),
+                            y + (r + 2.2) * std::sin(a));
+                 }
+             };
+             gear(8, 9, 4.5, 8);
+             gear(16.5, 16.5, 3.2, 6);
+             QPainterPath hub;
+             hub.addEllipse(QPointF(8, 9), 1.6, 1.6);
+             i.p.fillPath(hub, i.accent);
          }},
         {QStringLiteral("ground"),
          [](const Ink& i) {

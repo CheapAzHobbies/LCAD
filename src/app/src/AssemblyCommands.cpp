@@ -210,6 +210,50 @@ void MainWindow::defineAssemblyCommands() {
     };
     m_commands->add(std::move(c));
 
+    c = make("assembly.rigidGroup", tr("&Rigid Group"), assemble,
+             tr("Hold the selected components where they are against each other"));
+    c.iconName = QStringLiteral("rigid-group");
+    c.aliases = {tr("lock together"), tr("weld components"), tr("group")};
+    c.run = [this](bool) {
+        std::vector<document::ObjectId> occurrences;
+        for (const auto& path : selectedOccurrences()) {
+            occurrences.push_back(path.back());
+        }
+        try {
+            const document::ObjectId id = document()->addRigidGroup(occurrences);
+            const document::Joint* group = document()->findJoint(id);
+            statusBar()->showMessage(
+                tr("%1 holds %2 components together.")
+                    .arg(QString::fromStdString(group != nullptr ? group->name : std::string{}))
+                    .arg(occurrences.size()),
+                6000);
+        } catch (const std::exception& error) {
+            QMessageBox::warning(this, tr("Rigid Group"), QString::fromUtf8(error.what()));
+        }
+    };
+    c.isEnabled = [this] { return !isSketching() && selectedOccurrences().size() >= 2; };
+    m_commands->add(std::move(c));
+
+    c = make("assembly.motionLink", tr("Motion &Link"), assemble,
+             tr("Make one of the two selected joints move with the other"));
+    c.iconName = QStringLiteral("motion-link");
+    c.aliases = {tr("gear"), tr("rack and pinion"), tr("couple joints"), tr("ratio")};
+    c.run = [this](bool) {
+        const auto joints = m_browser->selectedJoints();
+        if (joints.size() == 2) {
+            editMotionLink(joints[0], joints[1], {});
+        }
+    };
+    c.isEnabled = [this] {
+        const auto joints = m_browser->selectedJoints();
+        return !isSketching() && joints.size() == 2 &&
+               std::all_of(joints.begin(), joints.end(), [this](document::ObjectId id) {
+                   const document::Joint* joint = document()->findJoint(id);
+                   return joint != nullptr && !document::motionsOf(joint->kind).empty();
+               });
+    };
+    m_commands->add(std::move(c));
+
     c = make("assembly.move", tr("&Move Component"), assemble,
              tr("Move or turn the selected component by hand"));
     c.iconName = QStringLiteral("move-component");
@@ -659,7 +703,54 @@ QString describeSide(const document::Document& document, const document::JointSi
 
 } // namespace
 
+void MainWindow::editMotionLink(document::ObjectId first, document::ObjectId second,
+                                document::ObjectId link) {
+    const document::Joint* a = document()->findJoint(first);
+    const document::Joint* b = document()->findJoint(second);
+    if (a == nullptr || b == nullptr) {
+        return;
+    }
+    auto* dialog = new MotionLinkDialog(*a, *b, this);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    if (const document::Joint* existing = document()->findJoint(link); existing != nullptr) {
+        dialog->setLink(*existing);
+    }
+    connect(dialog, &QDialog::accepted, this, [this, dialog, link] {
+        const document::Joint made = dialog->link();
+        try {
+            if (const document::Joint* existing = document()->findJoint(link);
+                existing != nullptr) {
+                document::Joint changed = *existing;
+                changed.driver = made.driver;
+                changed.driverMotion = made.driverMotion;
+                changed.driven = made.driven;
+                changed.drivenMotion = made.drivenMotion;
+                changed.ratio = made.ratio;
+                document()->changeJoint(link, changed);
+            } else {
+                document()->addMotionLink(made.driver, made.driverMotion, made.driven,
+                                          made.drivenMotion, made.ratio);
+            }
+        } catch (const std::exception& error) {
+            QMessageBox::warning(this, tr("Motion Link"), QString::fromUtf8(error.what()));
+        }
+    });
+    dialog->open();
+}
+
 void MainWindow::startJoint(document::ObjectId joint) {
+    // A rigid group and a motion link are not placed on faces: they have their own ways.
+    if (const document::Joint* other = document()->findJoint(joint);
+        other != nullptr && !document::joinsSides(other->kind)) {
+        if (other->kind == document::JointKind::MotionLink) {
+            editMotionLink(other->driver, other->driven, joint);
+        } else {
+            statusBar()->showMessage(tr("A rigid group holds its components as they are. To "
+                                        "change which, delete it and make another."),
+                                     8000);
+        }
+        return;
+    }
     // They show the parts where they would be; put together, so that it is clear.
     setExplodeShown(false);
     if (isSketching()) {
@@ -1304,14 +1395,16 @@ void MainWindow::showAssemblyMenu(const QPoint& where) {
         }
     };
     if (!m_browser->selectedJoints().empty()) {
-        for (const char* id : {"assembly.editJoint", "assembly.animate", "body.rename"}) {
+        for (const char* id :
+             {"assembly.editJoint", "assembly.animate", "assembly.motionLink", "body.rename"}) {
             add(id);
         }
     } else if (!m_browser->selectedOccurrences().empty()) {
         for (const char* id :
              {"assembly.activate", "assembly.openLinked", "assembly.relink", "body.rename",
-              "assembly.move", "assembly.ground", "assembly.duplicate", "assembly.copy",
-              "body.hide", "body.show", "body.isolate", "assembly.suppress", "inspect.physical"}) {
+              "assembly.move", "assembly.ground", "assembly.rigidGroup", "assembly.duplicate",
+              "assembly.copy", "body.hide", "body.show", "body.isolate", "assembly.suppress",
+              "inspect.physical"}) {
             add(id);
         }
     } else {

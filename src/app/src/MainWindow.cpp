@@ -2389,8 +2389,9 @@ void MainWindow::createTopBar() {
     assembleMenu->addActions({action("assembly.newComponent"), action("assembly.makeComponent"),
                               action("assembly.insert")});
     assembleMenu->addSeparator();
-    assembleMenu->addActions(
-        {action("assembly.joint"), action("assembly.editJoint"), action("assembly.animate")});
+    assembleMenu->addActions({action("assembly.joint"), action("assembly.editJoint"),
+                              action("assembly.animate"), action("assembly.rigidGroup"),
+                              action("assembly.motionLink")});
     assembleMenu->addSeparator();
     assembleMenu->addActions({action("assembly.move"), action("assembly.ground"),
                               action("assembly.duplicate"), action("assembly.copy"),
@@ -2689,7 +2690,8 @@ void MainWindow::createToolbar() {
     auto* assemblyMenu = new QMenu(assembly);
     // New Component and Joint lead the list, for when the window is too narrow for their own
     // buttons.
-    assemblyMenu->addActions({action("assembly.newComponent"), action("assembly.joint")});
+    assemblyMenu->addActions({action("assembly.newComponent"), action("assembly.joint"),
+                              action("assembly.rigidGroup"), action("assembly.motionLink")});
     assemblyMenu->addSeparator();
     assemblyMenu->addActions({action("assembly.insert"), action("assembly.makeComponent"),
                               action("assembly.move"), action("assembly.ground")});
