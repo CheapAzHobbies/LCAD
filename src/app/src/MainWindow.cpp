@@ -1232,6 +1232,16 @@ void MainWindow::defineCommands() {
         c.isEnabled = hasBody;
         m_commands->add(std::move(c));
 
+        c = make("solid.replaceFace", tr("&Replace Face"), modify,
+                 tr("Take faces of a body away and carry the body on to a plane or a surface, "
+                    "or cut it back to one"));
+        c.iconName = QStringLiteral("replace-face");
+        c.aliases = {tr("replace face"), tr("extend face to"), tr("face to surface"),
+                     tr("extend to surface")};
+        c.run = [this](bool) { startFeature(FeatureKind::ReplaceFace); };
+        c.isEnabled = hasBody;
+        m_commands->add(std::move(c));
+
         c = make("solid.combine", tr("Com&bine"), modify,
                  tr("Join bodies to a body, cut them out of it, or keep what they share"));
         c.iconName = QStringLiteral("combine");
@@ -2209,7 +2219,8 @@ void MainWindow::createTopBar() {
                             action("solid.combine"), action("solid.moveBody")});
     modifyMenu->addSeparator();
     modifyMenu->addActions({action("solid.offsetFace"), action("solid.moveFace"),
-                            action("solid.deleteFace"), action("solid.repair")});
+                            action("solid.replaceFace"), action("solid.deleteFace"),
+                            action("solid.repair")});
     modifyMenu->addSeparator();
     modifyMenu->addAction(action("model.parameters"));
     QMenu* timelineMenu = modifyMenu->addMenu(tr("&Timeline"));
@@ -3911,7 +3922,7 @@ bool picksFaces(document::FeatureKind kind) {
     return kind == document::FeatureKind::Shell || kind == document::FeatureKind::Draft ||
            kind == document::FeatureKind::SplitFace || kind == document::FeatureKind::Thread ||
            kind == document::FeatureKind::OffsetFace || kind == document::FeatureKind::MoveFace ||
-           kind == document::FeatureKind::DeleteFace;
+           kind == document::FeatureKind::DeleteFace || kind == document::FeatureKind::ReplaceFace;
 }
 
 } // namespace
@@ -4839,6 +4850,7 @@ void MainWindow::acceptFeature() {
                 feature.kind == document::FeatureKind::Web ||
                 ((feature.kind == document::FeatureKind::SplitBody ||
                   feature.kind == document::FeatureKind::SplitFace ||
+                  feature.kind == document::FeatureKind::ReplaceFace ||
                   feature.kind == document::FeatureKind::TrimSurface) &&
                  feature.sketch.isValid()) ||
                 feature.kind == document::FeatureKind::SurfacePull ||

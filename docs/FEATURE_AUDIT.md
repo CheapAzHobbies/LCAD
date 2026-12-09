@@ -95,7 +95,7 @@ large project of its own. Both come after the gaps in mechanical modeling below.
 | Fillet, chamfer, shell | Have | One radius or distance per feature; chamfer by one distance or two. |
 | Draft | Have | Since 2026-11-12, about an origin or construction plane. |
 | Offset, move, delete face; repair | Have | |
-| Replace face | No | |
+| Replace face | Have | Since 2026-12-09: up to a plane, a sketch, or a surface, or cut back to it. |
 | Split body along a plane | Have | Since 2026-11-12. |
 | Split body by a surface, a body, or a sketch | Have | Since 2026-12-09. |
 | Split face | Have | Since 2026-12-09: along a plane, a sketch, or a surface, the body left whole. |
@@ -202,4 +202,5 @@ large project of its own. Both come after the gaps in mechanical modeling below.
    sweeping, done; trimming, done; extending and boundary surfaces next.
 8. **Against Fusion 360, 2026-12-09:** a loft to a face, pattern along a path, split by a
    sketch or a surface, planes and axes through corners, a plane along a path, rib, split face,
-   surface loft and sweep, and trimming surfaces. Done.
+   surface loft and sweep, trimming surfaces, construction points, sketch intersect, web, and
+   replace face. Done.

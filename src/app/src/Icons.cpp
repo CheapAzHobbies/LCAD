@@ -377,6 +377,19 @@ const QHash<QString, Drawing>& drawings() {
              i.poly({{4, 5}, {20, 5}, {20, 19}, {4, 19}});
              i.line(4, 12, 20, 12);
          }},
+        {QStringLiteral("replace-face"),
+         [](const Ink& i) {
+             // A block whose top, dashed where it was, is carried up to a slanting surface.
+             i.fill({{4, 14}, {20, 14}, {20, 7}, {4, 11}});
+             i.poly({{4, 20}, {4, 11}, {20, 7}, {20, 20}});
+             i.p.save();
+             QPen dashed = i.p.pen();
+             dashed.setStyle(Qt::DashLine);
+             i.p.setPen(dashed);
+             i.line(4, 14, 20, 14);
+             i.p.restore();
+             i.line(1, 11.75, 23, 6.25);
+         }},
         {QStringLiteral("loft"),
          [](const Ink& i) {
              // A wide outline below, a narrow one above, and the solid between them.

@@ -690,6 +690,57 @@ TEST_CASE("Copies go along a path, moved or turned as it turns", "[kernel][model
     CHECK_THROWS_AS(alongPath(original, apart, near, false, 5.0, false, "9"), Error);
 }
 
+TEST_CASE("Faces are replaced by a plane or a surface", "[kernel][modeling]") {
+    // A block 40 by 20 by 10, and its top.
+    const NamedShape block = plate(40.0, 20.0, 10.0);
+    int top = -1;
+    for (int i = 0; i < subShapeCount(block.shape, SubShapeKind::Face); ++i) {
+        const auto plane = planeOfFace(subShape(block.shape, SubShapeKind::Face, i));
+        if (plane.has_value() && plane->normal.z > 0.999) {
+            top = i;
+        }
+    }
+    REQUIRE(top >= 0);
+    const std::string topName = block.faceNames.at(static_cast<std::size_t>(top));
+    const auto level = [](double z) {
+        return makePlane({0.0, 0.0, z}, {0.0, 0.0, 1.0}, {1.0, 0.0, 0.0});
+    };
+    // Up to a plane above it: the block grows, its sides with it.
+    const NamedShape taller = replaceFaces(block, {top}, level(15.0), "8");
+    CHECK(countTopology(taller.shape).solids == 1);
+    CHECK(countTopology(taller.shape).faces == 6);
+    CHECK_THAT(volume(taller.shape), WithinRel(40.0 * 20.0 * 15.0, 1e-9));
+    CHECK(findFace(taller, "8/replace/1") >= 0);
+    CHECK(findFace(taller, topName) < 0);
+    for (const std::string& name : block.faceNames) {
+        if (name != topName) {
+            CHECK(findFace(taller, name) >= 0);
+        }
+    }
+    // Down to one inside it: the block is cut back.
+    CHECK_THAT(volume(replaceFaces(block, {top}, level(6.0), "8").shape),
+               WithinRel(40.0 * 20.0 * 6.0, 1e-9));
+    // A slope, from 12 high at x = 0 to 20 at x = 40.
+    const Plane slope = makePlane({0.0, 0.0, 12.0}, {-0.2, 0.0, 1.0}, {1.0, 0.0, 0.2});
+    CHECK_THAT(volume(replaceFaces(block, {top}, slope, "8").shape),
+               WithinRel(20.0 * (12.0 * 40.0 + 0.2 * 40.0 * 40.0 / 2.0), 1e-9));
+    // A surface wide enough: a sheet 15 up, wider than the block.
+    const std::vector<OutlineCurve> edge{
+        {makeSegment({-10.0, -10.0, 15.0}, {50.0, -10.0, 15.0}), "1"}};
+    const NamedShape sheet = pullSurface(
+        makePlane({0.0, 0.0, 0.0}, {0.0, 1.0, 0.0}, {1.0, 0.0, 0.0}), edge, 0.0, 40.0, "9");
+    CHECK_THAT(volume(replaceFaces(block, {top}, sheet.shape, "8").shape),
+               WithinRel(40.0 * 20.0 * 15.0, 1e-9));
+    // One that covers only some of where the top would go does not do.
+    const std::vector<OutlineCurve> short_{
+        {makeSegment({5.0, -10.0, 15.0}, {10.0, -10.0, 15.0}), "1"}};
+    const NamedShape patch = pullSurface(
+        makePlane({0.0, 0.0, 0.0}, {0.0, 1.0, 0.0}, {1.0, 0.0, 0.0}), short_, 0.0, 40.0, "9");
+    CHECK_THROWS_AS(replaceFaces(block, {top}, patch.shape, "8"), Error);
+    // Nor does a plane under the block, which the top never reaches.
+    CHECK_THROWS_AS(replaceFaces(block, {top}, level(-5.0), "8"), Error);
+}
+
 TEST_CASE("Faces are split, leaving the body whole", "[kernel][modeling]") {
     const NamedShape block = plate(20.0, 10.0, 10.0);
     const double before = volume(block.shape);

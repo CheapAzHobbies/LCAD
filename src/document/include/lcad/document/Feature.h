@@ -117,6 +117,10 @@ enum class FeatureKind {
     /// `distance` deep against the sketch's normal (along it if `flipped`). A line's ends go on
     /// straight until its wall meets `body`, which the walls are joined to.
     Web,
+    /// `faces` of `body` are taken away and the body carried on past them, or cut back, to a
+    /// plane or surface: `reference` (a plane), `sketch` (its outline pulled), or `tools` (a
+    /// surface body), the same as a split's.
+    ReplaceFace,
 };
 
 [[nodiscard]] const char* toString(FeatureKind kind);

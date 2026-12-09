@@ -3108,6 +3108,79 @@ TEST_CASE("A face split in two, and half of it drafted", "[document][feature]") 
     CHECK_THAT(document.featureError(divided), ContainsSubstring("does not cross"));
 }
 
+TEST_CASE("The top of a plate replaced by a plane above it and below it", "[document][feature]") {
+    Bracket made;
+    drawOutline(made, 60.0, 40.0);
+    Document& document = made.document;
+    made.plate = document.addFeature(pullOf(made.outline, 8.0));
+    const ObjectId body = document.findFeature(made.plate)->body;
+    // The plate's top face, by name.
+    std::string top;
+    {
+        const lcad::kernel::NamedShape named = document.namedBody(body);
+        for (std::size_t i = 0; i < named.faceNames.size(); ++i) {
+            const lcad::kernel::Shape face = lcad::kernel::subShape(
+                named.shape, lcad::kernel::SubShapeKind::Face, static_cast<int>(i));
+            const auto flat = lcad::kernel::planeOfFace(face);
+            if (flat.has_value() && flat->normal.z > 0.999) {
+                top = named.faceNames[i];
+            }
+        }
+    }
+    REQUIRE_FALSE(top.empty());
+    // A plane 12 above the XY plane.
+    Feature level;
+    level.kind = FeatureKind::Plane;
+    level.reference = "XY";
+    level.distance = 12.0;
+    const ObjectId plane = document.addFeature(level);
+
+    // The top carried up to the plane: the plate 12 thick.
+    Feature replace;
+    replace.kind = FeatureKind::ReplaceFace;
+    replace.body = body;
+    replace.faces = {top};
+    replace.reference = "plane:" + std::to_string(plane.value);
+    const ObjectId replaced = document.addFeature(replace);
+    REQUIRE(document.featureError(replaced).empty());
+    CHECK_THAT(lcad::kernel::volume(document.findBody(body)->shape),
+               WithinRel(60.0 * 40.0 * 12.0, 1e-9));
+    CHECK(lcad::kernel::countTopology(document.findBody(body)->shape).faces == 6);
+
+    // The plane moved down into the plate: it is cut back to 5 thick.
+    level.distance = 5.0;
+    document.changeFeature(plane, level);
+    REQUIRE(document.featureError(replaced).empty());
+    CHECK_THAT(lcad::kernel::volume(document.findBody(body)->shape),
+               WithinRel(60.0 * 40.0 * 5.0, 1e-9));
+
+    // Saved and opened again, it is the same.
+    const lcad::test::TempDir directory;
+    const auto file = directory.file("replace-face.lcad");
+    saveDocument(document, file);
+    const LoadedDocument loaded = loadDocument(file);
+    CHECK(loaded.warnings.empty());
+    const Feature* again = loaded.document->findFeature(replaced);
+    REQUIRE(again != nullptr);
+    CHECK(again->kind == FeatureKind::ReplaceFace);
+    CHECK(again->faces == std::vector<std::string>{top});
+    CHECK(again->reference == replace.reference);
+    CHECK(loaded.document->featureError(replaced).empty());
+    CHECK_THAT(lcad::kernel::volume(loaded.document->findBody(body)->shape),
+               WithinRel(60.0 * 40.0 * 5.0, 1e-9));
+
+    // Below the plate the plane leaves nothing to keep.
+    level.distance = -3.0;
+    document.changeFeature(plane, level);
+    CHECK_THAT(document.featureError(replaced), ContainsSubstring("does not reach"));
+    // With no faces it has nothing to do.
+    level.distance = 12.0;
+    document.changeFeature(plane, level);
+    replace.faces.clear();
+    document.changeFeature(replaced, replace);
+    CHECK_THAT(document.featureError(replaced), ContainsSubstring("no faces to replace"));
+}
+
 TEST_CASE("Combine and move bodies", "[document][feature]") {
     Document document;
     // Two plates, the second over half of the first.

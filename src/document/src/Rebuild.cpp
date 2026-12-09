@@ -1570,6 +1570,24 @@ kernel::NamedShape evaluate(const Feature& feature, const Document& document,
             return cutter.plane.has_value() ? kernel::splitFaces(body, faces, *cutter.plane, tag)
                                             : kernel::splitFaces(body, faces, cutter.shape, tag);
         }
+        case FeatureKind::ReplaceFace: {
+            const kernel::NamedShape& body = targetOf(feature, document, bodies);
+            std::vector<int> faces;
+            for (const std::string& name : feature.faces) {
+                const int index = kernel::findFace(body, name);
+                if (index < 0) {
+                    throw FeatureFailure("A face it replaces no longer exists: " +
+                                         describeName(document, name) + ".");
+                }
+                faces.push_back(index);
+            }
+            if (faces.empty()) {
+                throw FeatureFailure("It has no faces to replace.");
+            }
+            const Cutter cutter = cutterOf(feature, body, document, bodies, tag);
+            return cutter.plane.has_value() ? kernel::replaceFaces(body, faces, *cutter.plane, tag)
+                                            : kernel::replaceFaces(body, faces, cutter.shape, tag);
+        }
         case FeatureKind::Combine: {
             kernel::NamedShape body = targetOf(feature, document, bodies);
             if (feature.tools.empty()) {

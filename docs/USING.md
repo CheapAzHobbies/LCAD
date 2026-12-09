@@ -172,6 +172,13 @@ whole. Each face is divided into pieces that can be picked on their own: split t
 part along its parting line with a plane, then **Draft** the faces above it one way and those
 below it the other.
 
+**Replace Face** (under **Modify**) takes away the faces you click and carries the body on to a
+plane, the curves of a sketch pulled straight through, or a surface, chosen under **Up to** as
+for **Split Body**; if the target is inside the body, the body is cut back to it instead. Raise a
+flat top to a construction plane, or to a curved surface to give it that shape. The faces beside
+them stretch or shorten to meet it and keep their names; the target has to reach right across
+where the faces would go.
+
 **Combine** joins other bodies to a body, cuts them out of it, or keeps only what they share:
 choose the body in the panel and click the others in the 3D view. They are used up, unless you
 check **Keep the bodies used**.

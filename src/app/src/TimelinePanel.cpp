@@ -297,6 +297,8 @@ QString TimelineStrip::iconName(document::ObjectId item) const {
             return QStringLiteral("surface-sweep");
         case FeatureKind::SplitFace:
             return QStringLiteral("split-face");
+        case FeatureKind::ReplaceFace:
+            return QStringLiteral("replace-face");
         case FeatureKind::TrimSurface:
             return QStringLiteral("trim-surface");
         case FeatureKind::Plane:

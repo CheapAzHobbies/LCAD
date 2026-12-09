@@ -32,6 +32,7 @@
 #include <BRepFilletAPI_MakeChamfer.hxx>
 #include <BRepFilletAPI_MakeFillet.hxx>
 #include <BRepGProp.hxx>
+#include <BRepGProp_Face.hxx>
 #include <BRepLib.hxx>
 #include <BRepLib_FindSurface.hxx>
 #include <BRepOffsetAPI_DraftAngle.hxx>
@@ -1034,6 +1035,154 @@ NamedShape rib(const Plane& plane, const std::vector<OutlineCurve>& curves, cons
         NamedShape result = std::move(ways[chosen]);
         return result;
     });
+}
+
+namespace {
+
+// replaceFaces(), with how far to carry the body on past the faces: beyond the target.
+NamedShape replaceFacesBy(const NamedShape& body, const std::vector<int>& faces,
+                          const Shape& target, double far, const std::string& tag) {
+    if (body.shape.isNull()) {
+        throw std::invalid_argument("replace faces: there is no body");
+    }
+    if (target.isNull()) {
+        throw std::invalid_argument("replace faces: there is nothing to replace them with");
+    }
+    if (faces.empty()) {
+        throw std::invalid_argument("replace faces: there are no faces to replace");
+    }
+    return occt::guarded("replace faces", [&] {
+        const TopoDS_Shape& shape = occt::unwrap(body.shape);
+        const TopTools_IndexedMapOfShape all = mapOf(shape, TopAbs_FACE);
+        // The way the first face faces, out of the body, at its middle.
+        gp_Vec way;
+        {
+            const int index = faces.front();
+            if (index < 0 || index >= all.Extent()) {
+                throw std::out_of_range("replace faces: there is no such face");
+            }
+            const TopoDS_Face first = TopoDS::Face(all(index + 1));
+            double u0 = 0.0;
+            double u1 = 0.0;
+            double v0 = 0.0;
+            double v1 = 0.0;
+            BRepTools::UVBounds(first, u0, u1, v0, v1);
+            BRepGProp_Face properties(first);
+            gp_Pnt middle;
+            properties.Normal((u0 + u1) / 2.0, (v0 + v1) / 2.0, middle, way);
+            if (way.Magnitude() < 1e-12) {
+                throw Error("replace faces", "the first face faces no one way");
+            }
+            way.Normalize();
+        }
+        // The body carried on that far past each face.
+        std::optional<NamedShape> reach;
+        std::vector<TopoDS_Vertex> ends;
+        for (const int index : faces) {
+            if (index < 0 || index >= all.Extent()) {
+                throw std::out_of_range("replace faces: there is no such face");
+            }
+            const TopoDS_Face face = TopoDS::Face(all(index + 1));
+            BRepPrimAPI_MakePrism prism(face, way * far);
+            const TopoDS_Shape solid = prism.Shape();
+            FaceNamer namer(solid);
+            namer.offerUnnamed([&](const TopoDS_Face&) { return tag + "/replace/reach"; });
+            NamedShape piece = named(solid, namer, tag);
+            reach = reach.has_value() ? combine(*reach, piece, Combination::Join) : piece;
+            GProp_GProps mass;
+            BRepGProp::SurfaceProperties(face, mass);
+            ends.push_back(
+                BRepBuilderAPI_MakeVertex(mass.CentreOfMass().Translated(way * far)).Vertex());
+        }
+        const NamedShape longer = combine(body, *reach, Combination::Join);
+        // Cut where the target is; what is past it goes.
+        NamedShape cut;
+        try {
+            cut = splitBy(longer, target, tag);
+        } catch (const Error&) {
+            throw Error("replace faces",
+                        "the target does not reach right across where the faces would go");
+        }
+        std::optional<NamedShape> kept;
+        bool dropped = false;
+        for (const NamedShape& piece : separated(cut)) {
+            const bool past = std::any_of(ends.begin(), ends.end(), [&](const TopoDS_Vertex& end) {
+                BRepExtrema_DistShapeShape distance(occt::unwrap(piece.shape), end);
+                return distance.IsDone() && distance.Value() <= 1e-6;
+            });
+            if (past) {
+                dropped = true;
+                continue;
+            }
+            kept = kept.has_value() ? combine(*kept, piece, Combination::Join) : piece;
+        }
+        if (!kept.has_value() || !dropped) {
+            throw Error("replace faces",
+                        "the target does not reach right across where the faces would go");
+        }
+        // The target's faces, as the split named them: numbered again, since a face it made
+        // between the pieces was in each of them, and the piece kept may have had the second.
+        const std::string split = tag + "/split/";
+        std::map<std::string, int> seen;
+        for (std::string& name : kept->faceNames) {
+            if (name.rfind(split, 0) == 0) {
+                const std::string part = name.substr(split.size());
+                const std::string base = tag + "/replace/" + part.substr(0, part.find(';'));
+                const int count = ++seen[base];
+                name = count == 1 ? base : base + ";" + std::to_string(count);
+            }
+        }
+        requireValid(occt::unwrap(kept->shape), "replace faces");
+        return *kept;
+    });
+}
+
+} // namespace
+
+NamedShape replaceFaces(const NamedShape& body, const std::vector<int>& faces, const Shape& target,
+                        const std::string& tag) {
+    if (body.shape.isNull() || target.isNull()) {
+        return replaceFacesBy(body, faces, target, 0.0, tag);
+    }
+    // Far enough to be past the target, wherever it is: twice across both together.
+    double far = 10.0;
+    if (const auto a = boundingBox(body.shape)) {
+        if (const auto b = boundingBox(target)) {
+            far += 2.0 * std::hypot(std::max(a->max.x, b->max.x) - std::min(a->min.x, b->min.x),
+                                    std::max(a->max.y, b->max.y) - std::min(a->min.y, b->min.y),
+                                    std::max(a->max.z, b->max.z) - std::min(a->min.z, b->min.z));
+        }
+    }
+    return replaceFacesBy(body, faces, target, far, tag);
+}
+
+NamedShape replaceFaces(const NamedShape& body, const std::vector<int>& faces, const Plane& target,
+                        const std::string& tag) {
+    if (body.shape.isNull()) {
+        throw std::invalid_argument("replace faces: there is no body");
+    }
+    // Past the plane, as far as it is from the body and as large as the body again; and a
+    // square of the plane wider than all that.
+    const auto box = boundingBox(body.shape);
+    double far = 10.0;
+    double reach = 10.0;
+    if (box.has_value()) {
+        const double size =
+            std::hypot(box->max.x - box->min.x, box->max.y - box->min.y, box->max.z - box->min.z);
+        const auto away = [&target](double a, double b, double o) {
+            return std::max(std::abs(a - o), std::abs(b - o));
+        };
+        const double distance = std::hypot(away(box->min.x, box->max.x, target.origin.x),
+                                           away(box->min.y, box->max.y, target.origin.y),
+                                           away(box->min.z, box->max.z, target.origin.z));
+        far += 2.0 * (size + distance);
+        reach += distance + far + size;
+    }
+    const Shape square = occt::guarded("replace faces", [&] {
+        return occt::wrap(
+            BRepBuilderAPI_MakeFace(toOcct(target), -reach, reach, -reach, reach).Face());
+    });
+    return replaceFacesBy(body, faces, square, far, tag);
 }
 
 NamedShape web(const Plane& plane, const std::vector<OutlineCurve>& curves, const NamedShape& body,

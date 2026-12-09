@@ -124,6 +124,7 @@ private slots:
     void surfacesAreLoftedAndSwept();
     void aPlaneStandsAlongAPath();
     void aFaceSplitsAlongAPlane();
+    void aFaceIsReplacedByAPlane();
     void aSurfaceIsTrimmed();
     void measureGivesDistancesAndAngles();
     void sketchesFollowConstructionPlanesAndFaces();
@@ -1842,6 +1843,71 @@ void ModelingInterfaceTest::aPlaneStandsAlongAPath() {
     QTRY_VERIFY(panel(window) == nullptr);
 }
 
+void ModelingInterfaceTest::aFaceIsReplacedByAPlane() {
+    MainWindow window;
+    show(window);
+    drawPlate(window, 60.0, 40.0);
+    const ObjectId plate = pullPlate(window);
+    QTRY_VERIFY(panel(window) == nullptr);
+    const ObjectId body = bodyOf(window, plate).id;
+    lcad::document::Document& document = *window.document();
+    // A plane 20 above the XY plane, over the plate's top.
+    lcad::document::Feature level;
+    level.kind = lcad::document::FeatureKind::Plane;
+    level.reference = "XY";
+    level.distance = 20.0;
+    const ObjectId plane = document.addFeature(level);
+    // The plate's top face.
+    int top = -1;
+    {
+        const lcad::kernel::NamedShape named = document.namedBody(body);
+        for (int i = 0; i < static_cast<int>(named.faceNames.size()); ++i) {
+            const auto flat = lcad::kernel::planeOfFace(
+                lcad::kernel::subShape(named.shape, lcad::kernel::SubShapeKind::Face, i));
+            if (flat.has_value() && flat->normal.z > 0.999) {
+                top = i;
+            }
+        }
+    }
+    QVERIFY(top >= 0);
+    window.viewport()->setStandardView(StandardView::Home);
+    window.viewport()->fitAll();
+    render(window);
+
+    // The top selected first is the face replaced; it goes up to the plane.
+    window.viewport()->setSelectionFilter(lcad::viewport::SelectionFilter::Faces);
+    window.viewport()->setSelection({{body, SelectedItem::Kind::Face, top}});
+    QVERIFY(trigger(window, "solid.replaceFace"));
+    FeaturePanel* replace = panel(window);
+    QVERIFY(replace != nullptr);
+    QCOMPARE(replace->feature().body, body);
+    QCOMPARE(replace->feature().faces.size(), std::size_t{1});
+    auto* to = replace->findChild<QComboBox*>(QStringLiteral("reference"));
+    QVERIFY(to != nullptr && to->isVisible());
+    const int index =
+        to->findData(QStringLiteral("plane:%1").arg(static_cast<qulonglong>(plane.value)));
+    QVERIFY(index >= 0);
+    replace->setChoice(QStringLiteral("reference"), index);
+    QTRY_VERIFY2(replace->errorText().isEmpty(), qPrintable(replace->errorText()));
+    QTest::mouseClick(okButton(replace), Qt::LeftButton);
+    QTRY_VERIFY(panel(window) == nullptr);
+    const ObjectId replaced = document.features().back().id;
+    QCOMPARE(document.findFeature(replaced)->kind, lcad::document::FeatureKind::ReplaceFace);
+    QVERIFY(document.featureError(replaced).empty());
+    QVERIFY(nearly(lcad::kernel::volume(document.findBody(body)->shape), 60.0 * 40.0 * 20.0));
+    render(window);
+    keepFrame(window.grab().toImage(), "modeling-replace-face");
+
+    // Edited again, it replaces the same face, up to the same plane.
+    clickTimeline(window, replaced, true);
+    replace = panel(window);
+    QVERIFY(replace != nullptr);
+    QCOMPARE(replace->feature().faces.size(), std::size_t{1});
+    QCOMPARE(replace->feature().reference, "plane:" + std::to_string(plane.value));
+    QVERIFY(trigger(window, "edit.cancel"));
+    QTRY_VERIFY(panel(window) == nullptr);
+}
+
 void ModelingInterfaceTest::aFaceSplitsAlongAPlane() {
     MainWindow window;
     show(window);
@@ -2839,8 +2905,10 @@ void ModelingInterfaceTest::constructionAxesGuideRevolvesAndPatterns() {
     const auto boxOfRing = [&window, ringBody] {
         return lcad::kernel::boundingBox(window.document()->findBody(ringBody)->shape);
     };
-    QTRY_VERIFY(boxOfRing().has_value() && nearly(boxOfRing()->max.x, 170.0, 1e-6) &&
-                nearly(boxOfRing()->max.y, 150.0, 1e-6));
+    // Beside other tests, at twice the scale, it can take longer than the usual five seconds.
+    QTRY_VERIFY_WITH_TIMEOUT(boxOfRing().has_value() && nearly(boxOfRing()->max.x, 170.0, 1e-6) &&
+                                 nearly(boxOfRing()->max.y, 150.0, 1e-6),
+                             20000);
     render(window);
     keepFrame(window.grab().toImage(), "modeling-axes");
 

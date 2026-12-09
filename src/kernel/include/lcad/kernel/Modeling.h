@@ -150,6 +150,18 @@ struct Region {
                              const NamedShape& body, double thickness, bool flipped,
                              const std::string& tag);
 
+/// The faces `faces` of `body` (by kernel::subShape number) replaced by `target`, a surface or a
+/// body's faces: the body is carried on past them, the way the first of them faces, as far as
+/// the target, or cut back to it where the target is inside the body. The faces the target
+/// makes are named `tag`/replace/<n>, and the faces beside those replaced, carried on, keep
+/// their names. Throws kernel::Error if the target does not reach right across where the faces
+/// would go.
+[[nodiscard]] NamedShape replaceFaces(const NamedShape& body, const std::vector<int>& faces,
+                                      const Shape& target, const std::string& tag);
+/// The same, with a plane as the target.
+[[nodiscard]] NamedShape replaceFaces(const NamedShape& body, const std::vector<int>& faces,
+                                      const Plane& target, const std::string& tag);
+
 /// A web: a wall along each open line of `curves` (in `plane`; curves that join end to end make
 /// one line), `thickness` thick, half each side of the line, and `depth` deep along the plane's
 /// normal, or against it if `depth` is negative. The ends of each line go on straight until the
