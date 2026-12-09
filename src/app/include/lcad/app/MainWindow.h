@@ -434,6 +434,9 @@ private:
     /// The shape a selection entry stands for, or a null shape.
     [[nodiscard]] kernel::Shape shapeOf(const viewport::SelectedItem& item) const;
     void showTimelineMenu(document::ObjectId item, const QPoint& where);
+    void showTimelineGroupMenu(document::ObjectId group, const QPoint& where);
+    /// Asks for a group's new name, and gives it.
+    void renameTimelineGroup(document::ObjectId group);
 
     [[nodiscard]] std::vector<document::ObjectId> selectedBodies() const;
     [[nodiscard]] std::vector<document::ObjectId> selectedSketches() const;

@@ -433,6 +433,135 @@ TEST_CASE("The timeline can be reordered only where nothing depends on the order
     CHECK_THROWS_AS(document.moveInTimeline(ObjectId{999}, 0), std::invalid_argument);
 }
 
+TEST_CASE("Timeline items are grouped, and moving them in or out regroups them",
+          "[document][feature]") {
+    Document document;
+    std::vector<ObjectId> items;
+    for (int i = 0; i < 6; ++i) {
+        items.push_back(document.addBody("Box " + std::to_string(i + 1),
+                                         lcad::kernel::makeBox(1.0 + i, 1.0, 1.0)));
+    }
+    const ObjectId a = items[0], b = items[1], c = items[2], d = items[3], e = items[4],
+                   f = items[5];
+
+    // Only items that follow one another, none of them grouped yet, make a group.
+    CHECK_THROWS_AS(document.groupInTimeline({b, d}, "Gap"), std::invalid_argument);
+    CHECK_THROWS_AS(document.groupInTimeline({}, "Nothing"), std::invalid_argument);
+    CHECK_THROWS_AS(document.groupInTimeline({b}, " "), std::invalid_argument);
+    CHECK(document.uniqueGroupName("Group") == "Group 1");
+    const ObjectId group = document.groupInTimeline({c, b}, "Group 1");
+    CHECK(document.undoLabel() == "Group");
+    CHECK(document.groupItems(group) == std::vector<ObjectId>{b, c});
+    CHECK(document.groupOf(b) == group);
+    CHECK(document.groupOf(c) == group);
+    CHECK_FALSE(document.groupOf(a).isValid());
+    CHECK_FALSE(document.groupOf(d).isValid());
+    CHECK(document.uniqueGroupName("Group") == "Group 2");
+    CHECK_THROWS_AS(document.groupInTimeline({c, d}, "Overlap"), std::invalid_argument);
+
+    // Something added inside a group is in it; added past its end, it is not.
+    document.setHistoryMarker(2);
+    const ObjectId inside = document.addBody("Inside", lcad::kernel::makeBox(1.0, 2.0, 3.0));
+    CHECK(document.groupItems(group) == std::vector<ObjectId>{b, inside, c});
+    document.undo();
+    document.undo();
+    CHECK(document.groupItems(group) == std::vector<ObjectId>{b, c});
+
+    // Put between two items of the group, an item joins it.
+    document.moveInTimeline(e, 2);
+    CHECK(document.timeline() == std::vector<ObjectId>{a, b, e, c, d, f});
+    CHECK(document.groupItems(group) == std::vector<ObjectId>{b, e, c});
+    CHECK(document.undoLabel() == "Reorder Timeline");
+    document.undo();
+    CHECK(document.timeline() == std::vector<ObjectId>{a, b, c, d, e, f});
+    CHECK(document.groupItems(group) == std::vector<ObjectId>{b, c});
+
+    // Moved away, it leaves; moved within, or to the group's end, it stays.
+    document.moveInTimeline(b, 4);
+    CHECK(document.timeline() == std::vector<ObjectId>{a, c, d, e, b, f});
+    CHECK(document.groupItems(group) == std::vector<ObjectId>{c});
+    CHECK_FALSE(document.groupOf(b).isValid());
+    document.undo();
+    document.moveInTimeline(b, 2);
+    CHECK(document.timeline() == std::vector<ObjectId>{a, c, b, d, e, f});
+    CHECK(document.groupItems(group) == std::vector<ObjectId>{c, b});
+    document.undo();
+
+    // A group of one goes along with its item, and goes away if that joins another group.
+    const ObjectId single = document.groupInTimeline({e}, "Single");
+    document.moveInTimeline(e, 0);
+    CHECK(document.groupItems(single) == std::vector<ObjectId>{e});
+    document.moveInTimeline(e, 2);
+    CHECK(document.timeline() == std::vector<ObjectId>{a, b, e, c, d, f});
+    CHECK(document.findGroup(single) == nullptr);
+    CHECK(document.groupItems(group) == std::vector<ObjectId>{b, e, c});
+    document.undo();
+    CHECK(document.groupItems(single) == std::vector<ObjectId>{e});
+    document.undo();
+    document.undo();
+    CHECK(document.findGroup(single) == nullptr);
+
+    // Asked for, an item joins a group it is put next to, or leaves one, where it is.
+    document.moveInTimeline(a, 0, group);
+    CHECK(document.timeline() == std::vector<ObjectId>{a, b, c, d, e, f});
+    CHECK(document.groupItems(group) == std::vector<ObjectId>{a, b, c});
+    document.undo();
+    document.moveInTimeline(c, 2, ObjectId{});
+    CHECK(document.groupItems(group) == std::vector<ObjectId>{b});
+    document.undo();
+    CHECK_THROWS_AS(document.moveInTimeline(e, 4, group), std::invalid_argument);
+    CHECK_THROWS_AS(document.moveInTimeline(e, 2, ObjectId{}), std::invalid_argument);
+    CHECK(document.groupItems(group) == std::vector<ObjectId>{b, c});
+
+    // A group moves as a whole, but not into another.
+    document.moveGroupInTimeline(group, 5);
+    CHECK(document.timeline() == std::vector<ObjectId>{a, d, e, b, c, f});
+    CHECK(document.groupItems(group) == std::vector<ObjectId>{b, c});
+    CHECK(document.undoLabel() == "Move Group");
+    document.moveGroupInTimeline(group, 0);
+    CHECK(document.timeline() == std::vector<ObjectId>{b, c, a, d, e, f});
+    const ObjectId other = document.groupInTimeline({d, e}, "Other");
+    CHECK_THROWS_AS(document.moveGroupInTimeline(group, 4), std::invalid_argument);
+    document.undo();
+    document.undo();
+    document.undo();
+    CHECK(document.timeline() == std::vector<ObjectId>{a, b, c, d, e, f});
+    CHECK(document.findGroup(other) == nullptr);
+
+    // Removing items leaves the rest of the group; undoing it brings them back into it.
+    document.removeBody(b);
+    CHECK(document.groupItems(group) == std::vector<ObjectId>{c});
+    document.removeBody(c);
+    CHECK(document.groupItems(group).empty());
+    CHECK_FALSE(document.groupOf(d).isValid());
+    document.undo();
+    document.undo();
+    CHECK(document.groupItems(group) == std::vector<ObjectId>{b, c});
+
+    // Renamed and taken away, each an undo step; the items stay where they are.
+    document.renameGroup(group, "Base");
+    CHECK(document.findGroup(group)->name == "Base");
+    CHECK(document.undoLabel() == "Rename Group");
+    CHECK_THROWS_AS(document.renameGroup(group, ""), std::invalid_argument);
+
+    // Groups are saved with the document.
+    const lcad::test::TempDir directory;
+    const auto path = directory.file("grouped.lcad");
+    saveDocument(document, path);
+    const LoadedDocument loaded = loadDocument(path);
+    REQUIRE(loaded.document->timelineGroups().size() == 1);
+    CHECK(loaded.document->timelineGroups()[0].name == "Base");
+    CHECK(loaded.document->groupItems(group) == std::vector<ObjectId>{b, c});
+
+    document.ungroup(group);
+    CHECK(document.timelineGroups().empty());
+    CHECK(document.timeline() == std::vector<ObjectId>{a, b, c, d, e, f});
+    CHECK(document.undoLabel() == "Ungroup");
+    document.undo();
+    CHECK(document.groupItems(group) == std::vector<ObjectId>{b, c});
+    CHECK_THROWS_AS(document.ungroup(ObjectId{999}), std::invalid_argument);
+}
+
 TEST_CASE("Only what depends on a change is built again", "[document][feature]") {
     Bracket made;
     drawOutline(made, 60.0, 40.0);

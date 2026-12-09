@@ -1916,6 +1916,18 @@ DocumentState interpret(const ArchiveContents& contents, const std::filesystem::
         state.marker =
             static_cast<std::size_t>(idMember(contents.document, "marker", documentName, path));
     }
+    if (const json* groups = optionalList(contents.document, "groups", path)) {
+        for (const json& entry : *groups) {
+            TimelineGroup group;
+            const std::string where = "a group of the timeline";
+            group.id = ObjectId{idMember(entry, "id", where, path)};
+            group.name = stringMember(entry, "name", where, path);
+            for (const std::uint64_t id : idsMember(entry, "items", where, path)) {
+                group.items.push_back(ObjectId{id});
+            }
+            state.groups.push_back(std::move(group));
+        }
+    }
     // And, in Phase 5, components, occurrences, joints, and materials.
     readAssembly(contents.document, path, state);
     readOutputs(contents.document, path, state);
@@ -2010,6 +2022,19 @@ void saveDocument(const Document& document, const std::filesystem::path& path,
     }
     if (document.historyMarker() < document.timeline().size()) {
         model["marker"] = document.historyMarker();
+    }
+    for (const TimelineGroup& group : document.timelineGroups()) {
+        // A group whose items are all gone is kept only for undo.
+        const std::vector<ObjectId> items = document.groupItems(group.id);
+        if (items.empty()) {
+            continue;
+        }
+        ordered_json written{{"id", group.id.value}, {"name", group.name}};
+        written["items"] = ordered_json::array();
+        for (const ObjectId item : items) {
+            written["items"].push_back(item.value);
+        }
+        model["groups"].push_back(std::move(written));
     }
     writeAssembly(document, model, options);
     writeOutputs(document, model);

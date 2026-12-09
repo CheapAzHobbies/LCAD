@@ -249,7 +249,9 @@ geometry, and `linkKey`, which tells it apart among the bodies of the linked doc
 where it is made. It is the last known shape of that body, shown when the linked file cannot be
 found. `timeline` lists the ids of the bodies
 put in as they are, the sketches, and the features in the order they are applied; `marker`, if
-present, is how many of them are applied. A feature that cannot be applied on opening does not
+present, is how many of them are applied. `groups`, left out when there are none, lists the
+groups of the timeline, each with an `id`, a `name`, and `items`: the ids of the entries in it,
+which follow one another in the `timeline`. Groups do not overlap. A feature that cannot be applied on opening does not
 stop the file from opening: it is reported, with its reason, as a warning.
 
 A reader ignores fields and archive entries it does not know, so that a later LCAD can add

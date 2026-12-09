@@ -75,6 +75,7 @@ TimelinePanel::TimelinePanel(QWidget* parent)
     connect(m_strip, &TimelineStrip::itemActivated, this, &TimelinePanel::itemActivated);
     connect(m_strip, &TimelineStrip::contextMenuRequested, this,
             &TimelinePanel::contextMenuRequested);
+    connect(m_strip, &TimelineStrip::groupMenuRequested, this, &TimelinePanel::groupMenuRequested);
     connect(m_strip, &TimelineStrip::message, this, &TimelinePanel::message);
 }
 
@@ -126,6 +127,23 @@ QString TimelinePanel::describe(document::ObjectId item) const {
     return m_strip->describe(item);
 }
 
+std::vector<document::ObjectId> TimelinePanel::selectedRange() const {
+    return m_strip->selectedRange();
+}
+
+void TimelinePanel::setGroupCollapsed(document::ObjectId group, bool collapsed) {
+    m_strip->setGroupCollapsed(group, collapsed);
+}
+
+bool TimelinePanel::isGroupCollapsed(document::ObjectId group) const {
+    return m_strip->isGroupCollapsed(group);
+}
+
+QRect TimelinePanel::groupRect(document::ObjectId group) const {
+    const QRect rect = m_strip->groupRect(group);
+    return rect.isEmpty() ? rect : QRect(m_strip->mapTo(this, rect.topLeft()), rect.size());
+}
+
 // ---------------------------------------------------------------------------------------------
 // TimelineStrip
 
@@ -165,28 +183,59 @@ void TimelineStrip::onDocumentChanged(const document::Change& change) {
         return;
     }
     const auto& timeline = m_document->timeline();
-    if (m_selected.isValid() &&
-        std::find(timeline.begin(), timeline.end(), m_selected) == timeline.end()) {
+    const auto gone = [&timeline](document::ObjectId item) {
+        return std::find(timeline.begin(), timeline.end(), item) == timeline.end();
+    };
+    if (m_selected.isValid() && gone(m_selected)) {
         m_selected = {};
     }
+    std::erase_if(m_range, gone);
+    relayout();
+}
+
+void TimelineStrip::relayout() {
     setMinimumWidth(sizeHint().width());
     updateGeometry();
     update();
 }
 
 void TimelineStrip::setSelected(document::ObjectId item) {
+    m_anchor = item;
+    m_range.clear();
     if (item != m_selected) {
         m_selected = item;
         update();
     }
 }
 
-void TimelineStrip::select(document::ObjectId item) {
+void TimelineStrip::select(document::ObjectId item, bool extend) {
+    // With Shift, the entries from the anchor to this one, to be grouped.
+    m_range.clear();
+    if (extend && m_anchor.isValid() && item.isValid() && m_document != nullptr) {
+        const auto& timeline = m_document->timeline();
+        const auto from = std::find(timeline.begin(), timeline.end(), m_anchor);
+        const auto to = std::find(timeline.begin(), timeline.end(), item);
+        if (from != timeline.end() && to != timeline.end()) {
+            m_range.assign(std::min(from, to), std::max(from, to) + 1);
+        }
+    } else {
+        m_anchor = item;
+    }
     // Told also when the entry was selected already: a click on it is meant to show what it
     // stands for, which may have been selected elsewhere since.
     m_selected = item;
     update();
     emit itemSelected(item);
+}
+
+std::vector<document::ObjectId> TimelineStrip::selectedRange() const {
+    if (!m_range.empty()) {
+        return m_range;
+    }
+    if (m_selected.isValid()) {
+        return {m_selected};
+    }
+    return {};
 }
 
 void TimelineStrip::setActive(document::ObjectId item) {
@@ -199,10 +248,24 @@ void TimelineStrip::setActive(document::ObjectId item) {
 void TimelineStrip::setCompact(bool compact) {
     if (compact != m_compact) {
         m_compact = compact;
-        setMinimumWidth(sizeHint().width());
-        updateGeometry();
-        update();
+        relayout();
     }
+}
+
+void TimelineStrip::setGroupCollapsed(document::ObjectId group, bool collapsed) {
+    if (collapsed == m_collapsed.contains(group)) {
+        return;
+    }
+    if (collapsed) {
+        m_collapsed.insert(group);
+    } else {
+        m_collapsed.erase(group);
+    }
+    relayout();
+}
+
+bool TimelineStrip::isGroupCollapsed(document::ObjectId group) const {
+    return m_collapsed.contains(group);
 }
 
 int TimelineStrip::itemSize() const {
@@ -218,46 +281,129 @@ int TimelineStrip::left() const {
 }
 
 QSize TimelineStrip::sizeHint() const {
-    const std::size_t count = m_document != nullptr ? m_document->timeline().size() : 0;
+    const std::size_t count = layoutSlots().size();
     return {2 * margin + static_cast<int>(count) * pitch(), itemSize() + 12};
 }
 
-QRect TimelineStrip::itemRect(document::ObjectId item) const {
+std::vector<TimelineStrip::Slot> TimelineStrip::layoutSlots() const {
+    std::vector<Slot> result;
     if (m_document == nullptr) {
-        return {};
+        return result;
     }
     const auto& timeline = m_document->timeline();
-    const auto found = std::find(timeline.begin(), timeline.end(), item);
-    if (found == timeline.end()) {
-        return {};
+    // The group of each entry, and where each group ends.
+    std::vector<document::ObjectId> groupAt(timeline.size());
+    std::vector<std::size_t> lastAt(timeline.size(), 0);
+    for (const document::TimelineGroup& group : m_document->timelineGroups()) {
+        const std::vector<document::ObjectId> items = m_document->groupItems(group.id);
+        if (items.empty()) {
+            continue;
+        }
+        const auto first = static_cast<std::size_t>(
+            std::find(timeline.begin(), timeline.end(), items.front()) - timeline.begin());
+        for (std::size_t i = first; i < first + items.size(); ++i) {
+            groupAt[i] = group.id;
+            lastAt[i] = first + items.size() - 1;
+        }
     }
-    const int index = static_cast<int>(found - timeline.begin());
-    return {left() + index * pitch(), (height() - itemSize()) / 2, itemSize(), itemSize()};
+    int x = left();
+    for (std::size_t i = 0; i < timeline.size(); ++i) {
+        const document::ObjectId group = groupAt[i];
+        if (group.isValid() && (i == 0 || groupAt[i - 1] != group)) {
+            result.push_back(Slot{{}, group, i, lastAt[i], x});
+            x += pitch();
+            if (m_collapsed.contains(group)) {
+                i = lastAt[i];
+                continue;
+            }
+        }
+        result.push_back(Slot{timeline[i], group, i, i, x});
+        x += pitch();
+    }
+    return result;
 }
 
-int TimelineStrip::gapX(std::size_t index) const {
-    return left() + static_cast<int>(index) * pitch() - gap / 2;
+QRect TimelineStrip::slotRect(const Slot& slot) const {
+    return {slot.x, (height() - itemSize()) / 2, itemSize(), itemSize()};
 }
 
-std::size_t TimelineStrip::gapAt(int x) const {
+QRect TimelineStrip::itemRect(document::ObjectId item) const {
+    for (const Slot& slot : layoutSlots()) {
+        if (slot.item.isValid() && slot.item == item) {
+            return slotRect(slot);
+        }
+    }
+    return {};
+}
+
+QRect TimelineStrip::groupRect(document::ObjectId group) const {
+    for (const Slot& slot : layoutSlots()) {
+        if (!slot.item.isValid() && slot.group == group) {
+            return slotRect(slot);
+        }
+    }
+    return {};
+}
+
+std::vector<TimelineStrip::Gap> TimelineStrip::gaps() const {
+    const std::vector<Slot> all = layoutSlots();
     const std::size_t count = m_document != nullptr ? m_document->timeline().size() : 0;
-    const int nearest = (x - left() + gap / 2 + pitch() / 2) / pitch();
-    return static_cast<std::size_t>(std::clamp(nearest, 0, static_cast<int>(count)));
+    std::vector<Gap> result;
+    for (std::size_t s = 0; s <= all.size(); ++s) {
+        Gap entry;
+        const bool atEnd = s == all.size();
+        entry.x = (atEnd ? left() + static_cast<int>(all.size()) * pitch() : all[s].x) - gap / 2;
+        entry.index = atEnd ? count : all[s].index;
+        if (s > 0) {
+            // Just after an open group's folder is inside it; after a folded one, past it.
+            const Slot& before = all[s - 1];
+            if (before.item.isValid() || !m_collapsed.contains(before.group)) {
+                entry.leftGroup = before.group;
+            }
+        }
+        if (!atEnd && all[s].item.isValid()) {
+            entry.rightGroup = all[s].group;
+        }
+        result.push_back(entry);
+    }
+    return result;
+}
+
+TimelineStrip::Gap TimelineStrip::gapNear(int x) const {
+    const std::vector<Gap> all = gaps();
+    Gap nearest = all.front();
+    for (const Gap& candidate : all) {
+        if (std::abs(candidate.x - x) < std::abs(nearest.x - x)) {
+            nearest = candidate;
+        }
+    }
+    return nearest;
+}
+
+int TimelineStrip::markerX(std::size_t marker) const {
+    for (const Slot& slot : layoutSlots()) {
+        if (slot.index == marker) {
+            // Before the entry, or before the folder of the group it begins.
+            return slot.x - gap / 2;
+        }
+        if (!slot.item.isValid() && m_collapsed.contains(slot.group) && slot.index < marker &&
+            marker <= slot.last) {
+            // Inside a folded group: through its folder.
+            return slot.x + itemSize() / 2;
+        }
+    }
+    return gaps().back().x;
 }
 
 QRect TimelineStrip::markerRect() const {
     const std::size_t marker = m_document != nullptr ? m_document->historyMarker() : 0;
-    return {gapX(marker) - 5, 0, 10, height()};
+    return {markerX(marker) - 5, 0, 10, height()};
 }
 
-std::optional<std::size_t> TimelineStrip::indexAt(const QPoint& position) const {
-    if (m_document == nullptr) {
-        return std::nullopt;
-    }
-    const auto& timeline = m_document->timeline();
-    for (std::size_t i = 0; i < timeline.size(); ++i) {
-        if (itemRect(timeline[i]).adjusted(-2, -2, 2, 2).contains(position)) {
-            return i;
+std::optional<TimelineStrip::Slot> TimelineStrip::slotAt(const QPoint& position) const {
+    for (const Slot& slot : layoutSlots()) {
+        if (slotRect(slot).adjusted(-2, -2, 2, 2).contains(position)) {
+            return slot;
         }
     }
     return std::nullopt;
@@ -486,6 +632,22 @@ QString TimelineStrip::describe(document::ObjectId item) const {
     return lines.join(QLatin1Char('\n'));
 }
 
+QString TimelineStrip::describeGroup(document::ObjectId group) const {
+    const document::TimelineGroup* found =
+        m_document != nullptr ? m_document->findGroup(group) : nullptr;
+    if (found == nullptr) {
+        return {};
+    }
+    const auto count = static_cast<int>(m_document->groupItems(group).size());
+    QStringList lines;
+    lines.append(
+        tr("%1 · Group of %n entries", nullptr, count).arg(QString::fromStdString(found->name)));
+    lines.append(m_collapsed.contains(group) ? tr("Click to show its entries.")
+                                             : tr("Click to fold its entries away."));
+    lines.append(tr("Drag to move it with its entries. Right-click to rename or ungroup it."));
+    return lines.join(QLatin1Char('\n'));
+}
+
 void TimelineStrip::paintEvent(QPaintEvent* /*event*/) {
     QPainter painter(this);
     painter.setRenderHint(QPainter::Antialiasing);
@@ -502,16 +664,61 @@ void TimelineStrip::paintEvent(QPaintEvent* /*event*/) {
                             "are made."));
         return;
     }
-    for (std::size_t i = 0; i < timeline.size(); ++i) {
-        const document::ObjectId item = timeline[i];
-        const QRect box = itemRect(item);
-        const document::Feature* feature = m_document->findFeature(item);
-        const bool suppressed = feature != nullptr && feature->suppressed;
-        // A feature that fails, or a sketch that cannot follow what it was drawn on.
-        const bool failed = !m_document->featureError(item).empty();
-        const bool beyond = i >= marker;
+    const std::vector<Slot> all = layoutSlots();
+    const auto picked = [this](document::ObjectId item) {
+        return item == m_selected ||
+               std::find(m_range.begin(), m_range.end(), item) != m_range.end();
+    };
+    // An open group: a band behind its folder and its entries.
+    for (std::size_t s = 0; s < all.size(); ++s) {
+        if (all[s].item.isValid() || m_collapsed.contains(all[s].group)) {
+            continue;
+        }
+        std::size_t end = s;
+        while (end + 1 < all.size() && all[end + 1].item.isValid() &&
+               all[end + 1].group == all[s].group) {
+            ++end;
+        }
+        const QRect from = slotRect(all[s]);
+        const QRect to = slotRect(all[end]);
+        QColor band = tokens.accent;
+        band.setAlpha(28);
+        QColor edge = tokens.accent;
+        edge.setAlpha(90);
+        painter.setPen(QPen(edge, 1.0));
+        painter.setBrush(band);
+        painter.drawRoundedRect(
+            QRectF(QRect(from.topLeft(), to.bottomRight())).adjusted(-4.5, -4.5, 4.5, 4.5),
+            tokens.radius + 2, tokens.radius + 2);
+    }
+    for (const Slot& slot : all) {
+        const QRect box = slotRect(slot);
+        bool suppressed = false;
+        bool failed = false;
+        bool beyond = false;
+        bool chosen = false;
+        bool active = false;
+        if (slot.item.isValid()) {
+            const document::Feature* feature = m_document->findFeature(slot.item);
+            suppressed = feature != nullptr && feature->suppressed;
+            // A feature that fails, or a sketch that cannot follow what it was drawn on.
+            failed = !m_document->featureError(slot.item).empty();
+            beyond = slot.index >= marker;
+            chosen = picked(slot.item);
+            active = slot.item == m_active;
+        } else {
+            // A folder stands for its entries: faded when none is applied, marked when one
+            // fails, and, folded, selected when one is.
+            const bool folded = m_collapsed.contains(slot.group);
+            beyond = slot.index >= marker;
+            for (std::size_t i = slot.index; i <= slot.last; ++i) {
+                failed = failed || !m_document->featureError(timeline[i]).empty();
+                chosen = chosen || (folded && picked(timeline[i]));
+                active = active || (folded && timeline[i] == m_active);
+            }
+        }
         painter.setOpacity(suppressed || beyond ? 0.4 : 1.0);
-        if (item == m_selected) {
+        if (chosen) {
             QColor fill = tokens.accent;
             fill.setAlpha(90);
             painter.setPen(QPen(tokens.accent, 1.5));
@@ -523,13 +730,16 @@ void TimelineStrip::paintEvent(QPaintEvent* /*event*/) {
         if (failed) {
             painter.setPen(QPen(tokens.error, 2.0));
         }
-        if (item == m_active) {
+        if (active) {
             painter.setPen(QPen(tokens.accent, 2.5));
         }
         painter.drawRoundedRect(QRectF(box).adjusted(0.5, 0.5, -0.5, -0.5), tokens.radius,
                                 tokens.radius);
         const int inset = m_compact ? 2 : 4;
-        icon(iconName(item)).paint(&painter, box.adjusted(inset, inset, -inset, -inset));
+        const QString name = slot.item.isValid()                ? iconName(slot.item)
+                             : m_collapsed.contains(slot.group) ? QStringLiteral("folder")
+                                                                : QStringLiteral("folder-open");
+        icon(name).paint(&painter, box.adjusted(inset, inset, -inset, -inset));
         if (suppressed) {
             painter.setPen(QPen(tokens.text, 1.5));
             painter.drawLine(box.bottomLeft() + QPoint(3, -3), box.topRight() + QPoint(-3, 3));
@@ -543,19 +753,19 @@ void TimelineStrip::paintEvent(QPaintEvent* /*event*/) {
         }
     }
 
-    // Where a dragged entry or the marker would go.
-    if (m_dragging && m_pressedIndex.has_value()) {
-        const int x = gapX(gapAt(m_dragX));
+    // Where a dragged entry or group, or the marker, would go.
+    if (m_dragging && m_pressedSlot.has_value()) {
+        const int x = gapNear(m_dragX).x;
         painter.setPen(QPen(tokens.accent, 2.0));
         painter.drawLine(x, 2, x, height() - 2);
     }
-    const int markerX = m_dragging && m_pressedMarker ? gapX(gapAt(m_dragX)) : gapX(marker);
+    const int markerAt = m_dragging && m_pressedMarker ? gapNear(m_dragX).x : markerX(marker);
     painter.setPen(QPen(tokens.text, 2.0));
-    painter.drawLine(markerX, 6, markerX, height() - 2);
+    painter.drawLine(markerAt, 6, markerAt, height() - 2);
     QPainterPath handle;
-    handle.moveTo(markerX - 5, 1);
-    handle.lineTo(markerX + 5, 1);
-    handle.lineTo(markerX, 7);
+    handle.moveTo(markerAt - 5, 1);
+    handle.lineTo(markerAt + 5, 1);
+    handle.lineTo(markerAt, 7);
     handle.closeSubpath();
     painter.fillPath(handle, tokens.text);
 }
@@ -568,11 +778,14 @@ void TimelineStrip::mousePressEvent(QMouseEvent* event) {
     m_pressAt = event->position().toPoint();
     m_dragging = false;
     m_pressedMarker = markerRect().contains(event->position().toPoint());
-    m_pressedIndex.reset();
+    m_pressedSlot.reset();
     if (!m_pressedMarker) {
-        m_pressedIndex = indexAt(event->position().toPoint());
-        select(m_pressedIndex.has_value() ? m_document->timeline()[*m_pressedIndex]
-                                          : document::ObjectId{});
+        m_pressedSlot = slotAt(event->position().toPoint());
+        // A folder is opened or closed when the press ends without a drag.
+        if (!m_pressedSlot.has_value() || m_pressedSlot->item.isValid()) {
+            select(m_pressedSlot.has_value() ? m_pressedSlot->item : document::ObjectId{},
+                   (event->modifiers() & Qt::ShiftModifier) != 0);
+        }
     }
 }
 
@@ -587,7 +800,7 @@ void TimelineStrip::mouseMoveEvent(QMouseEvent* event) {
                            QApplication::startDragDistance()) {
         return;
     }
-    if (m_pressedMarker || m_pressedIndex.has_value()) {
+    if (m_pressedMarker || m_pressedSlot.has_value()) {
         m_dragging = true;
         m_dragX = event->position().toPoint().x();
         update();
@@ -601,30 +814,43 @@ void TimelineStrip::mouseReleaseEvent(QMouseEvent* event) {
     }
     const bool dragging = m_dragging;
     const bool marker = m_pressedMarker;
-    const std::optional<std::size_t> pressed = m_pressedIndex;
+    const std::optional<Slot> pressed = m_pressedSlot;
     m_pressAt.reset();
-    m_pressedIndex.reset();
+    m_pressedSlot.reset();
     m_pressedMarker = false;
     m_dragging = false;
     update();
-    if (!dragging || m_document == nullptr) {
+    if (m_document == nullptr) {
         return;
     }
-    const std::size_t target = gapAt(event->position().toPoint().x());
+    if (!dragging) {
+        if (pressed.has_value() && !pressed->item.isValid()) {
+            setGroupCollapsed(pressed->group, !m_collapsed.contains(pressed->group));
+        }
+        return;
+    }
+    const Gap target = gapNear(event->position().toPoint().x());
     if (marker) {
-        m_document->setHistoryMarker(target);
+        m_document->setHistoryMarker(target.index);
         return;
     }
     if (!pressed.has_value()) {
         return;
     }
-    // A gap after the entry's own place is one place less once it is taken out.
-    const std::size_t index = target > *pressed ? target - 1 : target;
-    if (index == *pressed) {
-        return;
-    }
     try {
-        m_document->moveInTimeline(m_document->timeline()[*pressed], index);
+        if (!pressed->item.isValid()) {
+            m_document->moveGroupInTimeline(pressed->group, target.index);
+            return;
+        }
+        // A gap after the entry's own place is one place less once it is taken out.
+        const std::size_t index = target.index > pressed->index ? target.index - 1 : target.index;
+        // Inside a group, or at the end of its own, an entry is in it; elsewhere, in none.
+        document::ObjectId group;
+        if (target.leftGroup == target.rightGroup ||
+            (target.leftGroup.isValid() && target.leftGroup == pressed->group)) {
+            group = target.leftGroup;
+        }
+        m_document->moveInTimeline(pressed->item, index, group);
     } catch (const std::invalid_argument& refused) {
         emit message(QString::fromUtf8(refused.what()));
     }
@@ -634,24 +860,36 @@ void TimelineStrip::mouseDoubleClickEvent(QMouseEvent* event) {
     if (m_document == nullptr || event->button() != Qt::LeftButton) {
         return;
     }
-    if (const auto index = indexAt(event->position().toPoint())) {
-        const document::ObjectId item = m_document->timeline()[*index];
-        select(item);
-        emit itemActivated(item);
+    const auto slot = slotAt(event->position().toPoint());
+    if (!slot.has_value()) {
+        return;
     }
+    if (!slot->item.isValid()) {
+        // The second click of two on a folder opens or closes it again.
+        setGroupCollapsed(slot->group, !m_collapsed.contains(slot->group));
+        return;
+    }
+    select(slot->item);
+    emit itemActivated(slot->item);
 }
 
 void TimelineStrip::contextMenuEvent(QContextMenuEvent* event) {
     if (m_document == nullptr) {
         return;
     }
-    const auto index = indexAt(event->pos());
-    if (!index.has_value()) {
+    const auto slot = slotAt(event->pos());
+    if (!slot.has_value()) {
         return;
     }
-    const document::ObjectId item = m_document->timeline()[*index];
-    select(item);
-    emit contextMenuRequested(item, event->globalPos());
+    if (!slot->item.isValid()) {
+        emit groupMenuRequested(slot->group, event->globalPos());
+        return;
+    }
+    // A right-click inside the run picked with Shift keeps it, to be grouped.
+    if (std::find(m_range.begin(), m_range.end(), slot->item) == m_range.end()) {
+        select(slot->item);
+    }
+    emit contextMenuRequested(slot->item, event->globalPos());
 }
 
 void TimelineStrip::keyPressEvent(QKeyEvent* event) {
@@ -687,8 +925,8 @@ bool TimelineStrip::event(QEvent* event) {
     if (event->type() == QEvent::ToolTip && m_document != nullptr) {
         auto* help = static_cast<QHelpEvent*>(event);
         QString text;
-        if (const auto index = indexAt(help->pos())) {
-            text = describe(m_document->timeline()[*index]);
+        if (const auto slot = slotAt(help->pos())) {
+            text = slot->item.isValid() ? describe(slot->item) : describeGroup(slot->group);
         } else if (markerRect().contains(help->pos())) {
             text = tr("The history marker. Everything to its left is applied. Drag it to look "
                       "at, or work on, an earlier state of the model.");

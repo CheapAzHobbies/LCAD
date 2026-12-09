@@ -411,6 +411,19 @@ const QHash<QString, Drawing>& drawings() {
              i.p.restore();
              i.p.drawPath(dome);
          }},
+        {QStringLiteral("folder"),
+         [](const Ink& i) {
+             // A closed folder, its tab tinted.
+             i.fill({{3, 6}, {9, 6}, {11, 8}, {3, 8}});
+             i.poly({{3, 6}, {9, 6}, {11, 8}, {21, 8}, {21, 19}, {3, 19}});
+         }},
+        {QStringLiteral("folder-open"),
+         [](const Ink& i) {
+             // A folder opened forwards, its open side tinted.
+             i.fill({{3, 19}, {6, 11}, {22, 11}, {19, 19}});
+             i.poly({{3, 19}, {3, 6}, {9, 6}, {11, 8}, {19, 8}, {19, 11}});
+             i.poly({{3, 19}, {6, 11}, {22, 11}, {19, 19}});
+         }},
         {QStringLiteral("split-face"),
          [](const Ink& i) {
              // A block whole, one face divided along a line, its upper part tinted.

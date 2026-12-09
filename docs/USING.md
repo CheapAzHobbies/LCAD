@@ -465,6 +465,23 @@ The strip under the 3D view lists the sketches and features in the order they ar
   rest of the model is built without it.
 - **Compact**, on the right, makes the entries smaller.
 
+### Groups
+
+A long timeline can be tidied into groups, each drawn as a folder in front of its entries.
+
+- **Click** one entry and **Shift-click** another, then choose **Group** on the right-click menu
+  (or **Modify > Timeline > Group**): they, and everything between them, go into a new group,
+  folded away to its folder. Only entries that are in no group yet can be grouped.
+- **Click the folder** to show its entries, on a tinted band, or to fold them away again.
+- **Drag the folder** to move the group, its entries with it.
+- **Drag an entry** between two entries of an open group, or just after its folder, to put it in
+  that group; drag it in front of the folder, or anywhere outside, to take it out. Something new
+  made where the marker is inside a group is part of it.
+- **Right-click the folder** for **Rename Group** and **Ungroup**, which leaves the entries where
+  they are. Both are on the menu of an entry in a group too.
+
+Groups are saved with the document; whether one is folded is not.
+
 When you change a sketch, the features made from it follow when you finish the sketch.
 
 ## Measuring

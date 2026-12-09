@@ -21,6 +21,7 @@
 #include <string_view>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace lcad::document {
@@ -135,7 +136,8 @@ struct Change {
         /// because the features were applied again.
         BodyGeometryChanged,
         /// The timeline changed: a feature was added, removed, changed, renamed, suppressed,
-        /// or moved, the history marker moved, or a feature now fails or works again.
+        /// or moved, the history marker moved, a feature now fails or works again, or a group
+        /// of the timeline was made, renamed, or taken away.
         TimelineChanged,
         /// A parameter was added, removed, or changed, or what one comes to changed.
         ParametersChanged,
@@ -159,6 +161,17 @@ struct Change {
     /// The body or sketch concerned. Not valid for HistoryChanged, TimelineChanged, and the
     /// changes to the assembly.
     ObjectId body;
+};
+
+/// A run of timeline items shown together under one name, which the timeline can fold away. Its
+/// items are those from the first to the last of `items` still in the timeline, and whatever
+/// comes to lie between them: an item added inside a group is in it. Groups do not overlap.
+struct TimelineGroup {
+    ObjectId id;
+    std::string name;
+    std::vector<ObjectId> items;
+
+    friend bool operator==(const TimelineGroup&, const TimelineGroup&) = default;
 };
 
 /// Everything needed to rebuild a document, as read from a file.
@@ -186,6 +199,7 @@ struct DocumentState {
     std::vector<Tool> tools;
     std::vector<Setup> setups;
     std::vector<SavedView> views;
+    std::vector<TimelineGroup> groups;
 };
 
 /// What a feature would give if it were applied now. See Document::tryFeature().
@@ -337,7 +351,38 @@ public:
     void setHistoryMarker(std::size_t applied);
     /// Moves an item to another place in the timeline. Throws std::invalid_argument, saying
     /// what stands in the way, if that would put a feature before something it depends on.
-    void moveInTimeline(ObjectId item, std::size_t index);
+    ///
+    /// `group` is the group of the timeline the item is in afterwards: one it lies inside or
+    /// next to, or an invalid id for none, which it cannot be between two items of a group.
+    /// Not given, the item joins the group it is put inside; put elsewhere, it leaves its own,
+    /// unless it stays next to the rest of it, or is all there is of it. A group left with
+    /// nothing in it goes.
+    void moveInTimeline(ObjectId item, std::size_t index,
+                        std::optional<ObjectId> group = std::nullopt);
+
+    // Groups in the timeline
+
+    [[nodiscard]] const std::vector<TimelineGroup>& timelineGroups() const { return m_groups; }
+    /// The group with this id, or nullptr. The pointer is valid until the next edit.
+    [[nodiscard]] const TimelineGroup* findGroup(ObjectId id) const;
+    /// What is in a group now, in timeline order. Empty if none of its items is in the
+    /// timeline, which undoing their removal would change.
+    [[nodiscard]] std::vector<ObjectId> groupItems(ObjectId group) const;
+    /// The group a timeline item is in, or an invalid id.
+    [[nodiscard]] ObjectId groupOf(ObjectId item) const;
+    /// `base` followed by the lowest number no group has yet: "Group 1".
+    [[nodiscard]] std::string uniqueGroupName(std::string_view base) const;
+    /// Puts timeline items that follow one another, none of them in a group yet, in a new group
+    /// of that name, and returns its id. Throws std::invalid_argument otherwise.
+    ObjectId groupInTimeline(const std::vector<ObjectId>& items, std::string name);
+    void renameGroup(ObjectId group, std::string name);
+    /// Takes a group away. Its items stay where they are.
+    void ungroup(ObjectId group);
+    /// Moves a group's items, together, to before the item at `index` of the timeline as it is,
+    /// or to its end for the timeline's size. Throws std::invalid_argument, saying what stands
+    /// in the way, if that would put a feature before something it depends on, or the group
+    /// inside another.
+    void moveGroupInTimeline(ObjectId group, std::size_t index);
 
     /// A body as it is now, with the names of its faces. A null shape if it does not exist.
     [[nodiscard]] kernel::NamedShape namedBody(ObjectId body) const;
@@ -647,6 +692,9 @@ private:
             AddView,
             RemoveView,
             ChangeView,
+            AddGroup,
+            RemoveGroup,
+            ChangeGroup,
         };
         Kind kind;
         ObjectId id;
@@ -714,6 +762,9 @@ private:
         Setup newSetup;
         SavedView view;
         SavedView newView;
+        // The group of the timeline added, removed, or changed: before and after.
+        TimelineGroup group;
+        TimelineGroup newGroup;
     };
 
     struct Step {
@@ -759,6 +810,14 @@ private:
     void removeComponentContents(ObjectId component);
     void applyAssembly(const Edit& edit, bool forward);
     void applyOutput(const Edit& edit, bool forward);
+    void applyGroup(const Edit& edit, bool forward);
+    /// Where a group's items begin and end in `order`, or notFound twice if none is in it.
+    [[nodiscard]] std::pair<std::size_t, std::size_t>
+    groupSpan(const TimelineGroup& group, const std::vector<ObjectId>& order) const;
+    /// What moving an item to its place in `order` does to the groups: the edits that make it
+    /// join or leave one. See moveInTimeline().
+    [[nodiscard]] std::vector<Edit> regrouped(ObjectId item, const std::vector<ObjectId>& order,
+                                              std::optional<ObjectId> group) const;
 
     // The timeline
     void insertItem(ObjectId item, std::size_t place);
@@ -801,6 +860,7 @@ private:
     std::vector<Tool> m_tools;
     std::vector<Setup> m_setups;
     std::vector<SavedView> m_views;
+    std::vector<TimelineGroup> m_groups;
     /// Where each occurrence is in its parent, as the joints last placed it, and why a joint
     /// does not hold.
     std::unordered_map<ObjectId, kernel::Placement> m_solved;

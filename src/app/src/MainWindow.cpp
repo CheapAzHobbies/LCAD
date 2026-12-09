@@ -469,6 +469,8 @@ MainWindow::MainWindow(QWidget* parent)
         }
     });
     connect(m_timeline, &TimelinePanel::contextMenuRequested, this, &MainWindow::showTimelineMenu);
+    connect(m_timeline, &TimelinePanel::groupMenuRequested, this,
+            &MainWindow::showTimelineGroupMenu);
     connect(m_timeline, &TimelinePanel::message, this,
             [this](const QString& text) { statusBar()->showMessage(text, 9000); });
     connect(m_viewport, &QWidget::customContextMenuRequested, this, &MainWindow::showViewportMenu);
@@ -1423,6 +1425,51 @@ void MainWindow::defineCommands() {
             return document()->historyMarker() < document()->timeline().size();
         };
         m_commands->add(std::move(c));
+
+        c = make("timeline.group", tr("&Group"), timelineGroup,
+                 tr("Put the timeline entries picked with Shift-click in a group, which folds "
+                    "away to one entry"));
+        c.aliases = {tr("folder"), tr("group features")};
+        c.run = [this](bool) {
+            try {
+                const document::ObjectId group = document()->groupInTimeline(
+                    m_timeline->selectedRange(),
+                    document()->uniqueGroupName(tr("Group").toStdString()));
+                m_timeline->setGroupCollapsed(group, true);
+            } catch (const std::invalid_argument& refused) {
+                statusBar()->showMessage(QString::fromUtf8(refused.what()), 9000);
+            }
+        };
+        c.isEnabled = [this] {
+            const std::vector<document::ObjectId> range = m_timeline->selectedRange();
+            return !range.empty() &&
+                   std::none_of(range.begin(), range.end(), [this](document::ObjectId item) {
+                       return document()->groupOf(item).isValid();
+                   });
+        };
+        m_commands->add(std::move(c));
+
+        c = make("timeline.ungroup", tr("&Ungroup"), timelineGroup,
+                 tr("Take away the group of the entry selected in the timeline, leaving its "
+                    "entries where they are"));
+        c.aliases = {tr("folder")};
+        c.run = [this](bool) {
+            const document::ObjectId group = document()->groupOf(m_timeline->selectedItem());
+            if (group.isValid()) {
+                document()->ungroup(group);
+            }
+        };
+        c.isEnabled = [this] { return document()->groupOf(m_timeline->selectedItem()).isValid(); };
+        m_commands->add(std::move(c));
+
+        c = make("timeline.renameGroup", tr("Rena&me Group…"), timelineGroup,
+                 tr("Give the group of the entry selected in the timeline another name"));
+        c.aliases = {tr("folder")};
+        c.run = [this](bool) {
+            renameTimelineGroup(document()->groupOf(m_timeline->selectedItem()));
+        };
+        c.isEnabled = [this] { return document()->groupOf(m_timeline->selectedItem()).isValid(); };
+        m_commands->add(std::move(c));
     }
     defineSketchCommands();
 
@@ -2263,6 +2310,9 @@ void MainWindow::createTopBar() {
                               action("timeline.suppress"), action("timeline.buildAgain")});
     timelineMenu->addSeparator();
     timelineMenu->addActions({action("timeline.rollBack"), action("timeline.rollToEnd")});
+    timelineMenu->addSeparator();
+    timelineMenu->addActions(
+        {action("timeline.group"), action("timeline.ungroup"), action("timeline.renameGroup")});
 
     QMenu* assembleMenu = m_menuBar->addMenu(tr("&Assemble"));
     assembleMenu->setObjectName(QStringLiteral("menu.assemble"));
@@ -4984,8 +5034,44 @@ void MainWindow::showTimelineMenu(document::ObjectId item, const QPoint& where) 
     menu->addSeparator();
     menu->addActions({action("timeline.rollBack"), action("timeline.rollToEnd")});
     menu->addSeparator();
+    if (document()->groupOf(item).isValid()) {
+        menu->addActions({action("timeline.ungroup"), action("timeline.renameGroup")});
+    } else {
+        menu->addAction(action("timeline.group"));
+    }
+    menu->addSeparator();
     menu->addAction(tr("&Delete"), this, [this, item] { deleteTimelineItem(item); });
     menu->popup(where);
+}
+
+void MainWindow::showTimelineGroupMenu(document::ObjectId group, const QPoint& where) {
+    auto* menu = new QMenu(this);
+    menu->setAttribute(Qt::WA_DeleteOnClose);
+    const bool folded = m_timeline->isGroupCollapsed(group);
+    menu->addAction(folded ? tr("&Show Entries") : tr("&Fold Away"), this,
+                    [this, group, folded] { m_timeline->setGroupCollapsed(group, !folded); });
+    menu->addSeparator();
+    menu->addAction(tr("Rena&me Group…"), this, [this, group] { renameTimelineGroup(group); });
+    menu->addAction(tr("&Ungroup"), this, [this, group] {
+        if (document()->findGroup(group) != nullptr) {
+            document()->ungroup(group);
+        }
+    });
+    menu->popup(where);
+}
+
+void MainWindow::renameTimelineGroup(document::ObjectId group) {
+    const document::TimelineGroup* found = document()->findGroup(group);
+    if (found == nullptr) {
+        return;
+    }
+    bool ok = false;
+    const QString name =
+        QInputDialog::getText(this, tr("Rename Group"), tr("Name:"), QLineEdit::Normal,
+                              QString::fromStdString(found->name), &ok);
+    if (ok && !name.trimmed().isEmpty() && document()->findGroup(group) != nullptr) {
+        document()->renameGroup(group, name.trimmed().toStdString());
+    }
 }
 
 // ---------------------------------------------------------------------------------------------

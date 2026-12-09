@@ -151,7 +151,8 @@ Document::Document(DocumentState state)
       m_joints(std::move(state.joints)), m_materials(std::move(state.materials)),
       m_drawings(std::move(state.drawings)), m_tools(std::move(state.tools)),
       m_setups(std::move(state.setups)), m_views(std::move(state.views)),
-      m_timeline(std::move(state.timeline)), m_marker(state.marker), m_nextId(state.nextId) {
+      m_groups(std::move(state.groups)), m_timeline(std::move(state.timeline)),
+      m_marker(state.marker), m_nextId(state.nextId) {
     std::unordered_set<ObjectId> seen;
     const auto claim = [this, &seen](ObjectId id, const char* what) {
         if (!id.isValid() || id.value >= m_nextId) {
@@ -249,6 +250,10 @@ Document::Document(DocumentState state)
     for (const SavedView& view : m_views) {
         claim(view.id, "saved view");
         requireName(view.name, "Document");
+    }
+    for (const TimelineGroup& group : m_groups) {
+        claim(group.id, "group");
+        requireName(group.name, "Document");
     }
     for (const Tool& tool : m_tools) {
         claim(tool.id, "tool");
@@ -356,6 +361,17 @@ Document::Document(DocumentState state)
     }
     if (const std::string problem = orderProblem(m_timeline); !problem.empty()) {
         throw std::invalid_argument("Document: " + problem);
+    }
+    std::vector<bool> grouped(m_timeline.size(), false);
+    for (const TimelineGroup& group : m_groups) {
+        const auto [first, last] = groupSpan(group, m_timeline);
+        for (std::size_t place = first; first != notFound && place <= last; ++place) {
+            if (grouped[place]) {
+                throw std::invalid_argument("Document: the groups \"" + group.name +
+                                            "\" and another of the timeline overlap");
+            }
+            grouped[place] = true;
+        }
     }
     m_rebuildAll = true;
     rebuild();
@@ -894,28 +910,39 @@ void Document::setHistoryMarker(std::size_t applied) {
     record(std::move(edit), "Move History Marker");
 }
 
-void Document::moveInTimeline(ObjectId item, std::size_t index) {
+void Document::moveInTimeline(ObjectId item, std::size_t index, std::optional<ObjectId> group) {
     const std::size_t place = placeOf(item);
     if (place == notFound) {
         throw std::invalid_argument("moveInTimeline: " + std::to_string(item.value) +
                                     " is not in the timeline");
     }
     index = std::min(index, m_timeline.size() - 1);
-    if (index == place) {
-        return;
-    }
     std::vector<ObjectId> order = m_timeline;
     order.erase(order.begin() + static_cast<std::ptrdiff_t>(place));
     order.insert(order.begin() + static_cast<std::ptrdiff_t>(index), item);
-    if (const std::string problem = orderProblem(order); !problem.empty()) {
-        throw std::invalid_argument(problem);
+    if (index != place) {
+        if (const std::string problem = orderProblem(order); !problem.empty()) {
+            throw std::invalid_argument(problem);
+        }
     }
-    Edit edit{};
-    edit.kind = Edit::Kind::MoveItem;
-    edit.id = item;
-    edit.place = place;
-    edit.newPlace = index;
-    record(std::move(edit), "Reorder Timeline");
+    std::vector<Edit> groups = regrouped(item, order, group);
+    if (index == place && groups.empty()) {
+        return;
+    }
+    const std::string label = "Reorder Timeline";
+    inOneStep(label, [&] {
+        if (index != place) {
+            Edit edit{};
+            edit.kind = Edit::Kind::MoveItem;
+            edit.id = item;
+            edit.place = place;
+            edit.newPlace = index;
+            record(std::move(edit), label);
+        }
+        for (Edit& change : groups) {
+            record(std::move(change), label);
+        }
+    });
 }
 
 std::optional<AxisState> Document::axisState(ObjectId axis) const {
@@ -1710,6 +1737,11 @@ void Document::apply(const Edit& edit) {
     case Edit::Kind::ChangeView:
         applyOutput(edit, true);
         break;
+    case Edit::Kind::AddGroup:
+    case Edit::Kind::RemoveGroup:
+    case Edit::Kind::ChangeGroup:
+        applyGroup(edit, true);
+        break;
     }
 }
 
@@ -1916,6 +1948,11 @@ void Document::revert(const Edit& edit) {
     case Edit::Kind::RemoveView:
     case Edit::Kind::ChangeView:
         applyOutput(edit, false);
+        break;
+    case Edit::Kind::AddGroup:
+    case Edit::Kind::RemoveGroup:
+    case Edit::Kind::ChangeGroup:
+        applyGroup(edit, false);
         break;
     }
 }

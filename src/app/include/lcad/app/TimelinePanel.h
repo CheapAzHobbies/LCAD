@@ -10,6 +10,7 @@
 #include <QWidget>
 
 #include <optional>
+#include <set>
 #include <vector>
 
 class QScrollArea;
@@ -29,6 +30,11 @@ class TimelineStrip;
 /// earlier state, or forward again. Suppressed entries are drawn faded and struck through,
 /// failing ones in the error color with the reason in the tooltip, and the entries past the
 /// marker faded.
+///
+/// A group of the timeline is drawn as a folder before its entries, which a click on it folds
+/// away or shows again. Dragged, it moves its entries with it. An entry dropped inside an open
+/// group joins it; dropped outside, it leaves its own. Shift-click picks the entries from the
+/// selected one to the one clicked, to be grouped.
 class TimelinePanel : public QWidget {
     Q_OBJECT
 
@@ -57,11 +63,22 @@ public:
     /// The text of an entry's tooltip: its name and kind, what it depends on, and why it fails.
     [[nodiscard]] QString describe(document::ObjectId item) const;
 
+    /// The entries picked with Shift-click, from the selected one to the one clicked, in
+    /// timeline order; the selected entry alone otherwise; nothing if none is selected.
+    [[nodiscard]] std::vector<document::ObjectId> selectedRange() const;
+    /// Whether a group shows only its folder, its entries folded away.
+    void setGroupCollapsed(document::ObjectId group, bool collapsed);
+    [[nodiscard]] bool isGroupCollapsed(document::ObjectId group) const;
+    /// Where a group's folder is drawn, in the panel's coordinates. Empty for no such group.
+    [[nodiscard]] QRect groupRect(document::ObjectId group) const;
+
 signals:
     void itemSelected(document::ObjectId item);
     /// The user double-clicked an entry.
     void itemActivated(document::ObjectId item);
     void contextMenuRequested(document::ObjectId item, const QPoint& globalPosition);
+    /// The user right-clicked a group's folder.
+    void groupMenuRequested(document::ObjectId group, const QPoint& globalPosition);
     /// Something the user tried was refused, and why.
     void message(const QString& text);
 
@@ -89,11 +106,16 @@ public:
     [[nodiscard]] QRect markerRect() const;
     [[nodiscard]] QString describe(document::ObjectId item) const;
     [[nodiscard]] QSize sizeHint() const override;
+    [[nodiscard]] std::vector<document::ObjectId> selectedRange() const;
+    void setGroupCollapsed(document::ObjectId group, bool collapsed);
+    [[nodiscard]] bool isGroupCollapsed(document::ObjectId group) const;
+    [[nodiscard]] QRect groupRect(document::ObjectId group) const;
 
 signals:
     void itemSelected(document::ObjectId item);
     void itemActivated(document::ObjectId item);
     void contextMenuRequested(document::ObjectId item, const QPoint& globalPosition);
+    void groupMenuRequested(document::ObjectId group, const QPoint& globalPosition);
     void message(const QString& text);
 
 protected:
@@ -107,26 +129,57 @@ protected:
     bool event(QEvent* event) override;
 
 private:
+    /// What is drawn in one place along the strip: an entry, or a group's folder.
+    struct Slot {
+        /// The entry, or an invalid id for a folder.
+        document::ObjectId item;
+        /// The group the entry is in, or whose folder this is.
+        document::ObjectId group;
+        /// The entry's place in the timeline; for a folder, the first and last of its group's.
+        std::size_t index = 0;
+        std::size_t last = 0;
+        int x = 0;
+    };
+    /// A place between slots, where the marker or something dragged can go.
+    struct Gap {
+        int x = 0;
+        /// The place in the timeline of what follows it.
+        std::size_t index = 0;
+        /// The group whose folder or entries are on either side: on the left, inside an open
+        /// group; on the right, an entry's. Invalid for none.
+        document::ObjectId leftGroup;
+        document::ObjectId rightGroup;
+    };
+
     [[nodiscard]] int itemSize() const;
     [[nodiscard]] int pitch() const;
     [[nodiscard]] int left() const;
-    /// The x of the gap before entry `index`: where the marker or a dragged entry goes.
-    [[nodiscard]] int gapX(std::size_t index) const;
-    /// The gap nearest to an x, as the index of the entry after it.
-    [[nodiscard]] std::size_t gapAt(int x) const;
-    [[nodiscard]] std::optional<std::size_t> indexAt(const QPoint& position) const;
+    [[nodiscard]] std::vector<Slot> layoutSlots() const;
+    [[nodiscard]] std::vector<Gap> gaps() const;
+    /// The gap nearest to an x.
+    [[nodiscard]] Gap gapNear(int x) const;
+    /// Where the marker is drawn, for a marker before the timeline place `marker`.
+    [[nodiscard]] int markerX(std::size_t marker) const;
+    [[nodiscard]] std::optional<Slot> slotAt(const QPoint& position) const;
+    [[nodiscard]] QRect slotRect(const Slot& slot) const;
     [[nodiscard]] QString iconName(document::ObjectId item) const;
+    [[nodiscard]] QString describeGroup(document::ObjectId group) const;
     void onDocumentChanged(const document::Change& change);
-    void select(document::ObjectId item);
+    void select(document::ObjectId item, bool extend = false);
+    void relayout();
 
     document::Document* m_document = nullptr;
     document::Document::ListenerId m_listener = 0;
     document::ObjectId m_selected;
     document::ObjectId m_active;
     bool m_compact = false;
-    // A press, and what it may turn into: dragging an entry, or the marker.
+    std::set<document::ObjectId> m_collapsed;
+    // Shift-click picks a run of entries, from the anchor to the one clicked.
+    document::ObjectId m_anchor;
+    std::vector<document::ObjectId> m_range;
+    // A press, and what it may turn into: dragging an entry, a group, or the marker.
     std::optional<QPoint> m_pressAt;
-    std::optional<std::size_t> m_pressedIndex;
+    std::optional<Slot> m_pressedSlot;
     bool m_pressedMarker = false;
     bool m_dragging = false;
     int m_dragX = 0;

@@ -101,6 +101,7 @@ private slots:
     void profilesArePickedByClickingThem();
     void aBracketFollowsTheSketchItWasBuiltOn();
     void theTimelineEditsSuppressesRollsBackAndReorders();
+    void timelineEntriesAreGroupedIntoFolders();
     void aFailingFeatureSaysWhy();
     void edgesArePickedInTheViewForAFilletOrChamfer();
     void shellAndRevolveWork();
@@ -638,6 +639,87 @@ void ModelingInterfaceTest::theTimelineEditsSuppressesRollsBackAndReorders() {
     timeline->findChild<QToolButton*>(QStringLiteral("timelineCompact"))->click();
     QVERIFY(timeline->isCompact());
     QVERIFY(timeline->itemRect(plate).height() < normal);
+}
+
+void ModelingInterfaceTest::timelineEntriesAreGroupedIntoFolders() {
+    MainWindow window;
+    show(window);
+    const auto [outline, width] = drawPlate(window, 60.0, 40.0);
+    const ObjectId plate = pullPlate(window);
+    QTRY_VERIFY(panel(window) == nullptr);
+    lcad::document::Document& document = *window.document();
+    const ObjectId a = document.addSketch("Side", lcad::kernel::planeXZ());
+    const ObjectId b = document.addSketch("End", lcad::kernel::planeYZ());
+    const ObjectId c = document.addSketch("Spare", lcad::kernel::planeXZ());
+    TimelinePanel* timeline = window.timeline();
+    auto* strip = timeline->findChild<QWidget*>(QStringLiteral("timeline"));
+    QVERIFY(strip != nullptr);
+    const auto at = [&](const QRect& rect) { return strip->mapFrom(timeline, rect.center()); };
+    const auto before = [&](const QRect& rect) {
+        return strip->mapFrom(timeline, QPoint(rect.left() - 2, rect.center().y()));
+    };
+    const auto drag = [&](QPoint from, QPoint to) {
+        QTest::mousePress(strip, Qt::LeftButton, Qt::NoModifier, from);
+        QTest::mouseMove(strip, (from + to) / 2);
+        QTest::mouseMove(strip, to);
+        QTest::mouseRelease(strip, Qt::LeftButton, Qt::NoModifier, to);
+    };
+
+    // Click one entry and Shift-click another: the two, and what lies between, are grouped,
+    // into a folder that is folded away.
+    clickTimeline(window, a);
+    QTest::mouseClick(strip, Qt::LeftButton, Qt::ShiftModifier, at(timeline->itemRect(b)));
+    QCOMPARE(timeline->selectedRange(), (std::vector<ObjectId>{a, b}));
+    QVERIFY(action(window, "timeline.group")->isEnabled());
+    QVERIFY(trigger(window, "timeline.group"));
+    QCOMPARE(document.timelineGroups().size(), std::size_t{1});
+    const ObjectId group = document.timelineGroups().front().id;
+    QCOMPARE(document.timelineGroups().front().name, std::string("Group 1"));
+    QCOMPARE(document.groupItems(group), (std::vector<ObjectId>{a, b}));
+    QVERIFY(timeline->isGroupCollapsed(group));
+    QVERIFY(timeline->itemRect(a).isEmpty());
+    QVERIFY(timeline->itemRect(b).isEmpty());
+    QVERIFY(!timeline->groupRect(group).isEmpty());
+    QVERIFY(timeline->groupRect(group).right() < timeline->itemRect(c).left());
+    QVERIFY(!action(window, "timeline.group")->isEnabled());
+    render(window);
+    keepFrame(timeline->grab().toImage(), "modeling-timeline-folded");
+
+    // A click on the folder shows what is in it.
+    QTest::mouseClick(strip, Qt::LeftButton, Qt::NoModifier, at(timeline->groupRect(group)));
+    QVERIFY(!timeline->isGroupCollapsed(group));
+    QVERIFY(!timeline->itemRect(a).isEmpty());
+    QVERIFY(timeline->groupRect(group).right() < timeline->itemRect(a).left());
+
+    // Dropped between two of its entries, an entry joins the group.
+    drag(at(timeline->itemRect(c)), before(timeline->itemRect(b)));
+    QCOMPARE(document.timeline(), (std::vector<ObjectId>{outline, plate, a, c, b}));
+    QCOMPARE(document.groupItems(group), (std::vector<ObjectId>{a, c, b}));
+    render(window);
+    keepFrame(timeline->grab().toImage(), "modeling-timeline-open");
+
+    // Dropped in front of the folder, it leaves it.
+    drag(at(timeline->itemRect(a)), before(timeline->groupRect(group)));
+    QCOMPARE(document.timeline(), (std::vector<ObjectId>{outline, plate, a, c, b}));
+    QCOMPARE(document.groupItems(group), (std::vector<ObjectId>{c, b}));
+    QVERIFY(timeline->groupRect(group).left() > timeline->itemRect(a).right());
+
+    // The folder, dragged, takes its entries with it.
+    drag(at(timeline->groupRect(group)), before(timeline->itemRect(outline)));
+    QCOMPARE(document.timeline(), (std::vector<ObjectId>{c, b, outline, plate, a}));
+    QCOMPARE(document.groupItems(group), (std::vector<ObjectId>{c, b}));
+    QVERIFY(nearly(volumeOf(window, plate), 60.0 * 40.0 * 8.0));
+
+    // Ungrouped from an entry in it, it is gone; the entries stay where they are.
+    clickTimeline(window, c);
+    QVERIFY(action(window, "timeline.ungroup")->isEnabled());
+    QVERIFY(action(window, "timeline.renameGroup")->isEnabled());
+    QVERIFY(trigger(window, "timeline.ungroup"));
+    QVERIFY(document.timelineGroups().empty());
+    QCOMPARE(document.timeline(), (std::vector<ObjectId>{c, b, outline, plate, a}));
+    QVERIFY(timeline->groupRect(group).isEmpty());
+    QVERIFY(trigger(window, "edit.undo"));
+    QCOMPARE(document.groupItems(group), (std::vector<ObjectId>{c, b}));
 }
 
 void ModelingInterfaceTest::aFailingFeatureSaysWhy() {
