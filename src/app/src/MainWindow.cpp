@@ -1028,6 +1028,14 @@ void MainWindow::defineCommands() {
         c.isEnabled = [this] { return document()->sketches().size() >= 2; };
         m_commands->add(std::move(c));
 
+        c = make("surface.trim", tr("&Trim Surface"), modify,
+                 tr("Cut a surface with a plane, a sketch, or another surface, and keep one side"));
+        c.iconName = QStringLiteral("trim-surface");
+        c.aliases = {tr("surface trim"), tr("cut surface"), tr("cut away surface")};
+        c.run = [this](bool) { startFeature(FeatureKind::TrimSurface); };
+        c.isEnabled = hasBody;
+        m_commands->add(std::move(c));
+
         c = make("surface.patch", tr("P&atch"), create,
                  tr("Fill closed areas of a sketch with flat faces, as a surface"));
         c.iconName = QStringLiteral("patch");
@@ -2135,7 +2143,7 @@ void MainWindow::createTopBar() {
     QMenu* surfaces = create->addMenu(tr("S&urface"));
     surfaces->setObjectName(QStringLiteral("menu.surface"));
     surfaces->addActions({action("surface.pull"), action("surface.revolve"), action("surface.loft"),
-                          action("surface.sweep"), action("surface.patch"),
+                          action("surface.sweep"), action("surface.patch"), action("surface.trim"),
                           action("surface.stitch"), action("surface.thicken"),
                           action("surface.offset")});
     QMenu* pattern = create->addMenu(tr("&Pattern"));
@@ -3930,7 +3938,8 @@ void MainWindow::startFeature(document::FeatureKind kind) {
     // there is.
     if (kind == document::FeatureKind::Combine || kind == document::FeatureKind::MoveBody ||
         kind == document::FeatureKind::Stitch || kind == document::FeatureKind::Thicken ||
-        kind == document::FeatureKind::OffsetSurface || kind == document::FeatureKind::Rib) {
+        kind == document::FeatureKind::OffsetSurface || kind == document::FeatureKind::Rib ||
+        kind == document::FeatureKind::TrimSurface) {
         // A rib's line is the sketch selected or just drawn.
         if (kind == document::FeatureKind::Rib) {
             seed.sketch = from;
@@ -4085,7 +4094,8 @@ void MainWindow::startFeature(document::FeatureKind kind) {
                kind == document::FeatureKind::OffsetSurface ||
                kind == document::FeatureKind::Text || kind == document::FeatureKind::Rib ||
                kind == document::FeatureKind::SurfaceLoft ||
-               kind == document::FeatureKind::SurfaceSweep) {
+               kind == document::FeatureKind::SurfaceSweep ||
+               kind == document::FeatureKind::TrimSurface) {
         m_featurePanel->setFeature(seed);
         m_settingPicks = true;
         m_viewport->clearSelection();
@@ -4182,7 +4192,8 @@ bool MainWindow::editFeature(document::ObjectId id) {
         std::vector<SelectedItem> items;
         if (feature.kind == document::FeatureKind::Repair ||
             feature.kind == document::FeatureKind::SplitBody ||
-            feature.kind == document::FeatureKind::Rib) {
+            feature.kind == document::FeatureKind::Rib ||
+            feature.kind == document::FeatureKind::TrimSurface) {
             items.push_back({feature.body, SelectedItem::Kind::Body, -1});
         } else if (picksFaces(feature.kind)) {
             for (const std::string& name : feature.faces) {
@@ -4222,7 +4233,8 @@ void MainWindow::openFeaturePanel(document::FeatureKind kind) {
         if (kind == document::FeatureKind::Repair || kind == document::FeatureKind::SplitBody ||
             kind == document::FeatureKind::Combine || kind == document::FeatureKind::MoveBody ||
             kind == document::FeatureKind::Stitch || kind == document::FeatureKind::Thicken ||
-            kind == document::FeatureKind::OffsetSurface || kind == document::FeatureKind::Rib) {
+            kind == document::FeatureKind::OffsetSurface || kind == document::FeatureKind::Rib ||
+            kind == document::FeatureKind::TrimSurface) {
             filter = SelectionFilter::Bodies;
         } else if (picksFaces(kind) || kind == document::FeatureKind::Mirror) {
             filter = SelectionFilter::Faces;
@@ -4457,7 +4469,8 @@ void MainWindow::takeFeaturePicks() {
     if (kind == document::FeatureKind::Repair || kind == document::FeatureKind::SplitBody ||
         kind == document::FeatureKind::Combine || kind == document::FeatureKind::MoveBody ||
         kind == document::FeatureKind::Stitch || kind == document::FeatureKind::Thicken ||
-        kind == document::FeatureKind::OffsetSurface || kind == document::FeatureKind::Rib) {
+        kind == document::FeatureKind::OffsetSurface || kind == document::FeatureKind::Rib ||
+        kind == document::FeatureKind::TrimSurface) {
         // The body clicked is the one to repair, split, move, or thicken, or to combine with,
         // sew on, or brace with a rib.
         for (const SelectedItem& item : m_viewport->selection()) {
@@ -4692,7 +4705,8 @@ void MainWindow::acceptFeature() {
                 feature.kind == document::FeatureKind::PathPattern ||
                 feature.kind == document::FeatureKind::Rib ||
                 ((feature.kind == document::FeatureKind::SplitBody ||
-                  feature.kind == document::FeatureKind::SplitFace) &&
+                  feature.kind == document::FeatureKind::SplitFace ||
+                  feature.kind == document::FeatureKind::TrimSurface) &&
                  feature.sketch.isValid()) ||
                 feature.kind == document::FeatureKind::SurfacePull ||
                 feature.kind == document::FeatureKind::SurfaceRevolve ||

@@ -122,6 +122,7 @@ private slots:
     void surfacesAreLoftedAndSwept();
     void aPlaneStandsAlongAPath();
     void aFaceSplitsAlongAPlane();
+    void aSurfaceIsTrimmed();
     void measureGivesDistancesAndAngles();
     void sketchesFollowConstructionPlanesAndFaces();
     void holesAreDrilledAtSketchPoints();
@@ -1837,6 +1838,64 @@ void ModelingInterfaceTest::aFaceSplitsAlongAPlane() {
     QCOMPARE(split->feature().reference, "plane:" + std::to_string(plane.value));
     QVERIFY(trigger(window, "edit.cancel"));
     QTRY_VERIFY(panel(window) == nullptr);
+}
+
+void ModelingInterfaceTest::aSurfaceIsTrimmed() {
+    MainWindow window;
+    show(window);
+    lcad::document::Document& document = *window.document();
+    // A wall 20 long and 10 high along X, and a line across it at x = 12.
+    const ObjectId base = document.addSketch("Base", lcad::kernel::planeXY());
+    lcad::sketch::Sketch s = document.findSketch(base)->geometry;
+    s.addLine({0.0, 0.0}, {20.0, 0.0});
+    document.setSketchGeometry(base, s, "Line");
+    lcad::document::Feature pull;
+    pull.kind = lcad::document::FeatureKind::SurfacePull;
+    pull.sketch = base;
+    pull.distance = 10.0;
+    const ObjectId wall = document.findFeature(document.addFeature(pull))->body;
+    document.setSketchVisible(base, false);
+    const ObjectId across = document.addSketch("Across", lcad::kernel::planeXY());
+    lcad::sketch::Sketch line = document.findSketch(across)->geometry;
+    line.addLine({12.0, -5.0}, {12.0, 5.0});
+    document.setSketchGeometry(across, line, "Line");
+    const auto area = [&document, wall] {
+        return lcad::kernel::surfaceArea(document.findBody(wall)->shape);
+    };
+    window.viewport()->setStandardView(StandardView::Home);
+    window.viewport()->fitAll();
+    render(window);
+
+    // The surface selected is the one trimmed, along the sketch chosen.
+    window.viewport()->setSelection({{wall, SelectedItem::Kind::Body, -1}});
+    QVERIFY(trigger(window, "surface.trim"));
+    FeaturePanel* trim = panel(window);
+    QVERIFY(trim != nullptr);
+    QCOMPARE(trim->feature().body, wall);
+    trim->setChoice(QStringLiteral("splitWith"), 1);
+    QCOMPARE(trim->feature().sketch, across);
+    QTRY_VERIFY2(trim->errorText().isEmpty(), qPrintable(trim->errorText()));
+    QTest::mouseClick(okButton(trim), Qt::LeftButton);
+    QTRY_VERIFY(panel(window) == nullptr);
+    const ObjectId trimmed = document.features().back().id;
+    QCOMPARE(document.findFeature(trimmed)->kind, lcad::document::FeatureKind::TrimSurface);
+    const double kept = area();
+    QVERIFY(nearly(kept, 80.0) || nearly(kept, 120.0));
+    QVERIFY(!document.findSketch(across)->visible);
+    render(window);
+    keepFrame(window.grab().toImage(), "modeling-trim-surface");
+
+    // Edited, the other side kept.
+    clickTimeline(window, trimmed, true);
+    trim = panel(window);
+    QVERIFY(trim != nullptr);
+    QCOMPARE(trim->feature().sketch, across);
+    QTest::mouseClick(trim->findChild<QPushButton*>(QStringLiteral("flipTrim")), Qt::LeftButton);
+    QVERIFY(trim->feature().flipped);
+    QTRY_VERIFY2(trim->errorText().isEmpty(), qPrintable(trim->errorText()));
+    QTest::mouseClick(okButton(trim), Qt::LeftButton);
+    QTRY_VERIFY(panel(window) == nullptr);
+    QVERIFY(nearly(area(), 200.0 - kept));
 }
 
 void ModelingInterfaceTest::planesAndAxesGoThroughCorners() {

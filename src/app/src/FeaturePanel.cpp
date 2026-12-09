@@ -123,6 +123,8 @@ QString featureKindName(FeatureKind kind) {
         return FeaturePanel::tr("Split Body");
     case FeatureKind::SplitFace:
         return FeaturePanel::tr("Split Face");
+    case FeatureKind::TrimSurface:
+        return FeaturePanel::tr("Trim Surface");
     case FeatureKind::Combine:
         return FeaturePanel::tr("Combine");
     case FeatureKind::MoveBody:
@@ -297,10 +299,12 @@ FeaturePanel::FeaturePanel(FeatureKind kind, const document::Document* document,
         fillSketches();
     }
     if (kind == FeatureKind::Repair || kind == FeatureKind::SplitBody ||
-        kind == FeatureKind::Rib) {
+        kind == FeatureKind::Rib || kind == FeatureKind::TrimSurface) {
         m_body = new QComboBox(this);
         m_body->setObjectName(QStringLiteral("body"));
         m_body->setToolTip(kind == FeatureKind::Repair ? tr("The body to repair.")
+                           : kind == FeatureKind::TrimSurface
+                               ? tr("The surface to trim. Click it in the 3D view to pick it.")
                            : kind == FeatureKind::Rib
                                ? tr("The body the rib grows from, and is joined to. Click a "
                                     "body in the 3D view to pick it.")
@@ -312,7 +316,8 @@ FeaturePanel::FeaturePanel(FeatureKind kind, const document::Document* document,
     }
     if (placesCopies(kind) || kind == FeatureKind::Plane || kind == FeatureKind::Axis ||
         kind == FeatureKind::MoveFace || kind == FeatureKind::Draft ||
-        kind == FeatureKind::SplitBody || kind == FeatureKind::SplitFace) {
+        kind == FeatureKind::SplitBody || kind == FeatureKind::SplitFace ||
+        kind == FeatureKind::TrimSurface) {
         m_reference = new QComboBox(this);
         m_reference->setObjectName(QStringLiteral("reference"));
         connect(m_reference, &QComboBox::activated, this, [this] { readFields(); });
@@ -855,8 +860,9 @@ FeaturePanel::FeaturePanel(FeatureKind kind, const document::Document* document,
         m_angle->setToolTip(tr("How far the faces tilt. Negative tilts them the other way."));
         break;
     case FeatureKind::SplitBody:
-    case FeatureKind::SplitFace: {
-        const bool faces = kind == FeatureKind::SplitFace;
+    case FeatureKind::SplitFace:
+    case FeatureKind::TrimSurface: {
+        const bool faces = kind == FeatureKind::SplitFace || kind == FeatureKind::TrimSurface;
         auto* with = new QComboBox(this);
         with->setObjectName(QStringLiteral("splitWith"));
         with->addItem(tr("Plane"), SplitPlane);
@@ -891,6 +897,17 @@ FeaturePanel::FeaturePanel(FeatureKind kind, const document::Document* document,
                             "it in the 3D view to pick it."));
         connect(tool, &QComboBox::activated, this, [this] { readFields(); });
         m_form->addRow(tr("With"), tool);
+        if (kind == FeatureKind::TrimSurface) {
+            auto* flip = new QPushButton(tr("Keep Other Side"), this);
+            flip->setObjectName(QStringLiteral("flipTrim"));
+            flip->setToolTip(tr("Keep what is on the other side of the cutter, and cut away "
+                                "what was kept."));
+            connect(flip, &QPushButton::clicked, this, [this] {
+                m_feature.flipped = !m_feature.flipped;
+                readFields();
+            });
+            m_form->addRow(QString(), flip);
+        }
         break;
     }
     case FeatureKind::Repair:
@@ -906,7 +923,8 @@ FeaturePanel::FeaturePanel(FeatureKind kind, const document::Document* document,
     }
     if (copies(kind) || kind == FeatureKind::Plane || kind == FeatureKind::Axis ||
         kind == FeatureKind::MoveFace || kind == FeatureKind::Draft ||
-        kind == FeatureKind::SplitBody || kind == FeatureKind::SplitFace) {
+        kind == FeatureKind::SplitBody || kind == FeatureKind::SplitFace ||
+        kind == FeatureKind::TrimSurface) {
         fillReferences();
         fillSources();
     }
@@ -1003,7 +1021,8 @@ void FeaturePanel::fillReferences() {
                         m_feature.kind == FeatureKind::Plane ||
                         m_feature.kind == FeatureKind::Draft ||
                         m_feature.kind == FeatureKind::SplitBody ||
-                        m_feature.kind == FeatureKind::SplitFace || twoPlanes;
+                        m_feature.kind == FeatureKind::SplitFace ||
+                        m_feature.kind == FeatureKind::TrimSurface || twoPlanes;
     if (mirror) {
         m_reference->addItem(tr("XY Plane"), QStringLiteral("XY"));
         m_reference->addItem(tr("XZ Plane"), QStringLiteral("XZ"));
@@ -1012,7 +1031,8 @@ void FeaturePanel::fillReferences() {
         // about one or split along one.
         if (m_feature.kind == FeatureKind::Plane || m_feature.kind == FeatureKind::Draft ||
             m_feature.kind == FeatureKind::SplitBody ||
-            m_feature.kind == FeatureKind::SplitFace || twoPlanes) {
+            m_feature.kind == FeatureKind::SplitFace ||
+            m_feature.kind == FeatureKind::TrimSurface || twoPlanes) {
             addConstruction(m_reference, FeatureKind::Plane);
         }
     } else {
@@ -1542,7 +1562,7 @@ void FeaturePanel::setFeature(const document::Feature& feature) {
         }
     }
     if (feature.kind == FeatureKind::Draft || feature.kind == FeatureKind::SplitBody ||
-        feature.kind == FeatureKind::SplitFace) {
+        feature.kind == FeatureKind::SplitFace || feature.kind == FeatureKind::TrimSurface) {
         m_pickedName.clear();
         fillReferences();
     }
@@ -1608,7 +1628,7 @@ void FeaturePanel::setFeature(const document::Feature& feature) {
         m_section->setValue(feature.section);
     }
     if (feature.kind == FeatureKind::Repair || feature.kind == FeatureKind::SplitBody ||
-        feature.kind == FeatureKind::Rib) {
+        feature.kind == FeatureKind::Rib || feature.kind == FeatureKind::TrimSurface) {
         fillBodies();
         const int index = m_body->findData(QVariant::fromValue<qulonglong>(feature.body.value));
         if (index >= 0) {
@@ -1793,7 +1813,7 @@ void FeaturePanel::setFaces(document::ObjectId body, const std::vector<std::stri
 void FeaturePanel::setBody(document::ObjectId body) {
     if (m_body == nullptr ||
         (m_feature.kind != FeatureKind::Repair && m_feature.kind != FeatureKind::SplitBody &&
-         m_feature.kind != FeatureKind::Rib &&
+         m_feature.kind != FeatureKind::Rib && m_feature.kind != FeatureKind::TrimSurface &&
          m_feature.kind != FeatureKind::Combine && m_feature.kind != FeatureKind::MoveBody &&
          m_feature.kind != FeatureKind::Stitch && m_feature.kind != FeatureKind::Thicken &&
          m_feature.kind != FeatureKind::OffsetSurface)) {
@@ -1899,6 +1919,10 @@ bool FeaturePanel::hasInput() const {
         return m_feature.body.isValid() && !m_feature.faces.empty() &&
                !m_feature.reference.empty();
     case FeatureKind::SplitBody:
+        return m_feature.body.isValid() &&
+               (!m_feature.reference.empty() || m_feature.sketch.isValid() ||
+                !m_feature.tools.empty());
+    case FeatureKind::TrimSurface:
         return m_feature.body.isValid() &&
                (!m_feature.reference.empty() || m_feature.sketch.isValid() ||
                 !m_feature.tools.empty());
@@ -2225,7 +2249,7 @@ void FeaturePanel::readFields() {
         m_feature.reference = m_reference->currentData().toString().toStdString();
     }
     if (m_feature.kind == FeatureKind::Repair || m_feature.kind == FeatureKind::SplitBody ||
-        m_feature.kind == FeatureKind::Rib) {
+        m_feature.kind == FeatureKind::Rib || m_feature.kind == FeatureKind::TrimSurface) {
         m_feature.body =
             document::ObjectId{m_body->count() > 0 ? m_body->currentData().toULongLong() : 0};
     }
@@ -2350,7 +2374,7 @@ void FeaturePanel::readFields() {
         m_feature.section = m_section->value();
     }
     if (m_feature.kind == FeatureKind::Draft || m_feature.kind == FeatureKind::SplitBody ||
-        m_feature.kind == FeatureKind::SplitFace) {
+        m_feature.kind == FeatureKind::SplitFace || m_feature.kind == FeatureKind::TrimSurface) {
         m_feature.reference = m_reference->currentData().toString().toStdString();
     }
     if (auto* with = findChild<QComboBox*>(QStringLiteral("splitWith"))) {
@@ -2630,6 +2654,11 @@ void FeaturePanel::updatePicked() {
         }
         break;
     }
+    case FeatureKind::TrimSurface:
+        text = tr("Click the surface to trim, and choose what to cut it with: a plane, the "
+                  "curves of a sketch, or another surface. One side is kept; Keep Other Side "
+                  "keeps the other.");
+        break;
     case FeatureKind::SplitFace: {
         const document::Body* body = m_document->findBody(m_feature.body);
         if (body == nullptr || m_feature.faces.empty()) {

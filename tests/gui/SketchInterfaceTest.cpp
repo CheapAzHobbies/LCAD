@@ -819,15 +819,15 @@ void SketchInterfaceTest::buttonsSayTheirNames() {
     QCOMPARE(action(window, "sketch.fix")->toolTip(), QStringLiteral("Lock"));
     // What it does in more words is where the eye goes next, not in the name.
     QVERIFY(action(window, "sketch.trim")->statusTip().startsWith(QStringLiteral("Remove")));
-    // The old names still find them.
-    QCOMPARE(window.commands()->search(QStringLiteral("trim")).first().id,
-             QStringLiteral("sketch.trim"));
+    // The old names still find them. "Trim" finds Trim Surface too, by its name.
     const auto finds = [&window](const char* word, const char* id) {
         const auto matches = window.commands()->search(QLatin1String(word), 40);
         return std::any_of(matches.begin(), matches.end(), [id](const auto& match) {
             return match.id == QLatin1String(id);
         });
     };
+    QVERIFY(finds("trim", "sketch.trim"));
+    QVERIFY(finds("trim", "surface.trim"));
     QVERIFY(finds("lock", "sketch.fix"));
     QVERIFY(finds("fix", "sketch.fix"));
 }

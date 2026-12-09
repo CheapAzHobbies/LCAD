@@ -130,6 +130,10 @@ A surface is a body of faces that need not enclose anything: a sheet. Surfaces a
   normals, or the other way for a negative thickness; the corners are joined.
 - **Offset Surface** makes a new surface at the distance typed from the one you click, leaving
   that one as it is.
+- **Trim Surface** cuts the surface you click where a plane, the curves of a sketch (pulled straight
+  through it), or another surface crosses it, chosen under **Split with** as for **Split
+  Body**, and keeps one side: the side the plane's normal, or the cutting surface, faces.
+  **Keep Other Side** keeps the other. Trimming a solid is not possible; split or cut it.
 
 A surface has an area but no volume. Like other bodies, surfaces follow the sketches they are
 made from.

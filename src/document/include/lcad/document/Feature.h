@@ -105,6 +105,10 @@ enum class FeatureKind {
     /// Divides the faces `faces` of `body` where the curves of `sketch`, the surface `tools`,
     /// or the plane `reference` cross them, as Split Body would cut it; the body stays whole.
     SplitFace,
+    /// Cuts the surface `body` where the curves of `sketch`, the surface `tools`, or the plane
+    /// `reference` cross it, as Split Body would, and keeps the side the cutter faces; the
+    /// other side if `flipped`.
+    TrimSurface,
 };
 
 [[nodiscard]] const char* toString(FeatureKind kind);

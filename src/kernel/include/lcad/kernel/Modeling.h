@@ -216,6 +216,16 @@ struct Region {
 [[nodiscard]] NamedShape sweepSurface(const std::vector<OutlineCurve>& curves, const Shape& path,
                                       const std::string& tag);
 
+/// Cuts a surface where `tool` (a surface, or the faces of a body) crosses it, and keeps what
+/// is on the side the tool's faces face, or the other side if `otherSide`. What is kept keeps
+/// its names, the pieces of a face numbered after the first. Throws kernel::Error if the tool
+/// does not cross the surface, or nothing is left on that side.
+[[nodiscard]] NamedShape trimSurface(const NamedShape& surface, const Shape& tool, bool otherSide,
+                                     const std::string& tag);
+/// The same, cut by a plane: what is on the side its normal points to is kept.
+[[nodiscard]] NamedShape trimSurface(const NamedShape& surface, const Plane& plane,
+                                     bool otherSide, const std::string& tag);
+
 /// A flat face filling a region of a plane, named `tag`/patch/<name of the region>.
 [[nodiscard]] NamedShape patch(const Plane& plane, const Region& region, const std::string& tag);
 

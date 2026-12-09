@@ -3241,6 +3241,79 @@ TEST_CASE("Surfaces lofted and swept from the curves of sketches", "[document][f
     REQUIRE(document.featureError(swept).empty());
 }
 
+TEST_CASE("A surface trimmed by a plane and by a sketch", "[document][feature]") {
+    Document document;
+    // A wall 20 long and 10 high along X, a plane 5 along from the YZ plane, and a line across
+    // the wall at x = 12.
+    const ObjectId base = document.addSketch("Base", lcad::kernel::planeXY());
+    lcad::sketch::Sketch s;
+    s.addLine({0.0, 0.0}, {20.0, 0.0});
+    document.setSketchGeometry(base, s, "Line");
+    Feature pull;
+    pull.kind = FeatureKind::SurfacePull;
+    pull.sketch = base;
+    pull.distance = 10.0;
+    const ObjectId wall = document.findFeature(document.addFeature(pull))->body;
+    Feature offset;
+    offset.kind = FeatureKind::Plane;
+    offset.reference = "YZ";
+    offset.distance = 5.0;
+    const ObjectId plane = document.addFeature(offset);
+    const ObjectId across = document.addSketch("Across", lcad::kernel::planeXY());
+    lcad::sketch::Sketch line;
+    line.addLine({12.0, -5.0}, {12.0, 5.0});
+    document.setSketchGeometry(across, line, "Line");
+    const auto area = [&document, wall] {
+        return lcad::kernel::surfaceArea(document.findBody(wall)->shape);
+    };
+
+    // Trimmed by the plane: what is on the side it faces, past x = 5, is kept.
+    Feature trim;
+    trim.kind = FeatureKind::TrimSurface;
+    trim.body = wall;
+    trim.reference = "plane:" + std::to_string(plane.value);
+    const ObjectId trimmed = document.addFeature(trim);
+    REQUIRE(document.featureError(trimmed).empty());
+    CHECK_THAT(area(), WithinRel(150.0, 1e-6));
+    CHECK(lcad::kernel::boundingBox(document.findBody(wall)->shape)->min.x > 4.9);
+    trim.flipped = true;
+    document.changeFeature(trimmed, trim);
+    CHECK_THAT(area(), WithinRel(50.0, 1e-6));
+
+    const lcad::test::TempDir directory;
+    const auto file = directory.file("trim.lcad");
+    saveDocument(document, file);
+    const LoadedDocument loaded = loadDocument(file);
+    CHECK(loaded.warnings.empty());
+    CHECK(loaded.document->findFeature(trimmed)->flipped);
+    CHECK(loaded.document->findFeature(trimmed)->reference == trim.reference);
+    CHECK(loaded.document->featureError(trimmed).empty());
+
+    // Trimmed along the line of the sketch instead: one side or the other, 12 or 8 long.
+    trim.reference.clear();
+    trim.sketch = across;
+    trim.flipped = false;
+    document.changeFeature(trimmed, trim);
+    REQUIRE(document.featureError(trimmed).empty());
+    const double one = area();
+    trim.flipped = true;
+    document.changeFeature(trimmed, trim);
+    REQUIRE(document.featureError(trimmed).empty());
+    CHECK_THAT(one + area(), WithinRel(200.0, 1e-6));
+    CHECK_THAT(std::min(one, area()), WithinRel(80.0, 1e-6));
+
+    // A solid is not trimmed.
+    const ObjectId square = document.addSketch("Square", lcad::kernel::planeXY());
+    lcad::sketch::Sketch box;
+    lcad::sketch::addRectangle(box, {30.0, 0.0}, {40.0, 10.0});
+    document.setSketchGeometry(square, box, "Rectangle");
+    const ObjectId block = document.findFeature(document.addFeature(pullOf(square, 5.0)))->body;
+    trim.body = block;
+    trim.sketch = {};
+    trim.reference = "XZ";
+    CHECK_THAT(document.featureError(document.addFeature(trim)), ContainsSubstring("solid"));
+}
+
 TEST_CASE("Open curves turned into a surface", "[document][feature]") {
     Document document;
     // A line 10 out from the Z axis, 20 long, on the XZ plane.

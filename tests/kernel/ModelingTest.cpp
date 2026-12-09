@@ -1085,6 +1085,33 @@ TEST_CASE("Surfaces are lofted and swept from open or closed curves", "[kernel][
     CHECK_THROWS_AS(sweepSurface({}, path, "9"), Error);
 }
 
+TEST_CASE("Surfaces are trimmed, keeping one side", "[kernel][modeling]") {
+    // A wall 20 long and 10 high along X, and a plane across it at x = 5, facing +X.
+    const std::vector<OutlineCurve> line{{makeSegment({0.0, 0.0, 0.0}, {20.0, 0.0, 0.0}), "1"}};
+    const NamedShape wall = pullSurface(planeXY(), line, 0.0, 10.0, "7");
+    const Plane across = makePlane({5.0, 0.0, 0.0}, {1.0, 0.0, 0.0}, {0.0, 1.0, 0.0});
+    const NamedShape kept = trimSurface(wall, across, false, "8");
+    CHECK(countTopology(kept.shape).faces == 1);
+    CHECK_THAT(surfaceArea(kept.shape), WithinRel(150.0, 1e-6));
+    CHECK(boundingBox(kept.shape)->min.x > 4.9);
+    CHECK(findFace(kept, "7/side/1") >= 0);
+    // The other side.
+    CHECK_THAT(surfaceArea(trimSurface(wall, across, true, "8").shape), WithinRel(50.0, 1e-6));
+    // A plane beside it cuts nothing; a solid is not trimmed.
+    const Plane beside = makePlane({30.0, 0.0, 0.0}, {1.0, 0.0, 0.0}, {0.0, 1.0, 0.0});
+    CHECK_THROWS_AS(trimSurface(wall, beside, false, "8"), Error);
+    CHECK_THROWS_AS(trimSurface(plate(10.0, 10.0, 10.0), across, false, "8"), Error);
+
+    // Trimmed by another surface: a wall along Y at x = 12, its face facing one way or the other.
+    const std::vector<OutlineCurve> fence{
+        {makeSegment({12.0, -5.0, -1.0}, {12.0, 5.0, -1.0}), "1"}};
+    const NamedShape tool = pullSurface(planeXY(), fence, 0.0, 12.0, "9");
+    const double one = surfaceArea(trimSurface(wall, tool.shape, false, "8").shape);
+    const double other = surfaceArea(trimSurface(wall, tool.shape, true, "8").shape);
+    CHECK_THAT(one + other, WithinRel(200.0, 1e-6));
+    CHECK_THAT(std::min(one, other), WithinRel(80.0, 1e-6));
+}
+
 TEST_CASE("A chamfer of two distances", "[kernel][modeling]") {
     const NamedShape block = plate(20.0, 10.0, 10.0);
     const std::vector<int> upright = uprightEdges(block);

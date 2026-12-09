@@ -1429,6 +1429,13 @@ kernel::NamedShape evaluate(const Feature& feature, const Document& document,
             return cutter.plane.has_value() ? kernel::split(body, *cutter.plane, tag)
                                             : kernel::splitBy(body, cutter.shape, tag);
         }
+        case FeatureKind::TrimSurface: {
+            const kernel::NamedShape& body = targetOf(feature, document, bodies);
+            const Cutter cutter = cutterOf(feature, body, document, bodies, tag);
+            return cutter.plane.has_value()
+                       ? kernel::trimSurface(body, *cutter.plane, feature.flipped, tag)
+                       : kernel::trimSurface(body, cutter.shape, feature.flipped, tag);
+        }
         case FeatureKind::SplitFace: {
             const kernel::NamedShape& body = targetOf(feature, document, bodies);
             std::vector<int> faces;

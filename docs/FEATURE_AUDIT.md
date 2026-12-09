@@ -111,7 +111,8 @@ large project of its own. Both come after the gaps in mechanical modeling below.
 | Offset surface | Have | Since 2026-11-12. |
 | Surface revolve | Have | Since 2026-11-13. |
 | Surface loft, surface sweep | Have | Since 2026-12-09, from open or closed curves of sketches. |
-| Trim, extend surfaces; boundary surfaces | No | |
+| Trim surfaces | Have | Since 2026-12-09: by a plane, a sketch, or a surface, keeping either side. |
+| Extend surfaces; boundary surfaces | No | |
 | Subdivision (freeform) modeling | No | See the top of this page. |
 | Mesh import (STL, OBJ, 3MF) to solids | Part | Pull request #15, not merged. |
 | Mesh export (STL, 3MF, OBJ) | Have | |
@@ -196,7 +197,7 @@ large project of its own. Both come after the gaps in mechanical modeling below.
 5. **Solids, second round:** thread, coil, pipe, combine as a command, and moving bodies. Done.
 6. **Inspection:** a section view in the 3D view. Done.
 7. **Surfaces:** surface pull, patch, stitch, and thicken. Done. Offsetting, lofting, and
-   sweeping, done; surface trimming next, then the rest.
+   sweeping, done; trimming, done; extending and boundary surfaces next.
 8. **Against Fusion 360, 2026-12-09:** a loft to a face, pattern along a path, split by a
    sketch or a surface, planes and axes through corners, a plane along a path, rib, split face,
-   and surface loft and sweep. Done.
+   surface loft and sweep, and trimming surfaces. Done.

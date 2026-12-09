@@ -37,6 +37,7 @@
 #include <BRepLib_FindSurface.hxx>
 #include <Extrema_ExtPC.hxx>
 #include <GCPnts_AbscissaPoint.hxx>
+#include <GeomAPI_ProjectPointOnSurf.hxx>
 #include <Geom_Plane.hxx>
 #include <BRepBuilderAPI_MakeEdge.hxx>
 #include <BRepBuilderAPI_MakeWire.hxx>
@@ -1622,6 +1623,153 @@ NamedShape sweepSurface(const std::vector<OutlineCurve>& curves, const Shape& pa
         }
         return named(sewn, namer, tag);
     });
+}
+
+namespace {
+
+// A point on a face, near its middle.
+gp_Pnt pointOnFace(const TopoDS_Face& face) {
+    const gp_Pnt middle = centerOf(face);
+    const BRepExtrema_DistShapeShape nearest(BRepBuilderAPI_MakeVertex(middle).Vertex(), face);
+    return nearest.IsDone() && nearest.NbSolution() > 0 ? nearest.PointOnShape2(1) : middle;
+}
+
+// Which side of the faces of `tool` a point is on: positive the way the nearest face faces.
+double sideOf(const gp_Pnt& point, const TopoDS_Shape& tool) {
+    const TopoDS_Vertex probe = BRepBuilderAPI_MakeVertex(point).Vertex();
+    double best = std::numeric_limits<double>::max();
+    double side = 0.0;
+    for (TopExp_Explorer it(tool, TopAbs_FACE); it.More(); it.Next()) {
+        const TopoDS_Face face = TopoDS::Face(it.Current());
+        const BRepExtrema_DistShapeShape distance(probe, face);
+        if (!distance.IsDone() || distance.NbSolution() == 0 || distance.Value() >= best) {
+            continue;
+        }
+        // The face's surface, unbounded, gives the way it faces even beyond its edges.
+        GeomAPI_ProjectPointOnSurf onto(point, BRep_Tool::Surface(face));
+        if (onto.NbPoints() == 0) {
+            continue;
+        }
+        double u = 0.0;
+        double v = 0.0;
+        onto.LowerDistanceParameters(u, v);
+        const BRepAdaptor_Surface surface(face, Standard_False);
+        gp_Pnt at;
+        gp_Vec du;
+        gp_Vec dv;
+        surface.D1(u, v, at, du, dv);
+        gp_Vec normal = du.Crossed(dv);
+        if (normal.Magnitude() < 1e-12) {
+            continue;
+        }
+        if (face.Orientation() == TopAbs_REVERSED) {
+            normal.Reverse();
+        }
+        best = distance.Value();
+        side = gp_Vec(at, point).Dot(normal.Normalized());
+    }
+    return side;
+}
+
+} // namespace
+
+NamedShape trimSurface(const NamedShape& surface, const Shape& tool, bool otherSide,
+                       const std::string& tag) {
+    if (surface.shape.isNull()) {
+        throw std::invalid_argument("trim: there is no surface");
+    }
+    if (tool.isNull()) {
+        throw std::invalid_argument("trim: there is nothing to trim with");
+    }
+    return occt::guarded("trim", [&] {
+        const TopoDS_Shape& sheet = occt::unwrap(surface.shape);
+        if (TopExp_Explorer(sheet, TopAbs_SOLID).More()) {
+            throw Error("trim", "it is a solid; split it, or cut it, instead");
+        }
+        const TopoDS_Shape& cutter = occt::unwrap(tool);
+        BRepAlgoAPI_Splitter splitter;
+        TopTools_ListOfShape arguments;
+        arguments.Append(sheet);
+        TopTools_ListOfShape tools;
+        tools.Append(cutter);
+        splitter.SetArguments(arguments);
+        splitter.SetTools(tools);
+        splitter.Build();
+        if (!splitter.IsDone() || splitter.HasErrors()) {
+            throw Error("trim", "the surface could not be cut with it");
+        }
+        const TopoDS_Shape result = splitter.Shape();
+        const TopTools_IndexedMapOfShape pieces = mapOf(result, TopAbs_FACE);
+        if (pieces.Extent() <= mapOf(sheet, TopAbs_FACE).Extent()) {
+            throw Error("trim", "it does not cross the surface");
+        }
+        BRepBuilderAPI_Sewing sewing(outlineTolerance);
+        std::vector<TopoDS_Shape> kept;
+        for (int i = 1; i <= pieces.Extent(); ++i) {
+            const double side = sideOf(pointOnFace(TopoDS::Face(pieces(i))), cutter);
+            if (otherSide ? side < 0.0 : side > 0.0) {
+                kept.push_back(pieces(i));
+                sewing.Add(pieces(i));
+            }
+        }
+        if (kept.empty()) {
+            throw Error("trim", "nothing of the surface is left on that side");
+        }
+        if (static_cast<int>(kept.size()) == pieces.Extent()) {
+            throw Error("trim", "all of the surface is on that side, so nothing is cut away");
+        }
+        sewing.Perform();
+        const TopoDS_Shape sewn = sewing.SewedShape();
+        // Each face's name goes to what is kept of it: a face cut down to one piece keeps its
+        // name as it was, and the pieces kept of one are numbered after the first.
+        const auto isKept = [&kept](const TopoDS_Shape& face) {
+            return std::any_of(kept.begin(), kept.end(),
+                               [&face](const TopoDS_Shape& k) { return k.IsSame(face); });
+        };
+        FaceNamer namer(sewn);
+        const TopTools_IndexedMapOfShape faces = mapOf(sheet, TopAbs_FACE);
+        for (int i = 1; i <= faces.Extent(); ++i) {
+            const std::string& name = surface.faceNames.at(static_cast<std::size_t>(i - 1));
+            const TopTools_ListOfShape& modified = splitter.Modified(faces(i));
+            TopTools_ListOfShape left;
+            if (modified.IsEmpty()) {
+                left.Append(faces(i));
+            }
+            for (TopTools_ListOfShape::Iterator it(modified); it.More(); it.Next()) {
+                left.Append(it.Value());
+            }
+            TopTools_ListOfShape sewnLeft;
+            for (TopTools_ListOfShape::Iterator it(left); it.More(); it.Next()) {
+                if (isKept(it.Value())) {
+                    sewnLeft.Append(sewing.IsModified(it.Value()) ? sewing.Modified(it.Value())
+                                                                  : it.Value());
+                }
+            }
+            namer.offerAll(sewnLeft, name);
+        }
+        return named(sewn, namer, tag);
+    });
+}
+
+NamedShape trimSurface(const NamedShape& surface, const Plane& plane, bool otherSide,
+                       const std::string& tag) {
+    if (surface.shape.isNull()) {
+        throw std::invalid_argument("trim: there is no surface");
+    }
+    double reach = 1.0;
+    if (const auto box = boundingBox(surface.shape)) {
+        const auto far = [](double a, double b, double o) {
+            return std::max(std::abs(a - o), std::abs(b - o));
+        };
+        reach += std::hypot(far(box->min.x, box->max.x, plane.origin.x),
+                            far(box->min.y, box->max.y, plane.origin.y),
+                            far(box->min.z, box->max.z, plane.origin.z));
+    }
+    const Shape square = occt::guarded("trim", [&] {
+        return occt::wrap(
+            BRepBuilderAPI_MakeFace(toOcct(plane), -reach, reach, -reach, reach).Face());
+    });
+    return trimSurface(surface, square, otherSide, tag);
 }
 
 NamedShape revolveSurface(const std::vector<OutlineCurve>& curves, const Axis& axis, double angle,

@@ -618,7 +618,8 @@ nlohmann::ordered_json writeFeature(const Feature& feature) {
     if (((feature.kind == FeatureKind::Revolve || feature.kind == FeatureKind::SurfaceRevolve) &&
          !feature.reference.empty()) ||
         feature.kind == FeatureKind::MoveFace || feature.kind == FeatureKind::Draft ||
-        feature.kind == FeatureKind::SplitBody || feature.kind == FeatureKind::SplitFace) {
+        feature.kind == FeatureKind::SplitBody || feature.kind == FeatureKind::SplitFace ||
+        feature.kind == FeatureKind::TrimSurface) {
         out["reference"] = feature.reference;
     }
     // A pull through all.
@@ -667,7 +668,7 @@ nlohmann::ordered_json writeFeature(const Feature& feature) {
         feature.kind == FeatureKind::PathPattern || feature.kind == FeatureKind::SurfaceSweep) {
         out["pathSketch"] = feature.pathSketch.value;
     }
-    if (feature.kind == FeatureKind::Rib) {
+    if (feature.kind == FeatureKind::Rib || feature.kind == FeatureKind::TrimSurface) {
         out["flipped"] = feature.flipped;
     }
     if (feature.kind == FeatureKind::PathPattern) {
@@ -683,7 +684,8 @@ nlohmann::ordered_json writeFeature(const Feature& feature) {
         }
     }
     // A split with a surface or another body.
-    if ((feature.kind == FeatureKind::SplitBody || feature.kind == FeatureKind::SplitFace) &&
+    if ((feature.kind == FeatureKind::SplitBody || feature.kind == FeatureKind::SplitFace ||
+         feature.kind == FeatureKind::TrimSurface) &&
         !feature.tools.empty()) {
         out["tools"] = ordered_json::array();
         for (const ObjectId tool : feature.tools) {
@@ -825,7 +827,8 @@ Feature readFeature(const json& entry, const std::filesystem::path& path) {
     if (((feature.kind == FeatureKind::Revolve || feature.kind == FeatureKind::SurfaceRevolve) &&
          entry.contains("reference")) ||
         feature.kind == FeatureKind::MoveFace || feature.kind == FeatureKind::Draft ||
-        feature.kind == FeatureKind::SplitBody || feature.kind == FeatureKind::SplitFace) {
+        feature.kind == FeatureKind::SplitBody || feature.kind == FeatureKind::SplitFace ||
+        feature.kind == FeatureKind::TrimSurface) {
         feature.reference = stringMember(entry, "reference", where, path);
     }
     if (feature.kind == FeatureKind::Pull && entry.contains("throughAll")) {
@@ -887,7 +890,7 @@ Feature readFeature(const json& entry, const std::filesystem::path& path) {
         feature.kind == FeatureKind::PathPattern || feature.kind == FeatureKind::SurfaceSweep) {
         feature.pathSketch = ObjectId{idMember(entry, "pathSketch", where, path)};
     }
-    if (feature.kind == FeatureKind::Rib) {
+    if (feature.kind == FeatureKind::Rib || feature.kind == FeatureKind::TrimSurface) {
         feature.flipped = boolMember(entry, "flipped", where, path);
     }
     if (feature.kind == FeatureKind::PathPattern) {
@@ -897,7 +900,8 @@ Feature readFeature(const json& entry, const std::filesystem::path& path) {
     }
     if (feature.kind == FeatureKind::Combine || feature.kind == FeatureKind::MoveBody ||
         feature.kind == FeatureKind::Stitch || feature.kind == FeatureKind::OffsetSurface ||
-        ((feature.kind == FeatureKind::SplitBody || feature.kind == FeatureKind::SplitFace) &&
+        ((feature.kind == FeatureKind::SplitBody || feature.kind == FeatureKind::SplitFace ||
+         feature.kind == FeatureKind::TrimSurface) &&
          entry.contains("tools"))) {
         const json& tools = member(entry, "tools", where, path);
         if (!tools.is_array()) {

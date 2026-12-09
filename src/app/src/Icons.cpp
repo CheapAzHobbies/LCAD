@@ -357,6 +357,19 @@ const QHash<QString, Drawing>& drawings() {
              i.line(12, 2, 12, 22);
              i.p.restore();
          }},
+        {QStringLiteral("trim-surface"),
+         [](const Ink& i) {
+             // A sheet, the part past a cutting line kept, the rest dashed away.
+             i.fill({{3, 7}, {13, 7}, {13, 19}, {3, 19}});
+             i.poly({{3, 7}, {13, 7}, {13, 19}, {3, 19}});
+             i.p.save();
+             QPen dashed = i.p.pen();
+             dashed.setStyle(Qt::DashLine);
+             i.p.setPen(dashed);
+             i.poly({{13, 7}, {21, 7}, {21, 19}, {13, 19}}, false);
+             i.p.restore();
+             i.line(13, 3, 13, 22);
+         }},
         {QStringLiteral("split-face"),
          [](const Ink& i) {
              // A block whole, one face divided along a line, its upper part tinted.
