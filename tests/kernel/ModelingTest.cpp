@@ -596,6 +596,37 @@ TEST_CASE("Copies go along a path, moved or turned as it turns", "[kernel][model
     CHECK_THROWS_AS(alongPath(original, apart, near, false, 5.0, false, "9"), Error);
 }
 
+TEST_CASE("Faces are split, leaving the body whole", "[kernel][modeling]") {
+    const NamedShape block = plate(20.0, 10.0, 10.0);
+    const double before = volume(block.shape);
+    int top = -1;
+    for (int i = 0; i < subShapeCount(block.shape, SubShapeKind::Face); ++i) {
+        const auto plane = planeOfFace(subShape(block.shape, SubShapeKind::Face, i));
+        if (plane.has_value() && plane->normal.z > 0.999) {
+            top = i;
+        }
+    }
+    REQUIRE(top >= 0);
+    const std::string topName = block.faceNames.at(static_cast<std::size_t>(top));
+    // The top only, along x = 5: two faces where there was one.
+    const Plane across = makePlane({5.0, 0.0, 0.0}, {1.0, 0.0, 0.0}, {0.0, 1.0, 0.0});
+    const NamedShape split = splitFaces(block, {top}, across, "8");
+    CHECK(countTopology(split.shape).solids == 1);
+    CHECK(countTopology(split.shape).faces == 7);
+    CHECK_THAT(volume(split.shape), WithinRel(before, 1e-9));
+    CHECK(findFace(split, topName) >= 0);
+    CHECK(findFace(split, topName + ";2") >= 0);
+    // Every face the plane crosses: the top, the bottom, and the two long sides.
+    CHECK(countTopology(splitFaces(block, {}, across, "8").shape).faces == 10);
+    // A plane beside the block crosses nothing.
+    const Plane beside = makePlane({30.0, 0.0, 0.0}, {1.0, 0.0, 0.0}, {0.0, 1.0, 0.0});
+    CHECK_THROWS_AS(splitFaces(block, {top}, beside, "8"), Error);
+    // A surface standing across the top along y = 4: two faces again.
+    const std::vector<OutlineCurve> line{{makeSegment({-5.0, 4.0, 0.0}, {25.0, 4.0, 0.0}), "1"}};
+    const NamedShape fence = pullSurface(planeXY(), line, -5.0, 20.0, "9");
+    CHECK(countTopology(splitFaces(block, {top}, fence.shape, "8").shape).faces == 7);
+}
+
 TEST_CASE("A rib fills from an open line to the body", "[kernel][modeling]") {
     // An L: a base 40 by 20 by 5, and a wall 5 thick and 40 high at x = 0.
     const NamedShape base =

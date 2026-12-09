@@ -1253,6 +1253,56 @@ std::string describeName(const Document& document, const std::string& name) {
            describeFace(document, faces.substr(bar + 1));
 }
 
+// What a split cuts with: a plane, or the faces of a shape.
+struct Cutter {
+    std::optional<kernel::Plane> plane;
+    kernel::Shape shape;
+};
+
+// A split's cutter: the curves of its sketch pulled both ways far enough to cross the body, the
+// surface or other body `tools`, or else the plane `reference`.
+Cutter cutterOf(const Feature& feature, const kernel::NamedShape& body, const Document& document,
+                const BodyStates& bodies, const std::string& tag) {
+    if (feature.sketch.isValid()) {
+        const SketchItem* sketch = document.findSketch(feature.sketch);
+        if (sketch == nullptr) {
+            throw FeatureFailure("The sketch it splits along is gone.");
+        }
+        const std::vector<kernel::OutlineCurve> curves = sketchCurves(*sketch);
+        if (curves.empty()) {
+            throw FeatureFailure("Its sketch, " + sketch->name + ", has no curves.");
+        }
+        double reach = 1.0;
+        if (const auto box = kernel::boundingBox(body.shape)) {
+            const kernel::Point& o = sketch->plane.origin;
+            const double far =
+                std::hypot(std::max(std::abs(box->min.x - o.x), std::abs(box->max.x - o.x)),
+                           std::max(std::abs(box->min.y - o.y), std::abs(box->max.y - o.y)),
+                           std::max(std::abs(box->min.z - o.z), std::abs(box->max.z - o.z)));
+            reach = far + 1.0;
+        }
+        return {std::nullopt,
+                kernel::pullSurface(sketch->plane, curves, -reach, reach, tag + "/along").shape};
+    }
+    if (!feature.tools.empty()) {
+        // A surface, or the faces of another body.
+        const ObjectId id = feature.tools.front();
+        const Body* other = document.findBody(id);
+        if (id == feature.body) {
+            throw FeatureFailure("A body cannot be split with itself.");
+        }
+        const auto found = bodies.find(id);
+        if (found == bodies.end() || found->second.shape.isNull()) {
+            throw FeatureFailure(other != nullptr
+                                     ? "The body " + other->name +
+                                           " does not exist at this point in the timeline."
+                                     : std::string("The body it splits with is gone."));
+        }
+        return {std::nullopt, found->second.shape};
+    }
+    return {planeNamed(feature.reference, body, document), {}};
+}
+
 kernel::NamedShape evaluate(const Feature& feature, const Document& document,
                             const BodyStates& bodies, kernel::NamedShape* tool) {
     const auto keep = [tool](kernel::NamedShape made) {
@@ -1375,48 +1425,28 @@ kernel::NamedShape evaluate(const Feature& feature, const Document& document,
         }
         case FeatureKind::SplitBody: {
             const kernel::NamedShape& body = targetOf(feature, document, bodies);
-            if (feature.sketch.isValid()) {
-                // The sketch's curves, pulled both ways far enough to cross the body.
-                const SketchItem* sketch = document.findSketch(feature.sketch);
-                if (sketch == nullptr) {
-                    throw FeatureFailure("The sketch it splits along is gone.");
+            const Cutter cutter = cutterOf(feature, body, document, bodies, tag);
+            return cutter.plane.has_value() ? kernel::split(body, *cutter.plane, tag)
+                                            : kernel::splitBy(body, cutter.shape, tag);
+        }
+        case FeatureKind::SplitFace: {
+            const kernel::NamedShape& body = targetOf(feature, document, bodies);
+            std::vector<int> faces;
+            for (const std::string& name : feature.faces) {
+                const int index = kernel::findFace(body, name);
+                if (index < 0) {
+                    throw FeatureFailure("A face it splits no longer exists: " +
+                                         describeName(document, name) + ".");
                 }
-                const std::vector<kernel::OutlineCurve> curves = sketchCurves(*sketch);
-                if (curves.empty()) {
-                    throw FeatureFailure("Its sketch, " + sketch->name + ", has no curves.");
-                }
-                double reach = 1.0;
-                if (const auto box = kernel::boundingBox(body.shape)) {
-                    const kernel::Point& o = sketch->plane.origin;
-                    const double far = std::hypot(std::max(std::abs(box->min.x - o.x),
-                                                           std::abs(box->max.x - o.x)),
-                                                  std::max(std::abs(box->min.y - o.y),
-                                                           std::abs(box->max.y - o.y)),
-                                                  std::max(std::abs(box->min.z - o.z),
-                                                           std::abs(box->max.z - o.z)));
-                    reach = far + 1.0;
-                }
-                const kernel::NamedShape cutter =
-                    kernel::pullSurface(sketch->plane, curves, -reach, reach, tag + "/along");
-                return kernel::splitBy(body, cutter.shape, tag);
+                faces.push_back(index);
             }
-            if (!feature.tools.empty()) {
-                // A surface, or the faces of another body.
-                const ObjectId id = feature.tools.front();
-                const Body* other = document.findBody(id);
-                if (id == feature.body) {
-                    throw FeatureFailure("A body cannot be split with itself.");
-                }
-                const auto found = bodies.find(id);
-                if (found == bodies.end() || found->second.shape.isNull()) {
-                    throw FeatureFailure(other != nullptr
-                                             ? "The body " + other->name +
-                                                   " does not exist at this point in the timeline."
-                                             : std::string("The body it splits with is gone."));
-                }
-                return kernel::splitBy(body, found->second.shape, tag);
+            if (faces.empty()) {
+                throw FeatureFailure("It has no faces to split.");
             }
-            return kernel::split(body, planeNamed(feature.reference, body, document), tag);
+            const Cutter cutter = cutterOf(feature, body, document, bodies, tag);
+            return cutter.plane.has_value()
+                       ? kernel::splitFaces(body, faces, *cutter.plane, tag)
+                       : kernel::splitFaces(body, faces, cutter.shape, tag);
         }
         case FeatureKind::Combine: {
             kernel::NamedShape body = targetOf(feature, document, bodies);

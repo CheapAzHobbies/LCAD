@@ -150,6 +150,16 @@ struct Region {
                              const NamedShape& body, double thickness, bool flipped,
                              const std::string& tag);
 
+/// Divides faces of a body where `tool` (a surface, or the faces of another body) crosses
+/// them, leaving it one body: the faces numbered `faces`, as subShape() numbers them, or every
+/// face it crosses if `faces` is empty. The pieces of a face keep its name, numbered after the
+/// first. Throws kernel::Error if it crosses none of them.
+[[nodiscard]] NamedShape splitFaces(const NamedShape& body, const std::vector<int>& faces,
+                                    const Shape& tool, const std::string& tag);
+/// The same, where a plane crosses them.
+[[nodiscard]] NamedShape splitFaces(const NamedShape& body, const std::vector<int>& faces,
+                                    const Plane& plane, const std::string& tag);
+
 /// Cuts a body into pieces with the faces of `tool`: a surface, or the faces of another body.
 /// The result holds a solid for each piece, which do not share faces: the faces made by the cut
 /// are named `tag`/split/<n> after the tool's n-th face, and the others keep their names.

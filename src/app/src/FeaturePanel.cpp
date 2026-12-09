@@ -121,6 +121,8 @@ QString featureKindName(FeatureKind kind) {
         return FeaturePanel::tr("Draft");
     case FeatureKind::SplitBody:
         return FeaturePanel::tr("Split Body");
+    case FeatureKind::SplitFace:
+        return FeaturePanel::tr("Split Face");
     case FeatureKind::Combine:
         return FeaturePanel::tr("Combine");
     case FeatureKind::MoveBody:
@@ -310,7 +312,7 @@ FeaturePanel::FeaturePanel(FeatureKind kind, const document::Document* document,
     }
     if (placesCopies(kind) || kind == FeatureKind::Plane || kind == FeatureKind::Axis ||
         kind == FeatureKind::MoveFace || kind == FeatureKind::Draft ||
-        kind == FeatureKind::SplitBody) {
+        kind == FeatureKind::SplitBody || kind == FeatureKind::SplitFace) {
         m_reference = new QComboBox(this);
         m_reference->setObjectName(QStringLiteral("reference"));
         connect(m_reference, &QComboBox::activated, this, [this] { readFields(); });
@@ -852,24 +854,35 @@ FeaturePanel::FeaturePanel(FeatureKind kind, const document::Document* document,
         m_angle->setValue(3.0);
         m_angle->setToolTip(tr("How far the faces tilt. Negative tilts them the other way."));
         break;
-    case FeatureKind::SplitBody: {
+    case FeatureKind::SplitBody:
+    case FeatureKind::SplitFace: {
+        const bool faces = kind == FeatureKind::SplitFace;
         auto* with = new QComboBox(this);
         with->setObjectName(QStringLiteral("splitWith"));
         with->addItem(tr("Plane"), SplitPlane);
         with->addItem(tr("Sketch"), SplitSketch);
         with->addItem(tr("Surface or body"), SplitTool);
-        with->setToolTip(tr("Cut along a plane; along the curves of a sketch, pulled straight "
-                            "through the body; or with a surface, or the faces of another "
-                            "body."));
+        with->setToolTip(faces ? tr("Divide the faces along a plane; along the curves of a "
+                                    "sketch, pulled straight through the body; or where a "
+                                    "surface, or the faces of another body, cross them.")
+                               : tr("Cut along a plane; along the curves of a sketch, pulled "
+                                    "straight through the body; or with a surface, or the "
+                                    "faces of another body."));
         connect(with, &QComboBox::activated, this, [this] { readFields(); });
         m_form->addRow(tr("Split with"), with);
-        m_reference->setToolTip(tr("The plane to cut along: an origin plane or a construction "
-                                   "plane."));
+        m_reference->setToolTip(faces ? tr("The plane to divide the faces along: an origin "
+                                           "plane or a construction plane.")
+                                      : tr("The plane to cut along: an origin plane or a "
+                                           "construction plane."));
         m_form->addRow(tr("Along"), m_reference);
         auto* sketch = new QComboBox(this);
         sketch->setObjectName(QStringLiteral("splitSketch"));
-        sketch->setToolTip(tr("The sketch whose curves the body is cut along. They are pulled "
-                              "straight through the body, and have to reach right across it."));
+        sketch->setToolTip(faces ? tr("The sketch whose curves the faces are divided along. They "
+                                      "are pulled straight through the body, and have to reach "
+                                      "right across the faces.")
+                                 : tr("The sketch whose curves the body is cut along. They are "
+                                      "pulled straight through the body, and have to reach "
+                                      "right across it."));
         connect(sketch, &QComboBox::activated, this, [this] { readFields(); });
         m_form->addRow(tr("Sketch"), sketch);
         auto* tool = new QComboBox(this);
@@ -893,7 +906,7 @@ FeaturePanel::FeaturePanel(FeatureKind kind, const document::Document* document,
     }
     if (copies(kind) || kind == FeatureKind::Plane || kind == FeatureKind::Axis ||
         kind == FeatureKind::MoveFace || kind == FeatureKind::Draft ||
-        kind == FeatureKind::SplitBody) {
+        kind == FeatureKind::SplitBody || kind == FeatureKind::SplitFace) {
         fillReferences();
         fillSources();
     }
@@ -989,7 +1002,8 @@ void FeaturePanel::fillReferences() {
     const bool mirror = m_feature.kind == FeatureKind::Mirror ||
                         m_feature.kind == FeatureKind::Plane ||
                         m_feature.kind == FeatureKind::Draft ||
-                        m_feature.kind == FeatureKind::SplitBody || twoPlanes;
+                        m_feature.kind == FeatureKind::SplitBody ||
+                        m_feature.kind == FeatureKind::SplitFace || twoPlanes;
     if (mirror) {
         m_reference->addItem(tr("XY Plane"), QStringLiteral("XY"));
         m_reference->addItem(tr("XZ Plane"), QStringLiteral("XZ"));
@@ -997,7 +1011,8 @@ void FeaturePanel::fillReferences() {
         // A plane can be placed against another construction plane too, and a body drafted
         // about one or split along one.
         if (m_feature.kind == FeatureKind::Plane || m_feature.kind == FeatureKind::Draft ||
-            m_feature.kind == FeatureKind::SplitBody || twoPlanes) {
+            m_feature.kind == FeatureKind::SplitBody ||
+            m_feature.kind == FeatureKind::SplitFace || twoPlanes) {
             addConstruction(m_reference, FeatureKind::Plane);
         }
     } else {
@@ -1526,7 +1541,8 @@ void FeaturePanel::setFeature(const document::Feature& feature) {
             fillReferences();
         }
     }
-    if (feature.kind == FeatureKind::Draft || feature.kind == FeatureKind::SplitBody) {
+    if (feature.kind == FeatureKind::Draft || feature.kind == FeatureKind::SplitBody ||
+        feature.kind == FeatureKind::SplitFace) {
         m_pickedName.clear();
         fillReferences();
     }
@@ -1884,6 +1900,10 @@ bool FeaturePanel::hasInput() const {
                !m_feature.reference.empty();
     case FeatureKind::SplitBody:
         return m_feature.body.isValid() &&
+               (!m_feature.reference.empty() || m_feature.sketch.isValid() ||
+                !m_feature.tools.empty());
+    case FeatureKind::SplitFace:
+        return m_feature.body.isValid() && !m_feature.faces.empty() &&
                (!m_feature.reference.empty() || m_feature.sketch.isValid() ||
                 !m_feature.tools.empty());
     case FeatureKind::Combine:
@@ -2329,7 +2349,8 @@ void FeaturePanel::readFields() {
         m_feature.turns = m_turns->value();
         m_feature.section = m_section->value();
     }
-    if (m_feature.kind == FeatureKind::Draft || m_feature.kind == FeatureKind::SplitBody) {
+    if (m_feature.kind == FeatureKind::Draft || m_feature.kind == FeatureKind::SplitBody ||
+        m_feature.kind == FeatureKind::SplitFace) {
         m_feature.reference = m_reference->currentData().toString().toStdString();
     }
     if (auto* with = findChild<QComboBox*>(QStringLiteral("splitWith"))) {
@@ -2606,6 +2627,20 @@ void FeaturePanel::updatePicked() {
             text += QLatin1Char(' ') +
                     tr("The faces around them grow to close the gap, as if what the faces "
                        "made, such as a fillet or a hole, had never been there.");
+        }
+        break;
+    }
+    case FeatureKind::SplitFace: {
+        const document::Body* body = m_document->findBody(m_feature.body);
+        if (body == nullptr || m_feature.faces.empty()) {
+            text = tr("Click the faces to divide in the 3D view, and choose what to divide them "
+                      "along. The body stays whole; draft or move part of a face after.");
+        } else {
+            const std::size_t count = m_feature.faces.size();
+            text = (count == 1 ? tr("1 face of %1 divided.")
+                               : tr("%1 faces of %2 divided.").arg(count))
+                       .arg(QString::fromStdString(body->name)) +
+                   QLatin1Char(' ') + tr("Shift-click picks more, or lets one go.");
         }
         break;
     }

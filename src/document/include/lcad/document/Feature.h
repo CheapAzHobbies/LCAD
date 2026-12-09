@@ -102,6 +102,9 @@ enum class FeatureKind {
     /// A new surface: every curve of `sketch`, open or closed, swept along the curves of
     /// `pathSketch`.
     SurfaceSweep,
+    /// Divides the faces `faces` of `body` where the curves of `sketch`, the surface `tools`,
+    /// or the plane `reference` cross them, as Split Body would cut it; the body stays whole.
+    SplitFace,
 };
 
 [[nodiscard]] const char* toString(FeatureKind kind);

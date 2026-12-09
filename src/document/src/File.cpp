@@ -618,7 +618,7 @@ nlohmann::ordered_json writeFeature(const Feature& feature) {
     if (((feature.kind == FeatureKind::Revolve || feature.kind == FeatureKind::SurfaceRevolve) &&
          !feature.reference.empty()) ||
         feature.kind == FeatureKind::MoveFace || feature.kind == FeatureKind::Draft ||
-        feature.kind == FeatureKind::SplitBody) {
+        feature.kind == FeatureKind::SplitBody || feature.kind == FeatureKind::SplitFace) {
         out["reference"] = feature.reference;
     }
     // A pull through all.
@@ -683,7 +683,8 @@ nlohmann::ordered_json writeFeature(const Feature& feature) {
         }
     }
     // A split with a surface or another body.
-    if (feature.kind == FeatureKind::SplitBody && !feature.tools.empty()) {
+    if ((feature.kind == FeatureKind::SplitBody || feature.kind == FeatureKind::SplitFace) &&
+        !feature.tools.empty()) {
         out["tools"] = ordered_json::array();
         for (const ObjectId tool : feature.tools) {
             out["tools"].push_back(tool.value);
@@ -824,7 +825,7 @@ Feature readFeature(const json& entry, const std::filesystem::path& path) {
     if (((feature.kind == FeatureKind::Revolve || feature.kind == FeatureKind::SurfaceRevolve) &&
          entry.contains("reference")) ||
         feature.kind == FeatureKind::MoveFace || feature.kind == FeatureKind::Draft ||
-        feature.kind == FeatureKind::SplitBody) {
+        feature.kind == FeatureKind::SplitBody || feature.kind == FeatureKind::SplitFace) {
         feature.reference = stringMember(entry, "reference", where, path);
     }
     if (feature.kind == FeatureKind::Pull && entry.contains("throughAll")) {
@@ -896,7 +897,8 @@ Feature readFeature(const json& entry, const std::filesystem::path& path) {
     }
     if (feature.kind == FeatureKind::Combine || feature.kind == FeatureKind::MoveBody ||
         feature.kind == FeatureKind::Stitch || feature.kind == FeatureKind::OffsetSurface ||
-        (feature.kind == FeatureKind::SplitBody && entry.contains("tools"))) {
+        ((feature.kind == FeatureKind::SplitBody || feature.kind == FeatureKind::SplitFace) &&
+         entry.contains("tools"))) {
         const json& tools = member(entry, "tools", where, path);
         if (!tools.is_array()) {
             damaged(path, "\"tools\" in " + where + " is not a list");

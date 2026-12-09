@@ -121,6 +121,7 @@ private slots:
     void aRibBracesACorner();
     void surfacesAreLoftedAndSwept();
     void aPlaneStandsAlongAPath();
+    void aFaceSplitsAlongAPlane();
     void measureGivesDistancesAndAngles();
     void sketchesFollowConstructionPlanesAndFaces();
     void holesAreDrilledAtSketchPoints();
@@ -1767,6 +1768,73 @@ void ModelingInterfaceTest::aPlaneStandsAlongAPath() {
     QCOMPARE(plane->findChild<QComboBox*>(QStringLiteral("planeKind"))->currentIndex(), 5);
     QCOMPARE(plane->feature().pathSketch, path);
     QVERIFY(nearly(plane->feature().pathPosition, 0.25));
+    QVERIFY(trigger(window, "edit.cancel"));
+    QTRY_VERIFY(panel(window) == nullptr);
+}
+
+void ModelingInterfaceTest::aFaceSplitsAlongAPlane() {
+    MainWindow window;
+    show(window);
+    drawPlate(window, 60.0, 40.0);
+    const ObjectId plate = pullPlate(window);
+    QTRY_VERIFY(panel(window) == nullptr);
+    const ObjectId body = bodyOf(window, plate).id;
+    lcad::document::Document& document = *window.document();
+    // A parting plane halfway up the plate.
+    lcad::document::Feature parting;
+    parting.kind = lcad::document::FeatureKind::Plane;
+    parting.reference = "XY";
+    parting.distance = 4.0;
+    const ObjectId plane = document.addFeature(parting);
+    // The faces that face the front.
+    const auto front = [&document, body] {
+        std::vector<int> found;
+        const lcad::kernel::NamedShape named = document.namedBody(body);
+        for (int i = 0; i < static_cast<int>(named.faceNames.size()); ++i) {
+            const auto flat = lcad::kernel::planeOfFace(
+                lcad::kernel::subShape(named.shape, lcad::kernel::SubShapeKind::Face, i));
+            if (flat.has_value() && flat->normal.y < -0.999) {
+                found.push_back(i);
+            }
+        }
+        return found;
+    };
+    QCOMPARE(front().size(), std::size_t{1});
+    window.viewport()->setStandardView(StandardView::Home);
+    window.viewport()->fitAll();
+    render(window);
+
+    // The front face selected first is the one divided.
+    window.viewport()->setSelectionFilter(lcad::viewport::SelectionFilter::Faces);
+    window.viewport()->setSelection({{body, SelectedItem::Kind::Face, front().front()}});
+    QVERIFY(trigger(window, "solid.splitFace"));
+    FeaturePanel* split = panel(window);
+    QVERIFY(split != nullptr);
+    QCOMPARE(split->feature().body, body);
+    QCOMPARE(split->feature().faces.size(), std::size_t{1});
+    auto* along = split->findChild<QComboBox*>(QStringLiteral("reference"));
+    QVERIFY(along != nullptr && along->isVisible());
+    const int index =
+        along->findData(QStringLiteral("plane:%1").arg(static_cast<qulonglong>(plane.value)));
+    QVERIFY(index >= 0);
+    split->setChoice(QStringLiteral("reference"), index);
+    QTRY_VERIFY2(split->errorText().isEmpty(), qPrintable(split->errorText()));
+    QTest::mouseClick(okButton(split), Qt::LeftButton);
+    QTRY_VERIFY(panel(window) == nullptr);
+    const ObjectId divided = document.features().back().id;
+    QCOMPARE(document.findFeature(divided)->kind, lcad::document::FeatureKind::SplitFace);
+    QVERIFY(document.featureError(divided).empty());
+    QCOMPARE(front().size(), std::size_t{2});
+    QCOMPARE(lcad::kernel::countTopology(document.findBody(body)->shape).solids, 1);
+    render(window);
+    keepFrame(window.grab().toImage(), "modeling-split-face");
+
+    // Edited again, it divides the same face along the same plane.
+    clickTimeline(window, divided, true);
+    split = panel(window);
+    QVERIFY(split != nullptr);
+    QCOMPARE(split->feature().faces.size(), std::size_t{1});
+    QCOMPARE(split->feature().reference, "plane:" + std::to_string(plane.value));
     QVERIFY(trigger(window, "edit.cancel"));
     QTRY_VERIFY(panel(window) == nullptr);
 }

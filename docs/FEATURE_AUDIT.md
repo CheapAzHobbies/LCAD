@@ -96,7 +96,7 @@ large project of its own. Both come after the gaps in mechanical modeling below.
 | Replace face | No | |
 | Split body along a plane | Have | Since 2026-11-12. |
 | Split body by a surface, a body, or a sketch | Have | Since 2026-12-09. |
-| Split face | No | |
+| Split face | Have | Since 2026-12-09: along a plane, a sketch, or a surface, the body left whole. |
 | Combine bodies as a command | Have | Since 2026-11-12. |
 | Move, copy bodies | Have | Since 2026-11-12, by distances and a turn about an axis. |
 | Scale bodies | Have | In Move/Copy Body, about the body's middle. |
@@ -198,5 +198,5 @@ large project of its own. Both come after the gaps in mechanical modeling below.
 7. **Surfaces:** surface pull, patch, stitch, and thicken. Done. Offsetting, lofting, and
    sweeping, done; surface trimming next, then the rest.
 8. **Against Fusion 360, 2026-12-09:** a loft to a face, pattern along a path, split by a
-   sketch or a surface, planes and axes through corners, a plane along a path, rib, and surface
-   loft and sweep. Done.
+   sketch or a surface, planes and axes through corners, a plane along a path, rib, split face,
+   and surface loft and sweep. Done.

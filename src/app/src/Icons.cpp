@@ -357,6 +357,13 @@ const QHash<QString, Drawing>& drawings() {
              i.line(12, 2, 12, 22);
              i.p.restore();
          }},
+        {QStringLiteral("split-face"),
+         [](const Ink& i) {
+             // A block whole, one face divided along a line, its upper part tinted.
+             i.fill({{4, 5}, {20, 5}, {20, 12}, {4, 12}});
+             i.poly({{4, 5}, {20, 5}, {20, 19}, {4, 19}});
+             i.line(4, 12, 20, 12);
+         }},
         {QStringLiteral("loft"),
          [](const Ink& i) {
              // A wide outline below, a narrow one above, and the solid between them.

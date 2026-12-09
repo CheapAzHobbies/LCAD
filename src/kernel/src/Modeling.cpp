@@ -13,6 +13,7 @@
 #include <BRepAlgoAPI_Cut.hxx>
 #include <BRepAlgoAPI_Defeaturing.hxx>
 #include <BRepAlgoAPI_Fuse.hxx>
+#include <BRepAlgoAPI_Section.hxx>
 #include <BRepAlgoAPI_Splitter.hxx>
 #include <BRepBuilderAPI_Copy.hxx>
 #include <BRepBuilderAPI_MakeFace.hxx>
@@ -1029,6 +1030,87 @@ NamedShape rib(const Plane& plane, const std::vector<OutlineCurve>& curves,
         NamedShape result = std::move(ways[chosen]);
         return result;
     });
+}
+
+NamedShape splitFaces(const NamedShape& body, const std::vector<int>& faces, const Shape& tool,
+                      const std::string& tag) {
+    if (body.shape.isNull()) {
+        throw std::invalid_argument("split faces: there is no body");
+    }
+    if (tool.isNull()) {
+        throw std::invalid_argument("split faces: there is nothing to split with");
+    }
+    return occt::guarded("split faces", [&] {
+        const TopoDS_Shape& shape = occt::unwrap(body.shape);
+        const TopTools_IndexedMapOfShape all = mapOf(shape, TopAbs_FACE);
+        BRep_Builder builder;
+        TopoDS_Compound targets;
+        builder.MakeCompound(targets);
+        for (int i = 1; i <= all.Extent(); ++i) {
+            if (faces.empty() || std::find(faces.begin(), faces.end(), i - 1) != faces.end()) {
+                builder.Add(targets, all(i));
+            }
+        }
+        for (const int index : faces) {
+            if (index < 0 || index >= all.Extent()) {
+                throw std::invalid_argument("split faces: there is no such face");
+            }
+        }
+        // Where the tool crosses them, as edges lying on them.
+        BRepAlgoAPI_Section section(targets, occt::unwrap(tool), Standard_False);
+        section.Approximation(Standard_True);
+        section.Build();
+        if (!section.IsDone() || section.HasErrors()) {
+            throw Error("split faces", "where it crosses the faces could not be found");
+        }
+        const TopoDS_Shape lines = section.Shape();
+        if (!TopExp_Explorer(lines, TopAbs_EDGE).More()) {
+            throw Error("split faces", "it does not cross the faces to split");
+        }
+        // Split along those edges, which divide the faces but leave the solid whole.
+        BRepAlgoAPI_Splitter splitter;
+        TopTools_ListOfShape arguments;
+        arguments.Append(shape);
+        TopTools_ListOfShape tools;
+        tools.Append(lines);
+        splitter.SetArguments(arguments);
+        splitter.SetTools(tools);
+        splitter.Build();
+        if (!splitter.IsDone() || splitter.HasErrors()) {
+            throw Error("split faces", "the faces could not be divided");
+        }
+        const TopoDS_Shape result = splitter.Shape();
+        if (mapOf(result, TopAbs_FACE).Extent() <= all.Extent()) {
+            throw Error("split faces", "it does not cross the faces to split from edge to edge, "
+                                       "so none is divided");
+        }
+        requireValid(result, "split faces");
+        FaceNamer namer(result);
+        namer.inherit(body, splitter);
+        return named(result, namer, tag);
+    });
+}
+
+NamedShape splitFaces(const NamedShape& body, const std::vector<int>& faces, const Plane& plane,
+                      const std::string& tag) {
+    if (body.shape.isNull()) {
+        throw std::invalid_argument("split faces: there is no body");
+    }
+    // A square of the plane wide enough to cross the whole body.
+    double reach = 1.0;
+    if (const auto box = boundingBox(body.shape)) {
+        const auto far = [&plane](double a, double b, double o) {
+            return std::max(std::abs(a - o), std::abs(b - o));
+        };
+        reach += std::hypot(far(box->min.x, box->max.x, plane.origin.x),
+                            far(box->min.y, box->max.y, plane.origin.y),
+                            far(box->min.z, box->max.z, plane.origin.z));
+    }
+    const Shape square = occt::guarded("split faces", [&] {
+        return occt::wrap(
+            BRepBuilderAPI_MakeFace(toOcct(plane), -reach, reach, -reach, reach).Face());
+    });
+    return splitFaces(body, faces, square, tag);
 }
 
 NamedShape splitBy(const NamedShape& body, const Shape& tool, const std::string& tag) {

@@ -162,6 +162,12 @@ afterwards); or **Surface or body** to cut with a surface, or the faces of anoth
 the body to cut, then the one to cut it with. The surface or body stays as it is. Each piece
 becomes a body of its own, and the features after it work on them as on any body.
 
+**Split Face** (beside it) divides the faces you click where a plane, the curves of a sketch, or
+a surface crosses them, chosen under **Split with** as for **Split Body**, and leaves the body
+whole. Each face is divided into pieces that can be picked on their own: split the sides of a
+part along its parting line with a plane, then **Draft** the faces above it one way and those
+below it the other.
+
 **Combine** joins other bodies to a body, cuts them out of it, or keeps only what they share:
 choose the body in the panel and click the others in the 3D view. They are used up, unless you
 check **Keep the bodies used**.

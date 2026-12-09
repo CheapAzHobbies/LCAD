@@ -2790,6 +2790,104 @@ TEST_CASE("A rib fills from a line of a sketch to a body", "[document][feature]"
     CHECK_FALSE(document.featureError(added).empty());
 }
 
+TEST_CASE("A face split in two, and half of it drafted", "[document][feature]") {
+    Bracket made;
+    drawOutline(made, 60.0, 40.0);
+    Document& document = made.document;
+    made.plate = document.addFeature(pullOf(made.outline, 8.0));
+    const ObjectId body = document.findFeature(made.plate)->body;
+    const double whole = 60.0 * 40.0 * 8.0;
+    // A parting line halfway up: a plane 4 above the XY plane.
+    Feature parting;
+    parting.kind = FeatureKind::Plane;
+    parting.reference = "XY";
+    parting.distance = 4.0;
+    const ObjectId plane = document.addFeature(parting);
+    // And a line across the top at x = 20.
+    const ObjectId across = document.addSketch("Across", lcad::kernel::planeXY());
+    lcad::sketch::Sketch line;
+    line.addLine({20.0, -10.0}, {20.0, 50.0});
+    document.setSketchGeometry(across, line, "Line");
+    // The faces of the plate facing `way`, by name, lowest first.
+    const auto facing = [&document, body](const lcad::kernel::Vector& way) {
+        const lcad::kernel::NamedShape named = document.namedBody(body);
+        std::vector<std::pair<double, std::string>> found;
+        for (std::size_t i = 0; i < named.faceNames.size(); ++i) {
+            const lcad::kernel::Shape face = lcad::kernel::subShape(
+                named.shape, lcad::kernel::SubShapeKind::Face, static_cast<int>(i));
+            const auto flat = lcad::kernel::planeOfFace(face);
+            if (flat.has_value() && flat->normal.x * way.x + flat->normal.y * way.y +
+                                            flat->normal.z * way.z >
+                                        0.999) {
+                found.emplace_back(lcad::kernel::boundingBox(face)->min.z, named.faceNames[i]);
+            }
+        }
+        std::sort(found.begin(), found.end());
+        std::vector<std::string> names;
+        for (const auto& [z, name] : found) {
+            names.push_back(name);
+        }
+        return names;
+    };
+    const std::vector<std::string> front = facing({0.0, -1.0, 0.0});
+    REQUIRE(front.size() == 1);
+
+    // The front split along the parting line: still one solid, the same size.
+    Feature split;
+    split.kind = FeatureKind::SplitFace;
+    split.body = body;
+    split.faces = front;
+    split.reference = "plane:" + std::to_string(plane.value);
+    const ObjectId divided = document.addFeature(split);
+    REQUIRE(document.featureError(divided).empty());
+    CHECK(lcad::kernel::countTopology(document.findBody(body)->shape).solids == 1);
+    CHECK_THAT(lcad::kernel::volume(document.findBody(body)->shape), WithinRel(whole, 1e-9));
+    const std::vector<std::string> halves = facing({0.0, -1.0, 0.0});
+    REQUIRE(halves.size() == 2);
+
+    // The upper half drafted 5 degrees about the parting line: a wedge 4 high, 60 long.
+    Feature draft;
+    draft.kind = FeatureKind::Draft;
+    draft.body = body;
+    draft.reference = split.reference;
+    draft.angle = 5.0;
+    draft.faces = {halves.back()};
+    const ObjectId drafted = document.addFeature(draft);
+    REQUIRE(document.featureError(drafted).empty());
+    const double wedge = 60.0 * 4.0 * 4.0 * std::tan(5.0 * pi / 180.0) / 2.0;
+    CHECK_THAT(std::abs(lcad::kernel::volume(document.findBody(body)->shape) - whole),
+               WithinRel(wedge, 1e-6));
+
+    // Saved and opened again, it splits the same way.
+    const lcad::test::TempDir directory;
+    const auto file = directory.file("split-face.lcad");
+    saveDocument(document, file);
+    const LoadedDocument loaded = loadDocument(file);
+    CHECK(loaded.warnings.empty());
+    CHECK(loaded.document->findFeature(divided)->kind == FeatureKind::SplitFace);
+    CHECK(loaded.document->findFeature(divided)->faces == front);
+    CHECK(loaded.document->featureError(drafted).empty());
+    document.undo();
+
+    // The top split along the line of the sketch instead.
+    split.faces = facing({0.0, 0.0, 1.0});
+    split.reference.clear();
+    split.sketch = across;
+    document.changeFeature(divided, split);
+    REQUIRE(document.featureError(divided).empty());
+    CHECK(facing({0.0, 0.0, 1.0}).size() == 2);
+
+    // A parting plane above the plate crosses nothing.
+    split.sketch = {};
+    split.reference = "plane:" + std::to_string(plane.value);
+    split.faces = front;
+    document.changeFeature(divided, split);
+    REQUIRE(document.featureError(divided).empty());
+    parting.distance = 20.0;
+    document.changeFeature(plane, parting);
+    CHECK_THAT(document.featureError(divided), ContainsSubstring("does not cross"));
+}
+
 TEST_CASE("Combine and move bodies", "[document][feature]") {
     Document document;
     // Two plates, the second over half of the first.

@@ -1180,6 +1180,15 @@ void MainWindow::defineCommands() {
         c.isEnabled = hasBody;
         m_commands->add(std::move(c));
 
+        c = make("solid.splitFace", tr("Split &Face"), modify,
+                 tr("Divide faces of a body along a plane, a sketch, or a surface, leaving the "
+                    "body whole"));
+        c.iconName = QStringLiteral("split-face");
+        c.aliases = {tr("split face"), tr("divide face"), tr("parting line")};
+        c.run = [this](bool) { startFeature(FeatureKind::SplitFace); };
+        c.isEnabled = hasBody;
+        m_commands->add(std::move(c));
+
         c = make("solid.combine", tr("Com&bine"), modify,
                  tr("Join bodies to a body, cut them out of it, or keep what they share"));
         c.iconName = QStringLiteral("combine");
@@ -2144,7 +2153,8 @@ void MainWindow::createTopBar() {
 
     QMenu* modifyMenu = m_menuBar->addMenu(tr("&Modify"));
     modifyMenu->addActions({action("solid.fillet"), action("solid.chamfer"), action("solid.shell"),
-                            action("solid.draft"), action("solid.split"), action("solid.combine"),
+                            action("solid.draft"), action("solid.split"),
+                            action("solid.splitFace"), action("solid.combine"),
                             action("solid.moveBody")});
     modifyMenu->addSeparator();
     modifyMenu->addActions({action("solid.offsetFace"), action("solid.moveFace"),
@@ -3845,6 +3855,7 @@ bool copiesFeatures(document::FeatureKind kind) {
 // Features whose input is faces of one body, clicked in the 3D view.
 bool picksFaces(document::FeatureKind kind) {
     return kind == document::FeatureKind::Shell || kind == document::FeatureKind::Draft ||
+           kind == document::FeatureKind::SplitFace ||
            kind == document::FeatureKind::Thread ||
            kind == document::FeatureKind::OffsetFace ||
            kind == document::FeatureKind::MoveFace || kind == document::FeatureKind::DeleteFace;
@@ -4680,7 +4691,9 @@ void MainWindow::acceptFeature() {
                 feature.kind == document::FeatureKind::Pipe ||
                 feature.kind == document::FeatureKind::PathPattern ||
                 feature.kind == document::FeatureKind::Rib ||
-                (feature.kind == document::FeatureKind::SplitBody && feature.sketch.isValid()) ||
+                ((feature.kind == document::FeatureKind::SplitBody ||
+                  feature.kind == document::FeatureKind::SplitFace) &&
+                 feature.sketch.isValid()) ||
                 feature.kind == document::FeatureKind::SurfacePull ||
                 feature.kind == document::FeatureKind::SurfaceRevolve ||
                 feature.kind == document::FeatureKind::SurfaceLoft ||
