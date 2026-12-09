@@ -847,8 +847,9 @@ public:
     SketchEditor* editor = nullptr;
     // The sketch being edited, and the camera to go back to when it is closed.
     document::ObjectId activeSketch;
-    // Whether the bodies' edges and corners are switched on for the Project tool.
-    bool projecting = false;
+    // Which tool the bodies can be clicked for: 1 for Project (their edges and corners), 2 for
+    // Intersect (their faces), 0 for neither.
+    int projecting = 0;
     std::optional<CameraState> cameraBeforeSketch;
     bool fitAfterSketch = false;
     SelectionFilter filter = SelectionFilter::FacesEdgesVertices;
@@ -1688,13 +1689,17 @@ public:
         }
         if (sketching()) {
             // While a sketch is open, clicks belong to the sketch. Only the Project tool has
-            // use for the bodies: their edges and corners are what it brings into the sketch.
+            // use for the bodies, their edges and corners being what it brings into the sketch;
+            // and Intersect, which brings in where the body clicked crosses its plane.
             if (editor->tool() == SketchTool::Project) {
                 for (const int mode : {AIS_Shape::SelectionMode(TopAbs_VERTEX),
                                        AIS_Shape::SelectionMode(TopAbs_EDGE)}) {
                     context->SetSelectionModeActive(object, mode, true,
                                                     AIS_SelectionModesConcurrency_Multiple);
                 }
+            } else if (editor->tool() == SketchTool::Intersect) {
+                context->SetSelectionModeActive(object, AIS_Shape::SelectionMode(TopAbs_FACE),
+                                                true, AIS_SelectionModesConcurrency_Multiple);
             }
             return;
         }
@@ -2201,8 +2206,11 @@ ViewportWidget::ViewportWidget(QWidget* parent)
     });
     // Whether bodies can be pointed at while a sketch is open depends on the sketch tool.
     connect(m_impl->editor, &SketchEditor::changed, this, [this] {
-        const bool projecting =
-            m_impl->sketching() && m_impl->editor->tool() == SketchTool::Project;
+        const int projecting =
+            !m_impl->sketching()                                 ? 0
+            : m_impl->editor->tool() == SketchTool::Project      ? 1
+            : m_impl->editor->tool() == SketchTool::Intersect    ? 2
+                                                                 : 0;
         if (projecting != m_impl->projecting && !m_impl->context.IsNull()) {
             m_impl->projecting = projecting;
             m_impl->context->ClearDetected(false);
@@ -3654,6 +3662,21 @@ void ViewportWidget::mousePressEvent(QMouseEvent* event) {
                 }
             }
             m_impl->editor->projectShape(kernel::Shape());
+            return;
+        }
+        if (m_impl->editor->tool() == SketchTool::Intersect) {
+            // The body under the pointer, where it crosses the sketch's plane.
+            for (const SelectedItem& item : itemsAt(event->position().toPoint())) {
+                const document::Body* body = m_impl->document->findBody(item.body);
+                if (body == nullptr || body->shape.isNull()) {
+                    continue;
+                }
+                const document::Instance* instance = m_impl->instanceAt(item.path);
+                m_impl->editor->intersectShape(kernel::placed(
+                    body->shape, instance != nullptr ? instance->placement : kernel::Placement{}));
+                return;
+            }
+            m_impl->editor->intersectShape(kernel::Shape());
             return;
         }
         m_impl->editor->mousePress(event->position(), event->modifiers());

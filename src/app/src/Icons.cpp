@@ -888,6 +888,15 @@ const QHash<QString, Drawing>& drawings() {
              i.p.setPen(QPen(i.accent, 1.8, Qt::SolidLine, Qt::RoundCap));
              i.line(7, 17, 17, 17);
          }},
+        {QStringLiteral("intersect"),
+         [](const Ink& i) {
+             // A sketch plane through an upright block, and the block's outline where it
+             // crosses, in the accent color.
+             i.poly({{3.5, 19.5}, {8, 12.5}, {20.5, 12.5}, {16, 19.5}});
+             i.poly({{9, 3}, {15, 3}, {15, 21}, {9, 21}}, false);
+             i.p.setPen(QPen(i.accent, 1.8, Qt::SolidLine, Qt::RoundCap));
+             i.poly({{8.5, 14.5}, {15.5, 14.5}, {14, 17.5}, {7, 17.5}});
+         }},
         {QStringLiteral("construction"),
          [](const Ink& i) {
              i.line(4.5, 19.5, 8, 16);

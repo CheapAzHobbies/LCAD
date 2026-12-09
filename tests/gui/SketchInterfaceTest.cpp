@@ -1230,6 +1230,7 @@ void SketchInterfaceTest::theSketchToolbarFitsAndDrawsInBothThemes() {
         {"mirrorButton",
          {QStringLiteral("sketch.circularPattern"), QStringLiteral("sketch.rectangularPattern")}},
         {"extendButton", {QStringLiteral("sketch.break")}},
+        {"projectButton", {QStringLiteral("sketch.intersect")}},
     };
     for (const auto& [name, ids] : variants) {
         auto* button = toolbar->findChild<QToolButton*>(QLatin1String(name));

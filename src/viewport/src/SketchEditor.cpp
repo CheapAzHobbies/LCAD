@@ -2,6 +2,7 @@
 
 #include <lcad/viewport/SketchEditor.h>
 
+#include <lcad/kernel/Modeling.h>
 #include <lcad/kernel/Plane.h>
 #include <lcad/viewport/ViewportWidget.h>
 
@@ -2592,6 +2593,7 @@ public:
             }
             break;
         case SketchTool::Project:
+        case SketchTool::Intersect:
             // The viewport knows what of a body is under the pointer, and hands it over.
             break;
         }
@@ -3654,7 +3656,8 @@ public:
                            tool != SketchTool::Fillet &&
                            tool != SketchTool::Chamfer &&
                            tool != SketchTool::Offset &&
-                           tool != SketchTool::Mirror && tool != SketchTool::Project;
+                           tool != SketchTool::Mirror && tool != SketchTool::Project &&
+                           tool != SketchTool::Intersect;
         // What a tool's click, or a dragged point, would land on.
         const auto drawSnap = [&](const Snap& snap) {
             const QPointF at = toWidget(snap.position);
@@ -4184,6 +4187,77 @@ bool SketchEditor::projectShape(const kernel::Shape& edgeOrVertex) {
     return true;
 }
 
+bool SketchEditor::intersectShape(const kernel::Shape& body) {
+    if (!isActive()) {
+        return false;
+    }
+    if (body.isNull()) {
+        emit message(tr("Click a body that crosses the sketch's plane to bring where it does "
+                        "into the sketch."));
+        return false;
+    }
+    const document::SketchItem* item = m_impl->item();
+    const kernel::Plane plane = m_impl->shownPlane(*item);
+    std::vector<kernel::Shape> edges;
+    try {
+        edges = kernel::crossingEdges(body, plane);
+    } catch (const std::exception&) {
+        emit message(tr("Where that body crosses the sketch's plane could not be found."));
+        return false;
+    }
+    if (edges.empty()) {
+        emit message(tr("That body does not cross the sketch's plane."));
+        return false;
+    }
+    sketch::Sketch g = geometry();
+    int made = 0;
+    int skipped = 0;
+    for (const kernel::Shape& edge : edges) {
+        const std::optional<kernel::PlaneCurve> curve = kernel::projectOnto(plane, edge);
+        if (!curve.has_value() || curve->kind == kernel::PlaneCurve::Kind::Point) {
+            ++skipped;
+            continue;
+        }
+        sketch::EntityId id = 0;
+        try {
+            switch (curve->kind) {
+            case kernel::PlaneCurve::Kind::Point:
+                break;
+            case kernel::PlaneCurve::Kind::Segment:
+                id = g.addLine({curve->u1, curve->v1}, {curve->u2, curve->v2});
+                break;
+            case kernel::PlaneCurve::Kind::Circle:
+                id = g.addCircle({curve->u1, curve->v1}, curve->radius);
+                break;
+            case kernel::PlaneCurve::Kind::Arc:
+                id = g.addArc({curve->u1, curve->v1}, {curve->u2, curve->v2},
+                              {curve->u3, curve->v3});
+                break;
+            }
+        } catch (const std::invalid_argument&) {
+            ++skipped;
+            continue;
+        }
+        if (id != 0) {
+            // Reference geometry: it stays where the body put it.
+            g.setFixed(id, true);
+            ++made;
+        }
+    }
+    if (made == 0) {
+        emit message(tr("Where that body crosses the sketch's plane cannot be drawn in a sketch "
+                        "yet: only lines, circles, and arcs can."));
+        return false;
+    }
+    m_impl->commit(std::move(g), tr("Intersect"));
+    if (skipped > 0) {
+        emit message(tr("%n curve(s) where it crosses could not be brought in: only lines, "
+                        "circles, and arcs can.",
+                        nullptr, skipped));
+    }
+    return true;
+}
+
 void SketchEditor::editDimension(sketch::ConstraintId dimension) {
     if (!isActive()) {
         return;
@@ -4351,6 +4425,8 @@ QString SketchEditor::hint() const {
         return tr("Mirror: click the line to mirror in");
     case SketchTool::Project:
         return tr("Project: click an edge or a corner of a body");
+    case SketchTool::Intersect:
+        return tr("Intersect: click a body that crosses the sketch's plane");
     }
     return {};
 }

@@ -2278,6 +2278,26 @@ NamedShape mirrored(const NamedShape& shape, const Plane& plane, const std::stri
     return copied(shape, placement, prefix, "mirror");
 }
 
+std::vector<Shape> crossingEdges(const Shape& shape, const Plane& plane) {
+    if (shape.isNull()) {
+        throw std::invalid_argument("crossing edges: there is no shape");
+    }
+    return occt::guarded("where it crosses the plane", [&] {
+        // Exact curves, not approximations: a plane across a cylinder gives a circle.
+        BRepAlgoAPI_Section section(occt::unwrap(shape), toOcct(plane), Standard_False);
+        section.Approximation(Standard_False);
+        section.Build();
+        if (!section.IsDone() || section.HasErrors()) {
+            throw Error("where it crosses the plane", "the crossing could not be found");
+        }
+        std::vector<Shape> edges;
+        for (TopExp_Explorer it(section.Shape(), TopAbs_EDGE); it.More(); it.Next()) {
+            edges.push_back(occt::wrap(it.Current()));
+        }
+        return edges;
+    });
+}
+
 double pathLength(const Shape& path) {
     if (path.isNull()) {
         throw std::invalid_argument("path length: there is no path");

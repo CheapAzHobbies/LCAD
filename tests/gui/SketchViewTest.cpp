@@ -123,6 +123,7 @@ private slots:
     void anOverConstrainingDimensionBecomesAReference();
     void offsetAndMirror();
     void projectBringsEdgesOfABodyIntoTheSketch();
+    void intersectBringsWhereABodyCrossesTheSketch();
     void aDimensionIsHorizontalOrVerticalByWhereItIsPut();
     void aBoxTakesThePointsInIt();
     void symbolsHangOutsideAndCanBeMoved();
@@ -2368,6 +2369,46 @@ void SketchViewTest::projectBringsEdgesOfABodyIntoTheSketch() {
     editor()->setSelection({lines[0].id});
     QVERIFY(editor()->deleteSelection());
     QVERIFY(curves(EntityKind::Line).empty());
+}
+
+void SketchViewTest::intersectBringsWhereABodyCrossesTheSketch() {
+    // A box from the origin to (100, 60, 40), and a sketch on the plane across its middle, where
+    // the sketch's x is the world's x and its y the world's z.
+    m_document->addBody("Box", lcad::kernel::makeBox(100.0, 60.0, 40.0));
+    lcad::kernel::Plane across = lcad::kernel::planeXZ();
+    across.origin = {0.0, 30.0, 0.0};
+    m_sketch = m_document->addSketch("Sketch 1", across);
+    QVERIFY(m_viewport->editSketch(m_sketch));
+    render();
+    QVERIFY(m_viewport->itemsAt(at(50.0, 20.0)).empty());
+
+    editor()->setTool(SketchTool::Intersect);
+    QVERIFY(!editor()->hint().isEmpty());
+    render();
+    QVERIFY(!m_viewport->itemsAt(at(50.0, 20.0)).empty());
+
+    // Anywhere on the box: the rectangle where it crosses the plane comes in, fixed.
+    click(at(50.0, 20.0));
+    const std::vector<Entity> lines = curves(EntityKind::Line);
+    QCOMPARE(lines.size(), std::size_t{4});
+    for (const Entity& line : lines) {
+        QVERIFY(line.fixed);
+    }
+    QCOMPARE(QString::fromStdString(m_document->undoLabel()), QStringLiteral("Intersect"));
+    QVERIFY(editor()->state().isFullyConstrained());
+    QCOMPARE(sketch().profiles().size(), std::size_t{1});
+    QVERIFY(qAbs(sketch().profiles()[0].area - 4000.0) < 1e-6);
+
+    // Nothing under the pointer: nothing comes in, and the tool says what it takes.
+    QSignalSpy messages(editor(), &SketchEditor::message);
+    QVERIFY(!editor()->intersectShape(lcad::kernel::Shape()));
+    QCOMPARE(messages.count(), 1);
+    QCOMPARE(curves(EntityKind::Line).size(), std::size_t{4});
+
+    // With the tool put away, the box cannot be pointed at any more.
+    editor()->setTool(SketchTool::Select);
+    render();
+    QVERIFY(m_viewport->itemsAt(at(50.0, 20.0)).empty());
 }
 
 // With the Dimension tool, a line takes one click: its dimension then follows the pointer, and

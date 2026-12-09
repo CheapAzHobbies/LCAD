@@ -369,6 +369,10 @@ struct HoleShape {
 [[nodiscard]] NamedShape mirrored(const NamedShape& shape, const Plane& plane,
                                   const std::string& prefix);
 
+/// The edges where a shape (a body, or a face) crosses a plane: lines, circles, and arcs where
+/// it is flat or round, and other curves elsewhere. Empty where it does not cross it.
+[[nodiscard]] std::vector<Shape> crossingEdges(const Shape& shape, const Plane& plane);
+
 /// The length of a path, in millimeters: the edges of `path` joined end to end, as for sweep().
 /// Throws kernel::Error if they do not join into one chain.
 [[nodiscard]] double pathLength(const Shape& path);

@@ -1962,6 +1962,14 @@ void MainWindow::defineSketchCommands() {
          "project",
          QKeySequence(Qt::Key_P),
          {tr("reference"), tr("include"), tr("use edge")}},
+        {SketchTool::Intersect,
+         "sketch.intersect",
+         tr("&Intersect"),
+         tr("Bring where a body crosses the sketch's plane into the sketch as reference "
+            "geometry"),
+         "intersect",
+         {},
+         {tr("section"), tr("cross section"), tr("intersection curve"), tr("slice outline")}},
     };
     for (const ToolEntry& entry : tools) {
         Command c = make(entry.id, entry.text, entry.description, entry.icon);
@@ -2209,7 +2217,7 @@ void MainWindow::createTopBar() {
     for (const char* id :
          {"sketch.trim", "sketch.extend", "sketch.break", "sketch.fillet", "sketch.chamfer",
           "sketch.offset", "sketch.mirror", "sketch.circularPattern", "sketch.rectangularPattern", "sketch.move",
-          "sketch.rotate", "sketch.scale", "sketch.project"}) {
+          "sketch.rotate", "sketch.scale", "sketch.project", "sketch.intersect"}) {
         sketchMenu->addAction(action(id));
     }
     sketchMenu->addSeparator();
@@ -2564,7 +2572,8 @@ void MainWindow::createSketchToolbar() {
     variants("mirrorButton", {"sketch.mirror", "sketch.circularPattern",
                               "sketch.rectangularPattern", "sketch.move", "sketch.rotate",
                               "sketch.scale"});
-    toolbar->addAction(action("sketch.project"));
+    // Project, and Intersect in the list beside it.
+    variants("projectButton", {"sketch.project", "sketch.intersect"});
     toolbar->addSeparator();
     toolbar->addAction(action("sketch.dimension"));
     // Each constraint has a button of its own while there is room. In a narrow window they

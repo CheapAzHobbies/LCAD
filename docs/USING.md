@@ -623,6 +623,7 @@ coincident with it), then add dimensions until nothing is blue.
 | Offset | O | Click a curve, which takes the whole outline it belongs to. Then click where the copy should go. |
 | Mirror | | Select what to mirror, choose Mirror, and click the line to mirror in. |
 | Project | P | Click an edge or a corner of a body. It comes into the sketch as reference geometry, in its own color, and does not move. |
+| Intersect | | In the list beside Project. Click a body that crosses the sketch's plane: the outline of where it does comes into the sketch as reference geometry, ready to draw on or pull. |
 
 Not there yet: tangent arcs in a chain of lines; patterns in a sketch; moving a dimension's
 value somewhere else; cutting, extending, or offsetting an ellipse or a spline, and

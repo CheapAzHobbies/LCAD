@@ -80,6 +80,9 @@ enum class SketchTool {
     Mirror,
     /// Click an edge or a corner of a body to bring it into the sketch as reference geometry.
     Project,
+    /// Click a body to bring where it crosses the sketch's plane into the sketch as reference
+    /// geometry.
+    Intersect,
 };
 
 /// Edits one sketch of a document inside a ViewportWidget.
@@ -178,6 +181,10 @@ public:
     /// be projected: anything but a straight edge, a circle or arc lying flat to the sketch,
     /// or a vertex.
     bool projectShape(const kernel::Shape& edgeOrVertex);
+    /// Brings where a body crosses the sketch's plane into the sketch as reference geometry,
+    /// fixed there: lines, circles, and arcs. Returns false if it does not cross the plane, or
+    /// none of where it does can be drawn in a sketch yet.
+    bool intersectShape(const kernel::Shape& body);
 
     // Typing a value in the view
 

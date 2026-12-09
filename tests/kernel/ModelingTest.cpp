@@ -519,6 +519,35 @@ TEST_CASE("Copies keep their faces' names, behind a prefix", "[kernel][modeling]
                     std::invalid_argument);
 }
 
+TEST_CASE("Where a body crosses a plane", "[kernel][modeling]") {
+    // A block 20 by 10 by 10, crossed halfway up: a rectangle of four lines.
+    const NamedShape block = plate(20.0, 10.0, 10.0);
+    const Plane halfway = makePlane({0.0, 0.0, 5.0}, {0.0, 0.0, 1.0}, {1.0, 0.0, 0.0});
+    const std::vector<Shape> rim = crossingEdges(block.shape, halfway);
+    REQUIRE(rim.size() == 4);
+    double around = 0.0;
+    for (const Shape& edge : rim) {
+        const auto flat = projectOnto(halfway, edge);
+        REQUIRE(flat.has_value());
+        CHECK(flat->kind == PlaneCurve::Kind::Segment);
+        around += std::hypot(flat->u2 - flat->u1, flat->v2 - flat->v1);
+    }
+    CHECK_THAT(around, WithinRel(60.0, 1e-9));
+    // A rod crossed square to it: a circle.
+    const Shape rod = makeCylinder(4.0, 10.0);
+    bool round = false;
+    for (const Shape& edge : crossingEdges(rod, halfway)) {
+        const auto flat = projectOnto(halfway, edge);
+        round = round || (flat.has_value() && (flat->kind == PlaneCurve::Kind::Circle ||
+                                               flat->kind == PlaneCurve::Kind::Arc) &&
+                          std::abs(flat->radius - 4.0) < 1e-9);
+    }
+    CHECK(round);
+    // Above it, nothing.
+    const Plane above = makePlane({0.0, 0.0, 50.0}, {0.0, 0.0, 1.0}, {1.0, 0.0, 0.0});
+    CHECK(crossingEdges(block.shape, above).empty());
+}
+
 TEST_CASE("Places along a path", "[kernel][modeling]") {
     // An L: 10 along X, then 10 along Y.
     const Shape l = makeCompound({makeSegment({0.0, 0.0, 0.0}, {10.0, 0.0, 0.0}),
