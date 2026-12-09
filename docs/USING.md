@@ -114,6 +114,14 @@ A surface is a body of faces that need not enclose anything: a sheet. Surfaces a
 - **Surface Revolve** turns every curve of a sketch, open or closed, about an axis into a
   surface: choose the sketch, the axis (a line of the sketch, which is left out, or an origin
   or construction axis), and the angle. A vase from its side profile, for instance.
+- **Surface Loft** goes through the curves of two sketches or more, in order: click the curves
+  of each sketch in the 3D view, or choose it under **Add**; a click on one already picked lets
+  it go, as does **Remove**. The curves of each sketch are joined end to end, and have to be all
+  open or all closed. Unlike **Loft**, the sketches need not be closed areas, and the result is
+  a sheet.
+- **Surface Sweep** moves every curve of a sketch, open or closed, along the curves of another
+  sketch, the path, which have to join end to end: choose the two sketches under **Curves** and
+  **Path**.
 - **Patch** fills closed areas of a sketch, clicked in the 3D view, with flat faces.
 - **Stitch** sews surfaces to a surface where their edges meet, closing gaps up to the size
   typed. Where they close all round, the result is a solid; otherwise it stays a surface. The
@@ -336,6 +344,13 @@ type the text, choose the sketch it goes on, the font, the **Height** of the let
 **Depth**, and where it starts (**Across** and **Up**, in the sketch, at the left of the line the
 letters stand on). As a new body, joined to a body to raise it, or with **Cut** and a negative
 depth to engrave it into a face.
+
+**Rib** (under **Create**) fills a thin wall from an open line of a sketch to a body, and joins
+it to the body: a gusset across the inside corner of a bracket, say. Draw the line on a plane
+through the body, usually through its middle, beside where the rib goes, with its ends near or
+touching the body. Choose the body and the sketch, and the **Thickness**, half on each side of the
+sketch's plane. The rib fills from the line toward the body, on whichever side reaches it;
+**Flip Direction** takes the other side, which is the larger one when both do.
 
 **Thread** cuts a 60° screw thread along the round face you click: the outside of a rod, or
 the inside of a hole. Choose a metric **Size**, M2 to M30, coarse or fine, for its pitch, or type

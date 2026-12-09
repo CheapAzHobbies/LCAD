@@ -1325,6 +1325,21 @@ kernel::NamedShape evaluate(const Feature& feature, const Document& document,
             const kernel::Plane neutral = planeNamed(feature.reference, body, document);
             return kernel::draft(body, faces, neutral, feature.angle * pi / 180.0, tag);
         }
+        case FeatureKind::Rib: {
+            const kernel::NamedShape& body = targetOf(feature, document, bodies);
+            const SketchItem* sketch = document.findSketch(feature.sketch);
+            if (sketch == nullptr) {
+                throw FeatureFailure("The sketch of its line is gone.");
+            }
+            const std::vector<kernel::OutlineCurve> curves = sketchCurves(*sketch);
+            if (curves.empty()) {
+                throw FeatureFailure("Its sketch, " + sketch->name + ", has no curves.");
+            }
+            if (!std::isfinite(feature.size) || feature.size <= 1e-6) {
+                throw FeatureFailure("Its thickness has to be more than zero.");
+            }
+            return kernel::rib(sketch->plane, curves, body, feature.size, feature.flipped, tag);
+        }
         case FeatureKind::SplitBody: {
             const kernel::NamedShape& body = targetOf(feature, document, bodies);
             if (feature.sketch.isValid()) {
@@ -1491,6 +1506,46 @@ kernel::NamedShape evaluate(const Feature& feature, const Document& document,
                 throw FeatureFailure("Its distance is zero.");
             }
             return kernel::pullSurface(sketch->plane, curves, from, to, tag);
+        }
+        case FeatureKind::SurfaceLoft: {
+            std::vector<std::vector<kernel::OutlineCurve>> chains;
+            for (const ObjectId id : sketchesOf(feature)) {
+                const SketchItem* sketch = document.findSketch(id);
+                if (sketch == nullptr) {
+                    throw FeatureFailure("A sketch it goes through is gone.");
+                }
+                chains.push_back(sketchCurves(*sketch));
+                if (chains.back().empty()) {
+                    throw FeatureFailure("Its sketch " + sketch->name + " has no curves.");
+                }
+            }
+            if (chains.size() < 2) {
+                throw FeatureFailure("A surface loft needs the curves of two sketches or more.");
+            }
+            return kernel::loftSurface(chains, tag);
+        }
+        case FeatureKind::SurfaceSweep: {
+            const SketchItem* sketch = document.findSketch(feature.sketch);
+            if (sketch == nullptr) {
+                throw FeatureFailure("The sketch it was made from is gone.");
+            }
+            const std::vector<kernel::OutlineCurve> curves = sketchCurves(*sketch);
+            if (curves.empty()) {
+                throw FeatureFailure("Its sketch, " + sketch->name + ", has no curves.");
+            }
+            const SketchItem* path = document.findSketch(feature.pathSketch);
+            if (path == nullptr) {
+                throw FeatureFailure("The sketch of its path is gone.");
+            }
+            if (path->id == sketch->id) {
+                throw FeatureFailure("Its path has to be another sketch than the curves it "
+                                     "sweeps.");
+            }
+            const kernel::Shape along = sketchShape(*path, SketchPart::Ordinary);
+            if (along.isNull()) {
+                throw FeatureFailure("Its path, " + path->name + ", has no curves.");
+            }
+            return kernel::sweepSurface(curves, along, tag);
         }
         case FeatureKind::SurfaceRevolve: {
             const SketchItem* sketch = document.findSketch(feature.sketch);

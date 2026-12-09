@@ -31,6 +31,8 @@
 #include <BRepOffsetAPI_MakePipe.hxx>
 #include <BRepOffsetAPI_MakePipeShell.hxx>
 #include <BRepAdaptor_CompCurve.hxx>
+#include <Bnd_Box.hxx>
+#include <BRepBndLib.hxx>
 #include <BRepLib_FindSurface.hxx>
 #include <Extrema_ExtPC.hxx>
 #include <GCPnts_AbscissaPoint.hxx>
@@ -915,6 +917,120 @@ NamedShape split(const NamedShape& body, const Plane& plane, const std::string& 
     });
 }
 
+namespace {
+TopoDS_Wire chainOf(const Shape& path, const char* operation);
+} // namespace
+
+NamedShape rib(const Plane& plane, const std::vector<OutlineCurve>& curves,
+               const NamedShape& body, double thickness, bool flipped, const std::string& tag) {
+    if (!std::isfinite(thickness) || thickness <= 1e-7) {
+        throw std::invalid_argument("rib: the thickness has to be more than zero");
+    }
+    if (curves.empty()) {
+        throw std::invalid_argument("rib: there is no line");
+    }
+    if (body.shape.isNull()) {
+        throw std::invalid_argument("rib: there is no body");
+    }
+    return occt::guarded("rib", [&] {
+        BRep_Builder builder;
+        TopoDS_Compound edges;
+        builder.MakeCompound(edges);
+        for (const OutlineCurve& curve : curves) {
+            builder.Add(edges, occt::unwrap(curve.edge));
+        }
+        const TopoDS_Wire line = chainOf(occt::wrap(edges), "rib");
+        const BRepAdaptor_CompCurve along(line, Standard_True);
+        const gp_Pnt start = along.Value(along.FirstParameter());
+        const gp_Pnt end = along.Value(along.LastParameter());
+        if (start.IsEqual(end, outlineTolerance)) {
+            throw Error("rib", "its line closes on itself. A rib is drawn with an open line");
+        }
+        const gp_Vec normal(plane.normal.x, plane.normal.y, plane.normal.z);
+        gp_Vec way = normal.Crossed(gp_Vec(start, end));
+        if (way.Magnitude() < 1e-9) {
+            throw Error("rib", "its line does not lie across its sketch's plane");
+        }
+        way.Normalize();
+        Bnd_Box box;
+        BRepBndLib::Add(occt::unwrap(body.shape), box);
+        double x0 = 0.0;
+        double y0 = 0.0;
+        double z0 = 0.0;
+        double x1 = 0.0;
+        double y1 = 0.0;
+        double z1 = 0.0;
+        box.Get(x0, y0, z0, x1, y1, z1);
+        const gp_Pnt middle((start.XYZ() + end.XYZ()) / 2.0);
+        const gp_Pnt center((x0 + x1) / 2.0, (y0 + y1) / 2.0, (z0 + z1) / 2.0);
+        const double far = gp_Pnt(x0, y0, z0).Distance(gp_Pnt(x1, y1, z1)) +
+                           middle.Distance(center) + start.Distance(end) + 10.0;
+        const auto point = [](const gp_Pnt& p) { return Point{p.X(), p.Y(), p.Z()}; };
+        const auto solids = [](const TopoDS_Shape& shape) {
+            int count = 0;
+            for (TopExp_Explorer it(shape, TopAbs_SOLID); it.More(); it.Next()) {
+                ++count;
+            }
+            return count;
+        };
+        const int bodySolids = solids(occt::unwrap(body.shape));
+        // The body with the rib that way, if it reaches the body that way: the part of the wall
+        // outside the body that runs along the line and grows into the body, not only touching
+        // it. The rest of the wall is beyond the body, or in a hole through it.
+        const auto attempt = [&](const gp_Vec& toward) -> std::optional<NamedShape> {
+            const gp_Pnt endOut = end.Translated(toward * far);
+            const gp_Pnt startOut = start.Translated(toward * far);
+            Region outline{curves, {}};
+            outline.outer.push_back({makeSegment(point(end), point(endOut)), "rib-end"});
+            outline.outer.push_back({makeSegment(point(endOut), point(startOut)), "rib-far"});
+            outline.outer.push_back({makeSegment(point(startOut), point(start)), "rib-start"});
+            const NamedShape slab =
+                pull(plane, {outline}, -thickness / 2.0, thickness / 2.0, tag);
+            NamedShape outside;
+            try {
+                outside = combine(slab, body, Combination::Cut);
+            } catch (const Error&) {
+                return std::nullopt;
+            }
+            NamedShape result = body;
+            bool reached = false;
+            for (const NamedShape& piece : separated(outside)) {
+                BRepExtrema_DistShapeShape toLine(occt::unwrap(piece.shape), line);
+                if (!toLine.IsDone() || toLine.Value() > 1e-6) {
+                    continue;
+                }
+                NamedShape joined = combine(result, piece, Combination::Join);
+                if (solids(occt::unwrap(joined.shape)) <= bodySolids) {
+                    result = std::move(joined);
+                    reached = true;
+                }
+            }
+            if (!reached) {
+                return std::nullopt;
+            }
+            return result;
+        };
+        // Either way it reaches; the one that fills less, the nearer gap, unless flipped.
+        std::vector<NamedShape> ways;
+        for (const gp_Vec& toward : {way, way.Reversed()}) {
+            if (auto made = attempt(toward)) {
+                ways.push_back(std::move(*made));
+            }
+        }
+        std::sort(ways.begin(), ways.end(), [](const NamedShape& a, const NamedShape& b) {
+            return solidVolume(occt::unwrap(a.shape)) < solidVolume(occt::unwrap(b.shape));
+        });
+        const std::size_t chosen = flipped ? 1 : 0;
+        if (chosen >= ways.size()) {
+            throw Error("rib", flipped ? "it does not reach the body the other way"
+                                       : "it does not reach the body. Draw its line beside "
+                                         "the body, on a plane through it");
+        }
+        NamedShape result = std::move(ways[chosen]);
+        return result;
+    });
+}
+
 NamedShape splitBy(const NamedShape& body, const Shape& tool, const std::string& tag) {
     if (body.shape.isNull()) {
         throw std::invalid_argument("split: there is no body");
@@ -1332,6 +1448,89 @@ NamedShape pullSurface(const Plane& plane, const std::vector<OutlineCurve>& curv
                 sewing.Add(it.Current());
                 made.emplace_back(it.Current(), tag + "/side/" + curve.name);
             }
+        }
+        sewing.Perform();
+        const TopoDS_Shape sewn = sewing.SewedShape();
+        FaceNamer namer(sewn);
+        for (const auto& [face, name] : made) {
+            namer.offer(sewing.IsModified(face) ? sewing.Modified(face) : face, name);
+        }
+        return named(sewn, namer, tag);
+    });
+}
+
+NamedShape loftSurface(const std::vector<std::vector<OutlineCurve>>& sections,
+                       const std::string& tag) {
+    if (sections.size() < 2) {
+        throw std::invalid_argument("loftSurface: it needs two chains of curves or more");
+    }
+    return occt::guarded("loft a surface", [&] {
+        BRepOffsetAPI_ThruSections maker(Standard_False, Standard_False, 1e-6);
+        maker.CheckCompatibility(Standard_True);
+        std::vector<TopoDS_Wire> wires;
+        std::optional<bool> closed;
+        for (const std::vector<OutlineCurve>& section : sections) {
+            if (section.empty()) {
+                throw Error("loft a surface", "one of its sections has no curves");
+            }
+            TopoDS_Compound curves;
+            BRep_Builder builder;
+            builder.MakeCompound(curves);
+            for (const OutlineCurve& curve : section) {
+                builder.Add(curves, occt::unwrap(curve.edge));
+            }
+            wires.push_back(chainOf(occt::wrap(curves), "loft a surface"));
+            const bool shut = BRep_Tool::IsClosed(wires.back());
+            if (closed.has_value() && *closed != shut) {
+                throw Error("loft a surface", "its sections have to be all open or all closed");
+            }
+            closed = shut;
+            maker.AddWire(wires.back());
+        }
+        const Handle(occt::Stoppable) stoppable = new occt::Stoppable();
+        maker.Build(stoppable->Start());
+        if (!maker.IsDone() || maker.Shape().IsNull()) {
+            throw Error("loft a surface", "the sections could not be joined into a surface");
+        }
+        const TopoDS_Shape sheet = maker.Shape();
+        requireValid(sheet, "loft a surface");
+        FaceNamer namer(sheet);
+        Region first;
+        first.outer = sections.front();
+        const TopTools_IndexedMapOfShape edges = mapOf(wires.front(), TopAbs_EDGE);
+        for (int i = 1; i <= edges.Extent(); ++i) {
+            namer.offerAll(maker.Generated(edges(i)),
+                           tag + "/side/" + curveNameOf(first, TopoDS::Edge(edges(i))));
+        }
+        return named(sheet, namer, tag);
+    });
+}
+
+NamedShape sweepSurface(const std::vector<OutlineCurve>& curves, const Shape& path,
+                        const std::string& tag) {
+    if (curves.empty()) {
+        throw Error("sweep a surface", "there are no curves to sweep");
+    }
+    if (path.isNull()) {
+        throw std::invalid_argument("sweepSurface: it needs a path");
+    }
+    return occt::guarded("sweep a surface", [&] {
+        const TopoDS_Wire spine = chainOf(path, "sweep a surface");
+        BRepBuilderAPI_Sewing sewing(outlineTolerance);
+        std::vector<std::pair<TopoDS_Shape, std::string>> made;
+        for (const OutlineCurve& curve : curves) {
+            BRepOffsetAPI_MakePipe pipe(spine, occt::unwrap(curve.edge));
+            pipe.Build();
+            if (!pipe.IsDone()) {
+                throw Error("sweep a surface", "a curve could not be swept along the path");
+            }
+            for (TopExp_Explorer it(pipe.Shape(), TopAbs_FACE); it.More(); it.Next()) {
+                sewing.Add(it.Current());
+                made.emplace_back(it.Current(), tag + "/side/" + curve.name);
+            }
+        }
+        if (made.empty()) {
+            throw Error("sweep a surface", "the curves make nothing along the path");
         }
         sewing.Perform();
         const TopoDS_Shape sewn = sewing.SewedShape();

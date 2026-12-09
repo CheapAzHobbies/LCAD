@@ -118,6 +118,8 @@ private slots:
     void aPatternGoesAlongAPath();
     void planesAndAxesGoThroughCorners();
     void aBodySplitsAlongASketchOrWithASurface();
+    void aRibBracesACorner();
+    void surfacesAreLoftedAndSwept();
     void measureGivesDistancesAndAngles();
     void sketchesFollowConstructionPlanesAndFaces();
     void holesAreDrilledAtSketchPoints();
@@ -1542,6 +1544,183 @@ void ModelingInterfaceTest::aBodySplitsAlongASketchOrWithASurface() {
     QCOMPARE(solids(), 2);
     render(window);
     keepFrame(window.grab().toImage(), "modeling-split-surface");
+}
+
+void ModelingInterfaceTest::aRibBracesACorner() {
+    MainWindow window;
+    show(window);
+    // An L: a base 40 by 20 by 5, and a wall 5 thick and 40 high at x = 0.
+    lcad::document::Document& document = *window.document();
+    const ObjectId baseSketch = document.addSketch("Base", lcad::kernel::planeXY());
+    lcad::sketch::Sketch base = document.findSketch(baseSketch)->geometry;
+    lcad::sketch::addRectangle(base, {0.0, 0.0}, {40.0, 20.0});
+    document.setSketchGeometry(baseSketch, base, "Draw");
+    lcad::document::Feature pull;
+    pull.kind = lcad::document::FeatureKind::Pull;
+    pull.sketch = baseSketch;
+    pull.distance = 5.0;
+    const ObjectId body = document.findFeature(document.addFeature(pull))->body;
+    const ObjectId wallSketch = document.addSketch("Wall", lcad::kernel::planeXY());
+    lcad::sketch::Sketch wall = document.findSketch(wallSketch)->geometry;
+    lcad::sketch::addRectangle(wall, {0.0, 0.0}, {5.0, 20.0});
+    document.setSketchGeometry(wallSketch, wall, "Draw");
+    pull.sketch = wallSketch;
+    pull.distance = 40.0;
+    pull.operation = lcad::document::Operation::Join;
+    pull.body = body;
+    document.addFeature(pull);
+    document.setSketchVisible(baseSketch, false);
+    document.setSketchVisible(wallSketch, false);
+    const double before = lcad::kernel::volume(document.findBody(body)->shape);
+    // A line across the inside corner, on the plane through the middle.
+    const ObjectId line = document.addSketch(
+        "Line", lcad::kernel::makePlane({0.0, 10.0, 0.0}, {0.0, -1.0, 0.0}, {1.0, 0.0, 0.0}));
+    lcad::sketch::Sketch across = document.findSketch(line)->geometry;
+    across.addLine({5.0, 30.0}, {30.0, 5.0});
+    document.setSketchGeometry(line, across, "Line");
+    window.viewport()->setStandardView(StandardView::Home);
+    window.viewport()->fitAll();
+    render(window);
+
+    window.viewport()->clearSelection();
+    QVERIFY(trigger(window, "solid.rib"));
+    FeaturePanel* rib = panel(window);
+    QVERIFY(rib != nullptr);
+    // The only body, and the sketch with no closed outline.
+    QCOMPARE(rib->feature().body, body);
+    QCOMPARE(rib->feature().sketch, line);
+    rib->setValue(QStringLiteral("size"), 4.0);
+    QTRY_VERIFY2(rib->errorText().isEmpty(), qPrintable(rib->errorText()));
+    // Flipped, it reaches nothing; flipped back, it fills the corner.
+    QTest::mouseClick(rib->findChild<QPushButton*>(QStringLiteral("flipRib")), Qt::LeftButton);
+    QTRY_VERIFY(rib->errorText().contains(QStringLiteral("does not reach")));
+    QVERIFY(!okButton(rib)->isEnabled());
+    QTest::mouseClick(rib->findChild<QPushButton*>(QStringLiteral("flipRib")), Qt::LeftButton);
+    QTRY_VERIFY2(rib->errorText().isEmpty(), qPrintable(rib->errorText()));
+    QTest::mouseClick(okButton(rib), Qt::LeftButton);
+    QTRY_VERIFY(panel(window) == nullptr);
+    const ObjectId added = document.features().back().id;
+    QCOMPARE(document.findFeature(added)->kind, lcad::document::FeatureKind::Rib);
+    QVERIFY(document.featureError(added).empty());
+    QVERIFY(nearly(lcad::kernel::volume(document.findBody(body)->shape),
+                   before + 25.0 * 25.0 / 2.0 * 4.0));
+    // The line has done its work.
+    QVERIFY(!document.findSketch(line)->visible);
+    render(window);
+    keepFrame(window.grab().toImage(), "modeling-rib");
+
+    // Edited again, it has the same line and thickness.
+    clickTimeline(window, added, true);
+    rib = panel(window);
+    QVERIFY(rib != nullptr);
+    QCOMPARE(rib->feature().sketch, line);
+    QCOMPARE(rib->feature().size, 4.0);
+    QVERIFY(trigger(window, "edit.cancel"));
+    QTRY_VERIFY(panel(window) == nullptr);
+}
+
+void ModelingInterfaceTest::surfacesAreLoftedAndSwept() {
+    MainWindow window;
+    show(window);
+    lcad::document::Document& document = *window.document();
+    // Lines along X, 0, 10, and 20 up, the middle one bowed out to y = 5.
+    const auto lineAt = [&document](double height, double bow, const std::string& name) {
+        const ObjectId id = document.addSketch(
+            name, lcad::kernel::makePlane({0.0, 0.0, height}, {0.0, 0.0, 1.0}, {1.0, 0.0, 0.0}));
+        lcad::sketch::Sketch s = document.findSketch(id)->geometry;
+        if (bow == 0.0) {
+            s.addLine({0.0, 0.0}, {20.0, 0.0});
+        } else {
+            s.addLine({0.0, 0.0}, {10.0, bow});
+            s.addLine({10.0, bow}, {20.0, 0.0});
+        }
+        document.setSketchGeometry(id, s, "Line");
+        return id;
+    };
+    const ObjectId bottom = lineAt(0.0, 0.0, "Bottom");
+    const ObjectId middle = lineAt(10.0, 5.0, "Middle");
+    const ObjectId top = lineAt(20.0, 0.0, "Top");
+    window.viewport()->setStandardView(StandardView::Home);
+    window.viewport()->fitAll();
+    render(window);
+
+    // The two sketches selected are where it starts.
+    window.viewport()->setSelection(
+        {{bottom, SelectedItem::Kind::Sketch, -1}, {top, SelectedItem::Kind::Sketch, -1}});
+    QVERIFY(trigger(window, "surface.loft"));
+    FeaturePanel* loft = panel(window);
+    QVERIFY(loft != nullptr);
+    QCOMPARE(lcad::document::sketchesOf(loft->feature()), (std::vector<ObjectId>{bottom, top}));
+    auto* through = loft->findChild<QListWidget*>(QStringLiteral("loftSketches"));
+    QVERIFY(through != nullptr);
+    QCOMPARE(through->count(), 2);
+    QTRY_VERIFY2(loft->errorText().isEmpty(), qPrintable(loft->errorText()));
+    // The top let go, the middle added from the list, and the top clicked in the 3D view.
+    through->setCurrentRow(1);
+    QTest::mouseClick(loft->findChild<QPushButton*>(QStringLiteral("removeSketch")),
+                      Qt::LeftButton);
+    QCOMPARE(lcad::document::sketchesOf(loft->feature()), (std::vector<ObjectId>{bottom}));
+    QVERIFY(!okButton(loft)->isEnabled());
+    auto* add = loft->findChild<QComboBox*>(QStringLiteral("addSketch"));
+    const int index = add->findText(QStringLiteral("Middle"));
+    QVERIFY(index > 0);
+    add->setCurrentIndex(index);
+    emit add->activated(index);
+    click(window, at(window, 5.0, 0.0, 20.0));
+    QCOMPARE(lcad::document::sketchesOf(loft->feature()),
+             (std::vector<ObjectId>{bottom, middle, top}));
+    QVERIFY(loft->findChild<QLabel*>(QStringLiteral("featureInput"))
+                ->text()
+                .contains(QStringLiteral("Bottom → Middle → Top")));
+    QTRY_VERIFY2(loft->errorText().isEmpty(), qPrintable(loft->errorText()));
+    render(window);
+    keepFrame(window.grab().toImage(), "modeling-surface-loft");
+    QTest::mouseClick(okButton(loft), Qt::LeftButton);
+    QTRY_VERIFY(panel(window) == nullptr);
+    const ObjectId lofted = document.features().back().id;
+    QCOMPARE(document.findFeature(lofted)->kind, lcad::document::FeatureKind::SurfaceLoft);
+    const ObjectId sheet = document.findFeature(lofted)->body;
+    QCOMPARE(lcad::kernel::countTopology(document.findBody(sheet)->shape).solids, 0);
+    // Wider than flat, for the bow in the middle.
+    QVERIFY(lcad::kernel::surfaceArea(document.findBody(sheet)->shape) > 400.0);
+    QVERIFY(!document.findSketch(middle)->visible);
+
+    // A line along Y, then the bottom line swept along it: a sheet 20 by 30.
+    const ObjectId along = document.addSketch("Along", lcad::kernel::planeXY());
+    lcad::sketch::Sketch path = document.findSketch(along)->geometry;
+    path.addLine({0.0, 0.0}, {0.0, 30.0});
+    document.setSketchGeometry(along, path, "Line");
+    window.viewport()->setSelection({{bottom, SelectedItem::Kind::Sketch, -1}});
+    QVERIFY(trigger(window, "surface.sweep"));
+    FeaturePanel* sweep = panel(window);
+    QVERIFY(sweep != nullptr);
+    QCOMPARE(sweep->feature().sketch, bottom);
+    // The path is the last sketch with no closed outline, and not the curves' own.
+    QCOMPARE(sweep->feature().pathSketch, along);
+    auto* curves = sweep->findChild<QComboBox*>(QStringLiteral("sweepSketch"));
+    QCOMPARE(sweep->findChild<QComboBox*>(QStringLiteral("sweepPath"))
+                 ->findData(QVariant::fromValue<qulonglong>(bottom.value)),
+             -1);
+    QTRY_VERIFY2(sweep->errorText().isEmpty(), qPrintable(sweep->errorText()));
+    QVERIFY(curves != nullptr);
+    QTest::mouseClick(okButton(sweep), Qt::LeftButton);
+    QTRY_VERIFY(panel(window) == nullptr);
+    const ObjectId swept = document.features().back().id;
+    QCOMPARE(document.findFeature(swept)->kind, lcad::document::FeatureKind::SurfaceSweep);
+    QVERIFY(nearly(lcad::kernel::surfaceArea(
+                       document.findBody(document.findFeature(swept)->body)->shape),
+                   600.0));
+    render(window);
+    keepFrame(window.grab().toImage(), "modeling-surface-sweep");
+
+    // Edited again, it has the same curves and path.
+    clickTimeline(window, swept, true);
+    sweep = panel(window);
+    QVERIFY(sweep != nullptr);
+    QCOMPARE(sweep->feature().sketch, bottom);
+    QCOMPARE(sweep->feature().pathSketch, along);
+    QVERIFY(trigger(window, "edit.cancel"));
+    QTRY_VERIFY(panel(window) == nullptr);
 }
 
 void ModelingInterfaceTest::planesAndAxesGoThroughCorners() {

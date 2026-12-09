@@ -93,6 +93,15 @@ enum class FeatureKind {
     /// Repeats features, or the whole body, along the curves of `pathSketch`: `count` in all,
     /// `spacing` apart along it, or spread over all of it with `fillPath`.
     PathPattern,
+    /// A wall `size` thick from the open line of `sketch` to `body`, half each side of the
+    /// sketch's plane, joined to the body; the other way if `flipped`.
+    Rib,
+    /// A new surface through all the curves of `sketch`, then of each of `sections`' sketches
+    /// in turn, each joined end to end: all open, or all closed.
+    SurfaceLoft,
+    /// A new surface: every curve of `sketch`, open or closed, swept along the curves of
+    /// `pathSketch`.
+    SurfaceSweep,
 };
 
 [[nodiscard]] const char* toString(FeatureKind kind);

@@ -1012,6 +1012,22 @@ void MainWindow::defineCommands() {
         c.isEnabled = hasSketch;
         m_commands->add(std::move(c));
 
+        c = make("surface.loft", tr("Surface &Loft"), create,
+                 tr("A surface through the curves of two sketches or more, open or closed"));
+        c.iconName = QStringLiteral("surface-loft");
+        c.aliases = {tr("loft surface"), tr("blend surface"), tr("skin"), tr("ruled surface")};
+        c.run = [this](bool) { startFeature(FeatureKind::SurfaceLoft); };
+        c.isEnabled = [this] { return document()->sketches().size() >= 2; };
+        m_commands->add(std::move(c));
+
+        c = make("surface.sweep", tr("Surface S&weep"), create,
+                 tr("Sweep every curve of a sketch, open or closed, along a path into a surface"));
+        c.iconName = QStringLiteral("surface-sweep");
+        c.aliases = {tr("sweep surface"), tr("surface along a path")};
+        c.run = [this](bool) { startFeature(FeatureKind::SurfaceSweep); };
+        c.isEnabled = [this] { return document()->sketches().size() >= 2; };
+        m_commands->add(std::move(c));
+
         c = make("surface.patch", tr("P&atch"), create,
                  tr("Fill closed areas of a sketch with flat faces, as a surface"));
         c.iconName = QStringLiteral("patch");
@@ -1145,6 +1161,14 @@ void MainWindow::defineCommands() {
         c.iconName = QStringLiteral("draft");
         c.aliases = {tr("taper faces"), tr("draft angle"), tr("tilt faces"), tr("mold")};
         c.run = [this](bool) { startFeature(FeatureKind::Draft); };
+        c.isEnabled = hasBody;
+        m_commands->add(std::move(c));
+
+        c = make("solid.rib", tr("R&ib"), create,
+                 tr("A thin wall from an open line of a sketch to a body, joined to it"));
+        c.iconName = QStringLiteral("rib");
+        c.aliases = {tr("rib"), tr("web"), tr("gusset"), tr("stiffener"), tr("brace")};
+        c.run = [this](bool) { startFeature(FeatureKind::Rib); };
         c.isEnabled = hasBody;
         m_commands->add(std::move(c));
 
@@ -2097,10 +2121,12 @@ void MainWindow::createTopBar() {
     QMenu* create = m_menuBar->addMenu(tr("&Create"));
     create->addActions({action("solid.pull"), action("solid.revolve"), action("solid.loft"),
                         action("solid.sweep"), action("solid.pipe"), action("solid.coil"),
-                        action("solid.hole"), action("solid.thread"), action("solid.text")});
+                        action("solid.hole"), action("solid.thread"), action("solid.text"),
+                        action("solid.rib")});
     QMenu* surfaces = create->addMenu(tr("S&urface"));
     surfaces->setObjectName(QStringLiteral("menu.surface"));
-    surfaces->addActions({action("surface.pull"), action("surface.revolve"), action("surface.patch"),
+    surfaces->addActions({action("surface.pull"), action("surface.revolve"), action("surface.loft"),
+                          action("surface.sweep"), action("surface.patch"),
                           action("surface.stitch"), action("surface.thicken"),
                           action("surface.offset")});
     QMenu* pattern = create->addMenu(tr("&Pattern"));
@@ -3893,7 +3919,11 @@ void MainWindow::startFeature(document::FeatureKind kind) {
     // there is.
     if (kind == document::FeatureKind::Combine || kind == document::FeatureKind::MoveBody ||
         kind == document::FeatureKind::Stitch || kind == document::FeatureKind::Thicken ||
-        kind == document::FeatureKind::OffsetSurface) {
+        kind == document::FeatureKind::OffsetSurface || kind == document::FeatureKind::Rib) {
+        // A rib's line is the sketch selected or just drawn.
+        if (kind == document::FeatureKind::Rib) {
+            seed.sketch = from;
+        }
         const std::vector<document::ObjectId> bodies = targetBodies();
         if (!bodies.empty()) {
             seed.body = bodies.front();
@@ -3921,6 +3951,29 @@ void MainWindow::startFeature(document::FeatureKind kind) {
         seed.size = 10.0;
         seed.distance = 1.0;
         seed.operation = document::Operation::NewBody;
+    }
+    if (kind == document::FeatureKind::SurfaceLoft) {
+        // The sketches selected, in the order they were selected.
+        std::vector<document::ObjectId> through;
+        for (const SelectedItem& item : picked) {
+            if (item.kind == SelectedItem::Kind::Sketch &&
+                std::find(through.begin(), through.end(), item.body) == through.end()) {
+                through.push_back(item.body);
+            }
+        }
+        if (through.empty() && from.isValid()) {
+            through.push_back(from);
+        }
+        for (std::size_t i = 0; i < through.size(); ++i) {
+            if (i == 0) {
+                seed.sketch = through[i];
+            } else {
+                seed.sections.push_back(document::LoftSection{through[i], {}, {}, {}});
+            }
+        }
+    }
+    if (kind == document::FeatureKind::SurfaceSweep) {
+        seed.sketch = from;
     }
     if (kind == document::FeatureKind::SurfacePull || kind == document::FeatureKind::SurfaceRevolve) {
         seed.sketch = from;
@@ -4019,7 +4072,9 @@ void MainWindow::startFeature(document::FeatureKind kind) {
                kind == document::FeatureKind::SurfacePull ||
                kind == document::FeatureKind::SurfaceRevolve ||
                kind == document::FeatureKind::OffsetSurface ||
-               kind == document::FeatureKind::Text) {
+               kind == document::FeatureKind::Text || kind == document::FeatureKind::Rib ||
+               kind == document::FeatureKind::SurfaceLoft ||
+               kind == document::FeatureKind::SurfaceSweep) {
         m_featurePanel->setFeature(seed);
         m_settingPicks = true;
         m_viewport->clearSelection();
@@ -4106,14 +4161,17 @@ bool MainWindow::editFeature(document::ObjectId id) {
         }
     } else if (copiesFeatures(feature.kind) || feature.kind == document::FeatureKind::Plane ||
                feature.kind == document::FeatureKind::Axis ||
-               feature.kind == document::FeatureKind::Hole) {
+               feature.kind == document::FeatureKind::Hole ||
+               feature.kind == document::FeatureKind::SurfaceLoft ||
+               feature.kind == document::FeatureKind::SurfaceSweep) {
         m_viewport->clearSelection();
     } else {
         // The edges or faces it works on, as far as the body still has them.
         const kernel::NamedShape body = document()->namedBody(feature.body);
         std::vector<SelectedItem> items;
         if (feature.kind == document::FeatureKind::Repair ||
-            feature.kind == document::FeatureKind::SplitBody) {
+            feature.kind == document::FeatureKind::SplitBody ||
+            feature.kind == document::FeatureKind::Rib) {
             items.push_back({feature.body, SelectedItem::Kind::Body, -1});
         } else if (picksFaces(feature.kind)) {
             for (const std::string& name : feature.faces) {
@@ -4153,12 +4211,13 @@ void MainWindow::openFeaturePanel(document::FeatureKind kind) {
         if (kind == document::FeatureKind::Repair || kind == document::FeatureKind::SplitBody ||
             kind == document::FeatureKind::Combine || kind == document::FeatureKind::MoveBody ||
             kind == document::FeatureKind::Stitch || kind == document::FeatureKind::Thicken ||
-        kind == document::FeatureKind::OffsetSurface) {
+            kind == document::FeatureKind::OffsetSurface || kind == document::FeatureKind::Rib) {
             filter = SelectionFilter::Bodies;
         } else if (picksFaces(kind) || kind == document::FeatureKind::Mirror) {
             filter = SelectionFilter::Faces;
         } else if (copiesFeatures(kind) || kind == document::FeatureKind::Hole ||
-                   kind == document::FeatureKind::Axis || kind == document::FeatureKind::Plane) {
+                   kind == document::FeatureKind::Axis || kind == document::FeatureKind::Plane ||
+                   kind == document::FeatureKind::SurfaceLoft) {
             // A plane at an angle turns about an edge.
             // A hole's sketch is picked by clicking it, which needs edges to be pickable; an
             // axis runs along an edge or a round face.
@@ -4318,6 +4377,20 @@ void MainWindow::takeFeaturePicks() {
         m_featurePanel->setProfiles(sketch, outlines);
         return;
     }
+    if (kind == document::FeatureKind::SurfaceLoft) {
+        // A sketch clicked is gone through next, or let go if it already is. The click is
+        // taken, so the next one starts afresh.
+        for (const SelectedItem& item : m_viewport->selection()) {
+            if (item.kind == SelectedItem::Kind::Sketch) {
+                m_featurePanel->setSketch(item.body);
+                break;
+            }
+        }
+        m_settingPicks = true;
+        m_viewport->clearSelection();
+        m_settingPicks = false;
+        return;
+    }
     if (kind == document::FeatureKind::Hole) {
         // A sketch clicked is where the holes go.
         for (const SelectedItem& item : m_viewport->selection()) {
@@ -4373,9 +4446,9 @@ void MainWindow::takeFeaturePicks() {
     if (kind == document::FeatureKind::Repair || kind == document::FeatureKind::SplitBody ||
         kind == document::FeatureKind::Combine || kind == document::FeatureKind::MoveBody ||
         kind == document::FeatureKind::Stitch || kind == document::FeatureKind::Thicken ||
-        kind == document::FeatureKind::OffsetSurface) {
-        // The body clicked is the one to repair, split, move, or thicken, or to combine with
-        // or sew on.
+        kind == document::FeatureKind::OffsetSurface || kind == document::FeatureKind::Rib) {
+        // The body clicked is the one to repair, split, move, or thicken, or to combine with,
+        // sew on, or brace with a rib.
         for (const SelectedItem& item : m_viewport->selection()) {
             m_featurePanel->setBody(item.body);
             break;
@@ -4606,9 +4679,12 @@ void MainWindow::acceptFeature() {
             if (usesProfiles(feature.kind) || feature.kind == document::FeatureKind::Hole ||
                 feature.kind == document::FeatureKind::Pipe ||
                 feature.kind == document::FeatureKind::PathPattern ||
+                feature.kind == document::FeatureKind::Rib ||
                 (feature.kind == document::FeatureKind::SplitBody && feature.sketch.isValid()) ||
                 feature.kind == document::FeatureKind::SurfacePull ||
-                feature.kind == document::FeatureKind::SurfaceRevolve) {
+                feature.kind == document::FeatureKind::SurfaceRevolve ||
+                feature.kind == document::FeatureKind::SurfaceLoft ||
+                feature.kind == document::FeatureKind::SurfaceSweep) {
                 // A loft's sections and the path of a sweep, a pipe, or a pattern too.
                 for (const document::ObjectId sketch : document::sketchesOf(feature)) {
                     document()->setSketchVisible(sketch, false);

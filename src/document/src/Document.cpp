@@ -52,7 +52,8 @@ bool makesBody(const Feature& feature) {
     // A surface is always a body of its own.
     if (feature.kind == FeatureKind::SurfacePull || feature.kind == FeatureKind::Patch ||
         feature.kind == FeatureKind::OffsetSurface ||
-        feature.kind == FeatureKind::SurfaceRevolve) {
+        feature.kind == FeatureKind::SurfaceRevolve || feature.kind == FeatureKind::SurfaceLoft ||
+        feature.kind == FeatureKind::SurfaceSweep) {
         return true;
     }
     return (feature.kind == FeatureKind::Pull || feature.kind == FeatureKind::Revolve ||
@@ -67,7 +68,8 @@ bool usesSketch(const Feature& feature) {
            feature.kind == FeatureKind::Hole || feature.kind == FeatureKind::Loft ||
            feature.kind == FeatureKind::Sweep || feature.kind == FeatureKind::SurfacePull ||
            feature.kind == FeatureKind::Patch || feature.kind == FeatureKind::SurfaceRevolve ||
-           feature.kind == FeatureKind::Text;
+           feature.kind == FeatureKind::Text || feature.kind == FeatureKind::Rib ||
+           feature.kind == FeatureKind::SurfaceLoft || feature.kind == FeatureKind::SurfaceSweep;
 }
 
 // Whether every sketch a feature is made from is in the document. `missing` is set to the
@@ -85,7 +87,8 @@ bool hasSketches(const Feature& feature, Find&& find, ObjectId& missing) {
     if (find(feature.sketch) == nullptr) {
         return false;
     }
-    if (feature.kind == FeatureKind::Sweep && find(feature.pathSketch) == nullptr) {
+    if ((feature.kind == FeatureKind::Sweep || feature.kind == FeatureKind::SurfaceSweep) &&
+        find(feature.pathSketch) == nullptr) {
         missing = feature.pathSketch;
         return false;
     }

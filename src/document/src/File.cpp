@@ -643,7 +643,7 @@ nlohmann::ordered_json writeFeature(const Feature& feature) {
         out["countersinkAngle"] = feature.countersinkAngle;
         out["flipped"] = feature.flipped;
     }
-    if (feature.kind == FeatureKind::Loft) {
+    if (feature.kind == FeatureKind::Loft || feature.kind == FeatureKind::SurfaceLoft) {
         out["sections"] = ordered_json::array();
         for (const LoftSection& section : feature.sections) {
             ordered_json s;
@@ -659,8 +659,11 @@ nlohmann::ordered_json writeFeature(const Feature& feature) {
         }
     }
     if (feature.kind == FeatureKind::Sweep || feature.kind == FeatureKind::Pipe ||
-        feature.kind == FeatureKind::PathPattern) {
+        feature.kind == FeatureKind::PathPattern || feature.kind == FeatureKind::SurfaceSweep) {
         out["pathSketch"] = feature.pathSketch.value;
+    }
+    if (feature.kind == FeatureKind::Rib) {
+        out["flipped"] = feature.flipped;
     }
     if (feature.kind == FeatureKind::PathPattern) {
         out["fillPath"] = feature.fillPath;
@@ -838,7 +841,7 @@ Feature readFeature(const json& entry, const std::filesystem::path& path) {
         feature.extentBody = ObjectId{idMember(entry, "extentBody", where, path)};
         feature.extentFace = stringMember(entry, "extentFace", where, path);
     }
-    if (feature.kind == FeatureKind::Loft) {
+    if (feature.kind == FeatureKind::Loft || feature.kind == FeatureKind::SurfaceLoft) {
         const json& sections = member(entry, "sections", where, path);
         if (!sections.is_array()) {
             damaged(path, "\"sections\" in " + where + " is not a list");
@@ -870,8 +873,11 @@ Feature readFeature(const json& entry, const std::filesystem::path& path) {
         }
     }
     if (feature.kind == FeatureKind::Sweep || feature.kind == FeatureKind::Pipe ||
-        feature.kind == FeatureKind::PathPattern) {
+        feature.kind == FeatureKind::PathPattern || feature.kind == FeatureKind::SurfaceSweep) {
         feature.pathSketch = ObjectId{idMember(entry, "pathSketch", where, path)};
+    }
+    if (feature.kind == FeatureKind::Rib) {
+        feature.flipped = boolMember(entry, "flipped", where, path);
     }
     if (feature.kind == FeatureKind::PathPattern) {
         feature.fillPath = boolMember(entry, "fillPath", where, path);

@@ -577,6 +577,32 @@ TEST_CASE("Copies go along a path, moved or turned as it turns", "[kernel][model
     CHECK_THROWS_AS(alongPath(original, apart, near, false, 5.0, false, "9"), Error);
 }
 
+TEST_CASE("A rib fills from an open line to the body", "[kernel][modeling]") {
+    // An L: a base 40 by 20 by 5, and a wall 5 thick and 40 high at x = 0.
+    const NamedShape base =
+        pull(planeXY(), {Region{rectangle(planeXY(), 0.0, 0.0, 40.0, 20.0), {}}}, 0.0, 5.0, "1");
+    const NamedShape wall =
+        pull(planeXY(), {Region{rectangle(planeXY(), 0.0, 0.0, 5.0, 20.0), {}}}, 0.0, 40.0, "2");
+    const NamedShape bracket = combine(base, wall, Combination::Join);
+    const double before = volume(bracket.shape);
+    // On the plane through the middle, y = 10: a line across the inside corner.
+    const Plane middle = makePlane({0.0, 10.0, 0.0}, {0.0, 1.0, 0.0}, {1.0, 0.0, 0.0});
+    const std::vector<OutlineCurve> line{
+        {makeSegment({5.0, 10.0, 30.0}, {30.0, 10.0, 5.0}), "1"}};
+    const NamedShape ribbed = rib(middle, line, bracket, 4.0, false, "3");
+    CHECK(countTopology(ribbed.shape).solids == 1);
+    // A triangle 25 by 25, 4 thick.
+    CHECK_THAT(volume(ribbed.shape), WithinRel(before + 25.0 * 25.0 / 2.0 * 4.0, 1e-6));
+    CHECK(findFace(ribbed, "3/side/1") >= 0);
+
+    // Flipped, it runs away from the body and reaches nothing.
+    CHECK_THROWS_AS(rib(middle, line, bracket, 4.0, true, "3"), Error);
+    // A closed line is no rib.
+    const std::vector<OutlineCurve> loop{{makeCircleEdge(middle, 20.0, -20.0, 3.0), "1"}};
+    CHECK_THROWS_AS(rib(middle, loop, bracket, 4.0, false, "3"), Error);
+    CHECK_THROWS_AS(rib(middle, line, bracket, 0.0, false, "3"), std::invalid_argument);
+}
+
 TEST_CASE("Edges and faces stand for axes", "[kernel][modeling]") {
     // A cylinder of radius 5 and height 10 standing at (20, 0, 0).
     const Shape rod = translated(makeCylinder(5.0, 10.0), 20.0, 0.0, 0.0);
@@ -964,6 +990,49 @@ TEST_CASE("Surfaces are pulled, patched, stitched, and thickened", "[kernel][mod
     CHECK(volume(thick.shape) > 400.0);
     CHECK(volume(thick.shape) < 700.0);
     CHECK(findFace(thick, "7/side/1") >= 0);
+}
+
+TEST_CASE("Surfaces are lofted and swept from open or closed curves", "[kernel][modeling]") {
+    const Plane up = makePlane({0.0, 0.0, 20.0}, {0.0, 0.0, 1.0}, {1.0, 0.0, 0.0});
+    // Two straight lines, one 20 above the other: a flat sheet 20 by 20.
+    const std::vector<OutlineCurve> low{{makeSegment({0.0, 0.0, 0.0}, {20.0, 0.0, 0.0}), "1"}};
+    const std::vector<OutlineCurve> high{{makeSegment({0.0, 0.0, 20.0}, {20.0, 0.0, 20.0}), "2"}};
+    const NamedShape sheet = loftSurface({low, high}, "5");
+    CHECK(countTopology(sheet.shape).solids == 0);
+    CHECK(countTopology(sheet.shape).faces == 1);
+    CHECK_THAT(surfaceArea(sheet.shape), WithinRel(400.0, 1e-6));
+    CHECK(findFace(sheet, "5/side/1") >= 0);
+    // Two circles: the side of a cylinder, open at both ends.
+    const std::vector<OutlineCurve> ring{{makeCircleEdge(planeXY(), 0.0, 0.0, 10.0), "1"}};
+    const std::vector<OutlineCurve> ringUp{{makeCircleEdge(up, 0.0, 0.0, 10.0), "2"}};
+    const NamedShape tube = loftSurface({ring, ringUp}, "6");
+    CHECK(countTopology(tube.shape).solids == 0);
+    CHECK_THAT(surfaceArea(tube.shape), WithinRel(2.0 * M_PI * 10.0 * 20.0, 1e-4));
+    // Open and closed do not mix; one chain is not enough.
+    CHECK_THROWS_AS(loftSurface({low, ringUp}, "6"), Error);
+    CHECK_THROWS_AS(loftSurface({low}, "6"), std::invalid_argument);
+    // Two lines that do not meet are not one chain.
+    const std::vector<OutlineCurve> apart{
+        {makeSegment({0.0, 0.0, 20.0}, {5.0, 0.0, 20.0}), "2"},
+        {makeSegment({10.0, 0.0, 20.0}, {20.0, 0.0, 20.0}), "3"}};
+    CHECK_THROWS_AS(loftSurface({low, apart}, "6"), Error);
+
+    // A line swept 20 up a path: a sheet 20 by 20, and a circle: the side of a cylinder.
+    const Shape path = makeSegment({0.0, 0.0, 0.0}, {0.0, 0.0, 20.0});
+    const NamedShape swept = sweepSurface(low, path, "7");
+    CHECK(countTopology(swept.shape).solids == 0);
+    CHECK_THAT(surfaceArea(swept.shape), WithinRel(400.0, 1e-6));
+    CHECK(findFace(swept, "7/side/1") >= 0);
+    CHECK_THAT(surfaceArea(sweepSurface(ring, path, "8").shape),
+               WithinRel(2.0 * M_PI * 10.0 * 20.0, 1e-4));
+    // An L of two lines swept along an L of a path: four faces, sewn at the corners.
+    const std::vector<OutlineCurve> l{{makeSegment({0.0, 0.0, 0.0}, {10.0, 0.0, 0.0}), "1"},
+                                      {makeSegment({10.0, 0.0, 0.0}, {10.0, 5.0, 0.0}), "2"}};
+    const Shape bent = makeCompound({makeSegment({0.0, 0.0, 0.0}, {0.0, 0.0, 20.0}),
+                                    makeSegment({0.0, 0.0, 20.0}, {0.0, -30.0, 20.0})});
+    const NamedShape channel = sweepSurface(l, bent, "9");
+    CHECK(countTopology(channel.shape).faces == 4);
+    CHECK_THROWS_AS(sweepSurface({}, path, "9"), Error);
 }
 
 TEST_CASE("A chamfer of two distances", "[kernel][modeling]") {

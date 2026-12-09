@@ -93,6 +93,12 @@ QString featureKindName(FeatureKind kind) {
         return FeaturePanel::tr("Circular Pattern");
     case FeatureKind::PathPattern:
         return FeaturePanel::tr("Pattern on Path");
+    case FeatureKind::Rib:
+        return FeaturePanel::tr("Rib");
+    case FeatureKind::SurfaceLoft:
+        return FeaturePanel::tr("Surface Loft");
+    case FeatureKind::SurfaceSweep:
+        return FeaturePanel::tr("Surface Sweep");
     case FeatureKind::Plane:
         return FeaturePanel::tr("Plane");
     case FeatureKind::Hole:
@@ -288,11 +294,14 @@ FeaturePanel::FeaturePanel(FeatureKind kind, const document::Document* document,
         fillBodies();
         fillSketches();
     }
-    if (kind == FeatureKind::Repair || kind == FeatureKind::SplitBody) {
+    if (kind == FeatureKind::Repair || kind == FeatureKind::SplitBody ||
+        kind == FeatureKind::Rib) {
         m_body = new QComboBox(this);
         m_body->setObjectName(QStringLiteral("body"));
-        m_body->setToolTip(kind == FeatureKind::Repair
-                               ? tr("The body to repair.")
+        m_body->setToolTip(kind == FeatureKind::Repair ? tr("The body to repair.")
+                           : kind == FeatureKind::Rib
+                               ? tr("The body the rib grows from, and is joined to. Click a "
+                                    "body in the 3D view to pick it.")
                                : tr("The body to cut in two. Click a body in the 3D view to "
                                     "pick it."));
         connect(m_body, &QComboBox::activated, this, [this] { readFields(); });
@@ -600,6 +609,71 @@ FeaturePanel::FeaturePanel(FeatureKind kind, const document::Document* document,
         m_angle->setToolTip(tr("The angle they are spread over. At 360° they go evenly all "
                                "the way round."));
         break;
+    case FeatureKind::SurfaceLoft: {
+        auto* through = new QListWidget(this);
+        through->setObjectName(QStringLiteral("loftSketches"));
+        through->setMaximumHeight(120);
+        through->setToolTip(tr("The sketches it goes through, in order. All the curves of each "
+                               "are joined end to end."));
+        m_form->addRow(tr("Through"), through);
+        auto* add = new QComboBox(this);
+        add->setObjectName(QStringLiteral("addSketch"));
+        add->setToolTip(tr("A sketch to go through after the others."));
+        connect(add, &QComboBox::activated, this, [this, add](int index) {
+            if (index > 0) {
+                setSketch(document::ObjectId{add->itemData(index).toULongLong()});
+            }
+        });
+        m_form->addRow(tr("Add"), add);
+        auto* remove = new QPushButton(tr("Remove"), this);
+        remove->setObjectName(QStringLiteral("removeSketch"));
+        remove->setToolTip(tr("Stop going through the sketch chosen in the list, or else the "
+                              "last."));
+        connect(remove, &QPushButton::clicked, this, [this, through] {
+            const int row = through->currentRow() >= 0 ? through->currentRow()
+                                                         : through->count() - 1;
+            if (row >= 0) {
+                setSketch(
+                    document::ObjectId{through->item(row)->data(Qt::UserRole).toULongLong()});
+            }
+        });
+        m_form->addRow(QString(), remove);
+        break;
+    }
+    case FeatureKind::SurfaceSweep: {
+        auto* curves = new QComboBox(this);
+        curves->setObjectName(QStringLiteral("sweepSketch"));
+        curves->setToolTip(tr("The sketch whose curves are swept, open or closed."));
+        connect(curves, &QComboBox::activated, this, [this] { readFields(); });
+        m_form->addRow(tr("Curves"), curves);
+        auto* along = new QComboBox(this);
+        along->setObjectName(QStringLiteral("sweepPath"));
+        along->setToolTip(tr("The sketch whose curves they go along. They have to join end to "
+                             "end, and usually start on the curves swept."));
+        connect(along, &QComboBox::activated, this, [this] { readFields(); });
+        m_form->addRow(tr("Path"), along);
+        break;
+    }
+    case FeatureKind::Rib: {
+        auto* line = new QComboBox(this);
+        line->setObjectName(QStringLiteral("ribSketch"));
+        line->setToolTip(tr("The sketch with the rib's line: an open line beside the body, "
+                            "usually on a plane through its middle."));
+        connect(line, &QComboBox::activated, this, [this] { readFields(); });
+        m_form->addRow(tr("Line"), line);
+        m_size = addField(QStringLiteral("size"), tr("Thickness"), 0.0, largestInput, tr(" mm"));
+        m_size->setValue(2.0);
+        m_size->setToolTip(tr("How thick the rib is, half each side of the sketch's plane."));
+        auto* flip = new QPushButton(tr("Flip Direction"), this);
+        flip->setObjectName(QStringLiteral("flipRib"));
+        flip->setToolTip(tr("Fill toward the body the other way from the line."));
+        connect(flip, &QPushButton::clicked, this, [this] {
+            m_feature.flipped = !m_feature.flipped;
+            readFields();
+        });
+        m_form->addRow(QString(), flip);
+        break;
+    }
     case FeatureKind::PathPattern: {
         m_path = new QComboBox(this);
         m_path->setObjectName(QStringLiteral("path"));
@@ -1253,6 +1327,23 @@ void FeaturePanel::togglePoint(document::ObjectId sketch, sketch::EntityId point
 }
 
 void FeaturePanel::setSketch(document::ObjectId sketch) {
+    if (m_feature.kind == FeatureKind::SurfaceLoft) {
+        // A sketch not yet gone through is added at the end; one that is, is let go.
+        std::vector<document::ObjectId> order = document::sketchesOf(m_feature);
+        const auto found = std::find(order.begin(), order.end(), sketch);
+        if (found != order.end()) {
+            order.erase(found);
+        } else if (m_document->findSketch(sketch) != nullptr) {
+            order.push_back(sketch);
+        }
+        m_feature.sketch = order.empty() ? document::ObjectId{} : order.front();
+        m_feature.sections.clear();
+        for (std::size_t i = 1; i < order.size(); ++i) {
+            m_feature.sections.push_back(document::LoftSection{order[i], {}, {}, {}});
+        }
+        readFields();
+        return;
+    }
     if (m_sketch == nullptr) {
         return;
     }
@@ -1477,11 +1568,18 @@ void FeaturePanel::setFeature(const document::Feature& feature) {
         m_turns->setValue(feature.turns);
         m_section->setValue(feature.section);
     }
-    if (feature.kind == FeatureKind::Repair || feature.kind == FeatureKind::SplitBody) {
+    if (feature.kind == FeatureKind::Repair || feature.kind == FeatureKind::SplitBody ||
+        feature.kind == FeatureKind::Rib) {
         fillBodies();
         const int index = m_body->findData(QVariant::fromValue<qulonglong>(feature.body.value));
         if (index >= 0) {
             m_body->setCurrentIndex(index);
+        }
+    }
+    for (const char* name : {"ribSketch", "sweepSketch", "sweepPath"}) {
+        // Emptied, so the feature's own sketch is chosen when it is filled again.
+        if (auto* box = findChild<QComboBox*>(QString::fromLatin1(name))) {
+            box->clear();
         }
     }
     if (feature.kind == FeatureKind::Plane || feature.kind == FeatureKind::Axis) {
@@ -1655,6 +1753,7 @@ void FeaturePanel::setFaces(document::ObjectId body, const std::vector<std::stri
 void FeaturePanel::setBody(document::ObjectId body) {
     if (m_body == nullptr ||
         (m_feature.kind != FeatureKind::Repair && m_feature.kind != FeatureKind::SplitBody &&
+         m_feature.kind != FeatureKind::Rib &&
          m_feature.kind != FeatureKind::Combine && m_feature.kind != FeatureKind::MoveBody &&
          m_feature.kind != FeatureKind::Stitch && m_feature.kind != FeatureKind::Thicken &&
          m_feature.kind != FeatureKind::OffsetSurface)) {
@@ -1701,7 +1800,6 @@ void FeaturePanel::readSplit(QComboBox* with) {
     const int mode = with->currentData().toInt();
     auto* sketch = findChild<QComboBox*>(QStringLiteral("splitSketch"));
     auto* tool = findChild<QComboBox*>(QStringLiteral("splitTool"));
-    // Any sketch with curves; any other body.
     // Any sketch with curves. The likeliest is the last drawn with no closed outline: a line
     // across the body.
     std::vector<std::pair<QString, qulonglong>> sketches;
@@ -1800,6 +1898,12 @@ bool FeaturePanel::hasInput() const {
         return m_feature.body.isValid() && !m_feature.reference.empty();
     case FeatureKind::PathPattern:
         return m_feature.body.isValid() && m_feature.pathSketch.isValid();
+    case FeatureKind::Rib:
+        return m_feature.body.isValid() && m_feature.sketch.isValid();
+    case FeatureKind::SurfaceLoft:
+        return m_feature.sketch.isValid() && !m_feature.sections.empty();
+    case FeatureKind::SurfaceSweep:
+        return m_feature.sketch.isValid() && m_feature.pathSketch.isValid();
     case FeatureKind::Plane:
         if (m_feature.planeKind == document::PlaneKind::ThreePoints) {
             return !m_feature.reference3.empty() && !m_feature.reference2.empty() &&
@@ -2045,9 +2149,81 @@ void FeaturePanel::readFields() {
     if (m_feature.kind == FeatureKind::MoveFace) {
         m_feature.reference = m_reference->currentData().toString().toStdString();
     }
-    if (m_feature.kind == FeatureKind::Repair || m_feature.kind == FeatureKind::SplitBody) {
+    if (m_feature.kind == FeatureKind::Repair || m_feature.kind == FeatureKind::SplitBody ||
+        m_feature.kind == FeatureKind::Rib) {
         m_feature.body =
             document::ObjectId{m_body->count() > 0 ? m_body->currentData().toULongLong() : 0};
+    }
+    if (auto* through = findChild<QListWidget*>(QStringLiteral("loftSketches"))) {
+        // The sketches gone through, in order; the others, to add.
+        const std::vector<document::ObjectId> order = document::sketchesOf(m_feature);
+        const QSignalBlocker blocker(through);
+        through->clear();
+        for (const document::ObjectId id : order) {
+            if (const document::SketchItem* item = m_document->findSketch(id)) {
+                auto* row = new QListWidgetItem(QString::fromStdString(item->name), through);
+                row->setData(Qt::UserRole, QVariant::fromValue<qulonglong>(id.value));
+            }
+        }
+        auto* add = findChild<QComboBox*>(QStringLiteral("addSketch"));
+        const QSignalBlocker addBlocker(add);
+        add->clear();
+        add->addItem(tr("Add a sketch…"), QVariant::fromValue<qulonglong>(0));
+        for (const document::SketchItem& item : m_document->sketches()) {
+            if (!item.geometry.entities().empty() &&
+                std::find(order.begin(), order.end(), item.id) == order.end()) {
+                add->addItem(QString::fromStdString(item.name),
+                             QVariant::fromValue<qulonglong>(item.id.value));
+            }
+        }
+        add->setCurrentIndex(0);
+        m_feature.operation = Operation::NewBody;
+    }
+    if (auto* curves = findChild<QComboBox*>(QStringLiteral("sweepSketch"))) {
+        // Any sketch with curves; the path, any other, likeliest the last with no closed outline.
+        std::vector<std::pair<QString, qulonglong>> sketches;
+        for (const document::SketchItem& item : m_document->sketches()) {
+            if (!item.geometry.entities().empty()) {
+                sketches.emplace_back(QString::fromStdString(item.name), item.id.value);
+            }
+        }
+        refill(curves, sketches,
+               m_feature.sketch.isValid() || sketches.empty() ? m_feature.sketch.value
+                                                               : sketches.front().second);
+        m_feature.sketch =
+            document::ObjectId{curves->count() > 0 ? curves->currentData().toULongLong() : 0};
+        std::vector<std::pair<QString, qulonglong>> paths;
+        qulonglong likeliest = m_feature.pathSketch.value;
+        for (const document::SketchItem& item : m_document->sketches()) {
+            if (!item.geometry.entities().empty() && item.id != m_feature.sketch) {
+                paths.emplace_back(QString::fromStdString(item.name), item.id.value);
+                if (!m_feature.pathSketch.isValid() && item.geometry.profiles().empty()) {
+                    likeliest = item.id.value;
+                }
+            }
+        }
+        auto* along = findChild<QComboBox*>(QStringLiteral("sweepPath"));
+        refill(along, paths, likeliest);
+        m_feature.pathSketch =
+            document::ObjectId{along->count() > 0 ? along->currentData().toULongLong() : 0};
+        m_feature.operation = Operation::NewBody;
+    }
+    if (auto* line = findChild<QComboBox*>(QStringLiteral("ribSketch"))) {
+        // Any sketch with curves; the likeliest, the last drawn with no closed outline.
+        std::vector<std::pair<QString, qulonglong>> sketches;
+        qulonglong likeliest = m_feature.sketch.value;
+        for (const document::SketchItem& item : m_document->sketches()) {
+            if (!item.geometry.entities().empty()) {
+                sketches.emplace_back(QString::fromStdString(item.name), item.id.value);
+                if (!m_feature.sketch.isValid() && item.geometry.profiles().empty()) {
+                    likeliest = item.id.value;
+                }
+            }
+        }
+        refill(line, sketches, likeliest);
+        m_feature.sketch =
+            document::ObjectId{line->count() > 0 ? line->currentData().toULongLong() : 0};
+        m_feature.operation = Operation::Join;
     }
     if (m_tools != nullptr) {
         m_feature.tools.clear();
@@ -2445,6 +2621,34 @@ void FeaturePanel::updatePicked() {
                    ? tr("Click the cylindrical face to thread in the 3D view: the outside of a "
                         "rod, or the inside of a hole.")
                    : tr("The thread runs all along the face clicked.");
+        break;
+    case FeatureKind::SurfaceLoft: {
+        QStringList names;
+        for (const document::ObjectId id : document::sketchesOf(m_feature)) {
+            if (const document::SketchItem* sketch = m_document->findSketch(id)) {
+                names.push_back(QString::fromStdString(sketch->name));
+            }
+        }
+        if (names.isEmpty()) {
+            text = tr("Click the curves of a sketch in the 3D view, then those of another, open "
+                      "or closed. The surface goes through them in the order they are clicked.");
+        } else if (names.size() == 1) {
+            text = tr("Through %1. Click the curves of another sketch to go on to them.")
+                       .arg(names.front());
+        } else {
+            text = tr("Through %1, in that order. Click another sketch to go on to it, or a "
+                      "picked one to let it go.")
+                       .arg(names.join(QStringLiteral(" → ")));
+        }
+        break;
+    }
+    case FeatureKind::SurfaceSweep:
+        text = tr("Choose the sketch whose curves are swept, open or closed, and the sketch of "
+                  "the path they go along.");
+        break;
+    case FeatureKind::Rib:
+        text = tr("Choose the sketch with the rib's line: an open line beside the body, on a "
+                  "plane through it. The rib fills from the line to the body, and joins it.");
         break;
     case FeatureKind::SplitBody:
         text = m_feature.sketch.isValid()

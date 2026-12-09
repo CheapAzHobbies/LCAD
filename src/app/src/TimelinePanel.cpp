@@ -289,6 +289,12 @@ QString TimelineStrip::iconName(document::ObjectId item) const {
             return QStringLiteral("pattern-circular");
         case FeatureKind::PathPattern:
             return QStringLiteral("pattern-path");
+        case FeatureKind::Rib:
+            return QStringLiteral("rib");
+        case FeatureKind::SurfaceLoft:
+            return QStringLiteral("surface-loft");
+        case FeatureKind::SurfaceSweep:
+            return QStringLiteral("surface-sweep");
         case FeatureKind::Plane:
             return QStringLiteral("plane");
         case FeatureKind::Hole:

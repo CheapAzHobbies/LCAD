@@ -683,7 +683,8 @@ ObjectId Document::componentForFeature(const Feature& feature) const {
           feature.kind == FeatureKind::Text) &&
          feature.operation == Operation::NewBody) ||
         feature.kind == FeatureKind::SurfacePull || feature.kind == FeatureKind::Patch ||
-        feature.kind == FeatureKind::OffsetSurface || feature.kind == FeatureKind::SurfaceRevolve;
+        feature.kind == FeatureKind::OffsetSurface || feature.kind == FeatureKind::SurfaceRevolve ||
+        feature.kind == FeatureKind::SurfaceLoft || feature.kind == FeatureKind::SurfaceSweep;
     if (!makes) {
         if (const Body* body = findBody(feature.body)) {
             return body->component;
@@ -729,7 +730,8 @@ std::string Document::componentProblem(const Feature& feature) const {
           feature.kind == FeatureKind::Text) &&
          feature.operation == Operation::NewBody) ||
         feature.kind == FeatureKind::SurfacePull || feature.kind == FeatureKind::Patch ||
-        feature.kind == FeatureKind::OffsetSurface || feature.kind == FeatureKind::SurfaceRevolve;
+        feature.kind == FeatureKind::OffsetSurface || feature.kind == FeatureKind::SurfaceRevolve ||
+        feature.kind == FeatureKind::SurfaceLoft || feature.kind == FeatureKind::SurfaceSweep;
     if (const Body* body = findBody(feature.body); body != nullptr && !makes) {
         if (!body->linkKey.empty()) {
             return body->name + " is linked from another document; change it there.";

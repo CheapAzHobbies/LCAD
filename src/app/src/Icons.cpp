@@ -217,6 +217,32 @@ const QHash<QString, Drawing>& drawings() {
              i.p.fillPath(sheet, i.accent);
              i.p.drawPath(sheet);
          }},
+        {QStringLiteral("surface-loft"),
+         [](const Ink& i) {
+             // A curve below, a differently curved one above, and the sheet through both.
+             QPainterPath sheet(QPointF(3, 19));
+             sheet.cubicTo(QPointF(9, 15), QPointF(15, 23), QPointF(21, 19));
+             sheet.lineTo(18, 5);
+             sheet.cubicTo(QPointF(14, 9), QPointF(10, 2), QPointF(6, 5));
+             sheet.closeSubpath();
+             i.p.fillPath(sheet, i.accent);
+             i.p.drawPath(sheet);
+         }},
+        {QStringLiteral("surface-sweep"),
+         [](const Ink& i) {
+             // A sheet following a bent path, open at its ends.
+             QPainterPath sheet(QPointF(4, 21));
+             sheet.lineTo(4, 11);
+             sheet.arcTo(QRectF(4, 3, 16, 16), 180, -90);
+             sheet.lineTo(21, 3);
+             sheet.lineTo(21, 8);
+             sheet.lineTo(12, 8);
+             sheet.arcTo(QRectF(9, 8, 6, 6), 90, 90);
+             sheet.lineTo(9, 21);
+             sheet.closeSubpath();
+             i.p.fillPath(sheet, i.accent);
+             i.p.drawPath(sheet);
+         }},
         {QStringLiteral("patch"),
          [](const Ink& i) {
              // An outline, and the flat face filling it.
@@ -555,6 +581,13 @@ const QHash<QString, Drawing>& drawings() {
              i.ellipse(19.5, 12, 2.6, 2.6);
              i.ellipse(12, 19.5, 2.6, 2.6);
              i.ellipse(4.5, 12, 2.6, 2.6);
+         }},
+        {QStringLiteral("rib"),
+         [](const Ink& i) {
+             // An L seen from the side, with a rib, tinted, across its inside corner.
+             i.fill({{7, 7}, {16, 18}, {7, 18}});
+             i.poly({{3, 3}, {7, 3}, {7, 18}, {21, 18}, {21, 21}, {3, 21}});
+             i.line(7, 7, 16, 18);
          }},
         {QStringLiteral("pattern-path"),
          [](const Ink& i) {

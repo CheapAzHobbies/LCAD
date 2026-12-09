@@ -87,7 +87,8 @@ large project of its own. Both come after the gaps in mechanical modeling below.
 | Thread | Have | Modeled 60° thread, outside or inside; metric sizes M2 to M30 give the pitch. |
 | Coil, pipe | Have | Since 2026-11-12. |
 | Emboss and engrave text | Have | Create > Text. |
-| Rib, web, emboss of a sketch onto a curved face | No | |
+| Rib | Have | Since 2026-12-09: from an open line of a sketch to the body, joined to it. |
+| Web (a grid of ribs), emboss of a sketch onto a curved face | No | |
 | Primitives: box, cylinder, sphere, cone, torus | Have | |
 | Fillet, chamfer, shell | Have | One radius or distance per feature; chamfer by one distance or two. |
 | Draft | Have | Since 2026-11-12, about an origin or construction plane. |
@@ -109,7 +110,8 @@ large project of its own. Both come after the gaps in mechanical modeling below.
 | Surface bodies; surface pull, patch, stitch, thicken | Have | Since 2026-11-12. |
 | Offset surface | Have | Since 2026-11-12. |
 | Surface revolve | Have | Since 2026-11-13. |
-| Surface sweep, loft; trim, extend surfaces; boundary surfaces | No | |
+| Surface loft, surface sweep | Have | Since 2026-12-09, from open or closed curves of sketches. |
+| Trim, extend surfaces; boundary surfaces | No | |
 | Subdivision (freeform) modeling | No | See the top of this page. |
 | Mesh import (STL, OBJ, 3MF) to solids | Part | Pull request #15, not merged. |
 | Mesh export (STL, 3MF, OBJ) | Have | |
@@ -193,5 +195,7 @@ large project of its own. Both come after the gaps in mechanical modeling below.
    Done.
 5. **Solids, second round:** thread, coil, pipe, combine as a command, and moving bodies. Done.
 6. **Inspection:** a section view in the 3D view. Done.
-7. **Surfaces:** surface pull, patch, stitch, and thicken. Done. Surface trimming, lofting,
-   and offsetting next; then the rest.
+7. **Surfaces:** surface pull, patch, stitch, and thicken. Done. Offsetting, lofting, and
+   sweeping, done; surface trimming next, then the rest.
+8. **Against Fusion 360, 2026-12-09:** a loft to a face, pattern along a path, split by a
+   sketch or a surface, planes and axes through corners, rib, and surface loft and sweep. Done.

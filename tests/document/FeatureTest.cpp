@@ -2665,6 +2665,67 @@ TEST_CASE("A body splits along a sketch or with a surface", "[document][feature]
     CHECK_THAT(document.featureError(parted), ContainsSubstring("itself"));
 }
 
+TEST_CASE("A rib fills from a line of a sketch to a body", "[document][feature]") {
+    Document document;
+    // An L: a base 40 by 20 by 5, and a wall 5 thick and 40 high at x = 0.
+    const ObjectId baseSketch = document.addSketch("Base", lcad::kernel::planeXY());
+    lcad::sketch::Sketch base;
+    lcad::sketch::addRectangle(base, {0.0, 0.0}, {40.0, 20.0});
+    document.setSketchGeometry(baseSketch, base, "Draw");
+    const ObjectId body = document.findFeature(document.addFeature(pullOf(baseSketch, 5.0)))->body;
+    const ObjectId wallSketch = document.addSketch("Wall", lcad::kernel::planeXY());
+    lcad::sketch::Sketch wall;
+    lcad::sketch::addRectangle(wall, {0.0, 0.0}, {5.0, 20.0});
+    document.setSketchGeometry(wallSketch, wall, "Draw");
+    document.addFeature(pullOf(wallSketch, 40.0, Operation::Join, body));
+    const double before = lcad::kernel::volume(document.findBody(body)->shape);
+
+    // On the plane through the middle, y = 10, its sketch's y up: a line across the corner.
+    const ObjectId lineSketch = document.addSketch(
+        "Rib", lcad::kernel::makePlane({0.0, 10.0, 0.0}, {0.0, -1.0, 0.0}, {1.0, 0.0, 0.0}));
+    lcad::sketch::Sketch line;
+    line.addLine({5.0, 30.0}, {30.0, 5.0});
+    document.setSketchGeometry(lineSketch, line, "Line");
+    Feature rib;
+    rib.kind = FeatureKind::Rib;
+    rib.body = body;
+    rib.sketch = lineSketch;
+    rib.size = 4.0;
+    const ObjectId added = document.addFeature(rib);
+    REQUIRE(document.featureError(added).empty());
+    CHECK(document.findFeature(added)->body == body);
+    // A triangle 25 by 25, 4 thick, joined to the L.
+    CHECK_THAT(lcad::kernel::volume(document.findBody(body)->shape),
+               WithinRel(before + 25.0 * 25.0 / 2.0 * 4.0, 1e-6));
+    CHECK(lcad::kernel::countTopology(document.findBody(body)->shape).solids == 1);
+    CHECK(sketchesOf(*document.findFeature(added)) == std::vector<ObjectId>{lineSketch});
+
+    // Saved and opened again, it is the same rib.
+    const lcad::test::TempDir directory;
+    const auto path = directory.file("rib.lcad");
+    saveDocument(document, path);
+    const LoadedDocument loaded = loadDocument(path);
+    CHECK(loaded.warnings.empty());
+    const Feature* again = loaded.document->findFeature(added);
+    REQUIRE(again != nullptr);
+    CHECK(again->kind == FeatureKind::Rib);
+    CHECK(again->sketch == lineSketch);
+    CHECK(again->size == 4.0);
+    CHECK(loaded.document->featureError(added).empty());
+
+    // Flipped, it runs away from the body, and reaches nothing.
+    rib.flipped = true;
+    document.changeFeature(added, rib);
+    CHECK_THAT(document.featureError(added), ContainsSubstring("does not reach the body"));
+    saveDocument(document, path);
+    CHECK(loadDocument(path).document->findFeature(added)->flipped);
+    // No thickness is no rib.
+    rib.flipped = false;
+    rib.size = 0.0;
+    document.changeFeature(added, rib);
+    CHECK_FALSE(document.featureError(added).empty());
+}
+
 TEST_CASE("Combine and move bodies", "[document][feature]") {
     Document document;
     // Two plates, the second over half of the first.
@@ -2943,6 +3004,79 @@ TEST_CASE("A surface offset from another", "[document][feature]") {
     REQUIRE(box.has_value());
     CHECK_THAT(std::abs(box->min.z), WithinAbs(5.0, 1e-6));
     CHECK_THAT(box->max.z - box->min.z, WithinAbs(0.0, 1e-6));
+}
+
+TEST_CASE("Surfaces lofted and swept from the curves of sketches", "[document][feature]") {
+    Document document;
+    // A line along X at the bottom, and one 20 above it: a flat sheet 20 by 20 between.
+    const auto lineAt = [&document](double height, const std::string& name) {
+        const ObjectId id = document.addSketch(
+            name, lcad::kernel::makePlane({0.0, 0.0, height}, {0.0, 0.0, 1.0}, {1.0, 0.0, 0.0}));
+        lcad::sketch::Sketch s;
+        s.addLine({0.0, 0.0}, {20.0, 0.0});
+        document.setSketchGeometry(id, s, "Line");
+        return id;
+    };
+    const ObjectId bottom = lineAt(0.0, "Bottom");
+    const ObjectId middle = lineAt(10.0, "Middle");
+    const ObjectId top = lineAt(20.0, "Top");
+    Feature loft;
+    loft.kind = FeatureKind::SurfaceLoft;
+    loft.sketch = bottom;
+    loft.sections = {LoftSection{top, {}, {}, {}}};
+    const ObjectId lofted = document.addFeature(loft);
+    REQUIRE(document.featureError(lofted).empty());
+    const ObjectId sheet = document.findFeature(lofted)->body;
+    CHECK(lcad::kernel::countTopology(document.findBody(sheet)->shape).solids == 0);
+    CHECK_THAT(lcad::kernel::surfaceArea(document.findBody(sheet)->shape), WithinRel(400.0, 1e-6));
+    // Through the middle one too, in order.
+    loft.sections = {LoftSection{middle, {}, {}, {}}, LoftSection{top, {}, {}, {}}};
+    document.changeFeature(lofted, loft);
+    REQUIRE(document.featureError(lofted).empty());
+    CHECK_THAT(lcad::kernel::surfaceArea(document.findBody(sheet)->shape), WithinRel(400.0, 1e-4));
+    CHECK(sketchesOf(*document.findFeature(lofted)) ==
+          std::vector<ObjectId>{bottom, middle, top});
+
+    // A line along X swept 30 along Y: a sheet 20 by 30.
+    const ObjectId along = document.addSketch("Along", lcad::kernel::planeXY());
+    lcad::sketch::Sketch path;
+    path.addLine({0.0, 0.0}, {0.0, 30.0});
+    document.setSketchGeometry(along, path, "Line");
+    Feature sweep;
+    sweep.kind = FeatureKind::SurfaceSweep;
+    sweep.sketch = bottom;
+    sweep.pathSketch = along;
+    const ObjectId swept = document.addFeature(sweep);
+    REQUIRE(document.featureError(swept).empty());
+    const ObjectId sweptBody = document.findFeature(swept)->body;
+    CHECK(sweptBody != sheet);
+    CHECK_THAT(lcad::kernel::surfaceArea(document.findBody(sweptBody)->shape),
+               WithinRel(600.0, 1e-6));
+
+    // Saved and opened again, both are the same.
+    const lcad::test::TempDir directory;
+    const auto file = directory.file("surfaces.lcad");
+    saveDocument(document, file);
+    const LoadedDocument loaded = loadDocument(file);
+    CHECK(loaded.warnings.empty());
+    CHECK(loaded.document->findFeature(lofted)->sections == loft.sections);
+    CHECK(loaded.document->findFeature(swept)->pathSketch == along);
+    CHECK(loaded.document->featureError(lofted).empty());
+    CHECK(loaded.document->featureError(swept).empty());
+
+    // A circle at the top does not go with open lines.
+    lcad::sketch::Sketch ring;
+    ring.addCircle({10.0, 0.0}, 5.0);
+    document.setSketchGeometry(top, ring, "Circle");
+    CHECK_THAT(document.featureError(lofted), ContainsSubstring("all open or all closed"));
+    // A sweep along its own curves is no sweep.
+    sweep.pathSketch = bottom;
+    document.changeFeature(swept, sweep);
+    CHECK_THAT(document.featureError(swept), ContainsSubstring("another sketch"));
+    // Given its path back, it sweeps again.
+    sweep.pathSketch = along;
+    document.changeFeature(swept, sweep);
+    REQUIRE(document.featureError(swept).empty());
 }
 
 TEST_CASE("Open curves turned into a surface", "[document][feature]") {

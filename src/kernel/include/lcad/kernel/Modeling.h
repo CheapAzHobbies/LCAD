@@ -140,6 +140,16 @@ struct Region {
 /// Throws kernel::Error if the plane does not pass through the body.
 [[nodiscard]] NamedShape split(const NamedShape& body, const Plane& plane, const std::string& tag);
 
+/// A rib: a wall `thickness` thick, half each side of `plane`, from the open line `curves` (in
+/// the plane, joined end to end) to `body`, which it fills the gap to, square to the line's
+/// chord, and is joined to. It goes toward the body, or away from it if `flipped`. The faces it
+/// makes are named as by pull(), the line's own curves by their names and the sides that run to
+/// the body `rib-start` and `rib-end`. Throws kernel::Error if the line is closed or the rib
+/// does not reach the body.
+[[nodiscard]] NamedShape rib(const Plane& plane, const std::vector<OutlineCurve>& curves,
+                             const NamedShape& body, double thickness, bool flipped,
+                             const std::string& tag);
+
 /// Cuts a body into pieces with the faces of `tool`: a surface, or the faces of another body.
 /// The result holds a solid for each piece, which do not share faces: the faces made by the cut
 /// are named `tag`/split/<n> after the tool's n-th face, and the others keep their names.
@@ -181,6 +191,20 @@ struct Region {
 /// there is nothing to turn.
 [[nodiscard]] NamedShape revolveSurface(const std::vector<OutlineCurve>& curves, const Axis& axis,
                                         double angle, const std::string& tag);
+
+/// A surface through chains of curves in order, each joined end to end: all open, or all
+/// closed. Unlike loft(), it is a sheet, not a solid, so the chains need not be closed or flat.
+/// Its faces are named `tag`/side/<curve of the first chain>. Throws kernel::Error if the
+/// curves of a chain do not join, or the chains cannot be lofted.
+[[nodiscard]] NamedShape loftSurface(const std::vector<std::vector<OutlineCurve>>& sections,
+                                     const std::string& tag);
+
+/// Sweeps curves, open or closed, along a path, the edges of `path` joined end to end as for
+/// sweep(), into a surface: a face from each, sewn together where they meet, named
+/// `tag`/side/<curve name>. Throws kernel::Error if there is nothing to sweep or the path does
+/// not join.
+[[nodiscard]] NamedShape sweepSurface(const std::vector<OutlineCurve>& curves, const Shape& path,
+                                      const std::string& tag);
 
 /// A flat face filling a region of a plane, named `tag`/patch/<name of the region>.
 [[nodiscard]] NamedShape patch(const Plane& plane, const Region& region, const std::string& tag);
