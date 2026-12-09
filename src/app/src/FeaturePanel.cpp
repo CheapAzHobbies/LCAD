@@ -46,6 +46,26 @@ bool copies(FeatureKind kind) {
            kind == FeatureKind::CircularPattern || kind == FeatureKind::PathPattern;
 }
 
+// What a body is split with, as the "splitWith" choice holds it.
+enum SplitWith { SplitPlane = 0, SplitSketch = 1, SplitTool = 2 };
+
+// Fills `box` with the items `items` gives, keeping what was chosen where it is still there,
+// or else choosing `wanted`, or else the last.
+void refill(QComboBox* box, const std::vector<std::pair<QString, qulonglong>>& items,
+            qulonglong wanted) {
+    const QSignalBlocker blocker(box);
+    const qulonglong was = box->count() > 0 ? box->currentData().toULongLong() : 0;
+    box->clear();
+    for (const auto& [name, id] : items) {
+        box->addItem(name, QVariant::fromValue<qulonglong>(id));
+    }
+    int index = box->findData(QVariant::fromValue<qulonglong>(was));
+    if (index < 0) {
+        index = box->findData(QVariant::fromValue<qulonglong>(wanted));
+    }
+    box->setCurrentIndex(index >= 0 ? index : box->count() - 1);
+}
+
 // Copies placed by a direction, a plane, or an axis: all but a pattern on a path.
 bool placesCopies(FeatureKind kind) {
     return copies(kind) && kind != FeatureKind::PathPattern;
@@ -731,11 +751,34 @@ FeaturePanel::FeaturePanel(FeatureKind kind, const document::Document* document,
         m_angle->setValue(3.0);
         m_angle->setToolTip(tr("How far the faces tilt. Negative tilts them the other way."));
         break;
-    case FeatureKind::SplitBody:
+    case FeatureKind::SplitBody: {
+        auto* with = new QComboBox(this);
+        with->setObjectName(QStringLiteral("splitWith"));
+        with->addItem(tr("Plane"), SplitPlane);
+        with->addItem(tr("Sketch"), SplitSketch);
+        with->addItem(tr("Surface or body"), SplitTool);
+        with->setToolTip(tr("Cut along a plane; along the curves of a sketch, pulled straight "
+                            "through the body; or with a surface, or the faces of another "
+                            "body."));
+        connect(with, &QComboBox::activated, this, [this] { readFields(); });
+        m_form->addRow(tr("Split with"), with);
         m_reference->setToolTip(tr("The plane to cut along: an origin plane or a construction "
                                    "plane."));
         m_form->addRow(tr("Along"), m_reference);
+        auto* sketch = new QComboBox(this);
+        sketch->setObjectName(QStringLiteral("splitSketch"));
+        sketch->setToolTip(tr("The sketch whose curves the body is cut along. They are pulled "
+                              "straight through the body, and have to reach right across it."));
+        connect(sketch, &QComboBox::activated, this, [this] { readFields(); });
+        m_form->addRow(tr("Sketch"), sketch);
+        auto* tool = new QComboBox(this);
+        tool->setObjectName(QStringLiteral("splitTool"));
+        tool->setToolTip(tr("The surface, or the body whose faces, the body is cut with. Click "
+                            "it in the 3D view to pick it."));
+        connect(tool, &QComboBox::activated, this, [this] { readFields(); });
+        m_form->addRow(tr("With"), tool);
         break;
+    }
     case FeatureKind::Repair:
         m_size =
             addField(QStringLiteral("size"), tr("Close gaps up to"), 0.000001, 10.0, tr(" mm"));
@@ -1337,6 +1380,11 @@ void FeaturePanel::setFeature(const document::Feature& feature) {
         m_pickedName.clear();
         fillReferences();
     }
+    if (auto* with = findChild<QComboBox*>(QStringLiteral("splitWith"))) {
+        with->setCurrentIndex(with->findData(feature.sketch.isValid() ? SplitSketch
+                                             : !feature.tools.empty() ? SplitTool
+                                                                      : SplitPlane));
+    }
     if (feature.kind == FeatureKind::Combine || feature.kind == FeatureKind::Stitch ||
         feature.kind == FeatureKind::Thicken || feature.kind == FeatureKind::OffsetSurface) {
         if (feature.kind == FeatureKind::Combine) {
@@ -1578,11 +1626,70 @@ void FeaturePanel::setBody(document::ObjectId body) {
         readFields();
         return;
     }
+    // Splitting with a surface or a body: once the body to cut is there, another clicked is
+    // what it is cut with.
+    if (auto* with = findChild<QComboBox*>(QStringLiteral("splitWith"));
+        with != nullptr && with->currentData().toInt() == SplitTool &&
+        m_feature.body.isValid() && body != m_feature.body) {
+        auto* tool = findChild<QComboBox*>(QStringLiteral("splitTool"));
+        const int at = tool->findData(QVariant::fromValue<qulonglong>(body.value));
+        if (at >= 0) {
+            tool->setCurrentIndex(at);
+            readFields();
+            return;
+        }
+    }
     const int index = m_body->findData(QVariant::fromValue<qulonglong>(body.value));
     if (index >= 0) {
         m_body->setCurrentIndex(index);
     }
     readFields();
+}
+
+void FeaturePanel::readSplit(QComboBox* with) {
+    const int mode = with->currentData().toInt();
+    auto* sketch = findChild<QComboBox*>(QStringLiteral("splitSketch"));
+    auto* tool = findChild<QComboBox*>(QStringLiteral("splitTool"));
+    // Any sketch with curves; any other body.
+    // Any sketch with curves. The likeliest is the last drawn with no closed outline: a line
+    // across the body.
+    std::vector<std::pair<QString, qulonglong>> sketches;
+    qulonglong likeliest = m_feature.sketch.value;
+    for (const document::SketchItem& item : m_document->sketches()) {
+        if (!item.geometry.entities().empty()) {
+            sketches.emplace_back(QString::fromStdString(item.name), item.id.value);
+            if (!m_feature.sketch.isValid() && item.geometry.profiles().empty()) {
+                likeliest = item.id.value;
+            }
+        }
+    }
+    refill(sketch, sketches, likeliest);
+    std::vector<std::pair<QString, qulonglong>> bodies;
+    for (const document::Body& item : m_document->bodies()) {
+        if (item.id != m_feature.body && !item.shape.isNull()) {
+            bodies.emplace_back(QString::fromStdString(item.name), item.id.value);
+        }
+    }
+    refill(tool, bodies, m_feature.tools.empty() ? 0 : m_feature.tools.front().value);
+    const auto show = [this](QWidget* field, bool shown) {
+        field->setVisible(shown);
+        if (QWidget* label = m_form->labelForField(field)) {
+            label->setVisible(shown);
+        }
+    };
+    show(m_reference, mode == SplitPlane);
+    show(sketch, mode == SplitSketch);
+    show(tool, mode == SplitTool);
+    m_feature.sketch = {};
+    m_feature.tools.clear();
+    if (mode != SplitPlane) {
+        m_feature.reference.clear();
+    }
+    if (mode == SplitSketch && sketch->count() > 0) {
+        m_feature.sketch = document::ObjectId{sketch->currentData().toULongLong()};
+    } else if (mode == SplitTool && tool->count() > 0) {
+        m_feature.tools = {document::ObjectId{tool->currentData().toULongLong()}};
+    }
 }
 
 bool FeaturePanel::hasInput() const {
@@ -1603,7 +1710,9 @@ bool FeaturePanel::hasInput() const {
         return m_feature.body.isValid() && !m_feature.faces.empty() &&
                !m_feature.reference.empty();
     case FeatureKind::SplitBody:
-        return m_feature.body.isValid() && !m_feature.reference.empty();
+        return m_feature.body.isValid() &&
+               (!m_feature.reference.empty() || m_feature.sketch.isValid() ||
+                !m_feature.tools.empty());
     case FeatureKind::Combine:
     case FeatureKind::Stitch:
         return m_feature.body.isValid() && !m_feature.tools.empty();
@@ -1925,6 +2034,9 @@ void FeaturePanel::readFields() {
     if (m_feature.kind == FeatureKind::Draft || m_feature.kind == FeatureKind::SplitBody) {
         m_feature.reference = m_reference->currentData().toString().toStdString();
     }
+    if (auto* with = findChild<QComboBox*>(QStringLiteral("splitWith"))) {
+        readSplit(with);
+    }
     if (m_feature.kind == FeatureKind::Axis) {
         const auto kind = static_cast<document::AxisKind>(m_axisKind->currentData().toInt());
         if (kind != m_feature.axisKind) {
@@ -2241,8 +2353,16 @@ void FeaturePanel::updatePicked() {
                    : tr("The thread runs all along the face clicked.");
         break;
     case FeatureKind::SplitBody:
-        text = tr("Click the body to cut in two, and choose the plane to cut along. Each piece "
-                  "becomes a body of its own.");
+        text = m_feature.sketch.isValid()
+                   ? tr("Click the body to cut, and choose the sketch to cut it along. Each "
+                        "piece becomes a body of its own.")
+               : !m_feature.tools.empty() || findChild<QComboBox*>(QStringLiteral("splitWith"))
+                                                     ->currentData()
+                                                     .toInt() == SplitTool
+                   ? tr("Click the body to cut, then the surface or body to cut it with. Each "
+                        "piece becomes a body of its own.")
+                   : tr("Click the body to cut in two, and choose the plane to cut along. Each "
+                        "piece becomes a body of its own.");
         break;
     case FeatureKind::Repair:
         text = tr("Sews loose faces together, turns faces to face out, and fixes edges and "

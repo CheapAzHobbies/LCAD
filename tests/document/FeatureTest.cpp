@@ -2477,6 +2477,104 @@ TEST_CASE("Pull through all and draft and split body", "[document][feature]") {
     CHECK(loaded.document->featureError(halves).empty());
 }
 
+TEST_CASE("A body splits along a sketch or with a surface", "[document][feature]") {
+    Bracket made;
+    drawOutline(made, 60.0, 40.0);
+    Document& document = made.document;
+    made.plate = document.addFeature(pullOf(made.outline, 8.0));
+    const ObjectId body = document.findFeature(made.plate)->body;
+    const double whole = 60.0 * 40.0 * 8.0;
+    // The solid bodies there are, and all their volume.
+    const auto solids = [&document] {
+        std::pair<std::size_t, double> found{0, 0.0};
+        for (const Body& b : document.bodies()) {
+            if (!b.shape.isNull() && lcad::kernel::volume(b.shape) > 1e-6) {
+                ++found.first;
+                found.second += lcad::kernel::volume(b.shape);
+            }
+        }
+        return found;
+    };
+
+    // A stepped line across the plate, pulled through it: two pieces, 20 + 10 and 40 - 10 wide.
+    const ObjectId step = document.addSketch("Step", lcad::kernel::planeXY());
+    lcad::sketch::Sketch lines;
+    lines.addLine({20.0, -10.0}, {20.0, 20.0});
+    lines.addLine({20.0, 20.0}, {40.0, 20.0});
+    lines.addLine({40.0, 20.0}, {40.0, 50.0});
+    document.setSketchGeometry(step, lines, "Lines");
+    Feature split;
+    split.kind = FeatureKind::SplitBody;
+    split.body = body;
+    split.sketch = step;
+    const ObjectId cut = document.addFeature(split);
+    REQUIRE(document.featureError(cut).empty());
+    CHECK(solids().first == 2);
+    CHECK_THAT(solids().second, WithinRel(whole, 1e-6));
+    const double smaller = std::min(lcad::kernel::volume(document.findBody(body)->shape),
+                                    whole - lcad::kernel::volume(document.findBody(body)->shape));
+    CHECK_THAT(smaller, WithinRel((20.0 * 20.0 + 40.0 * 20.0) * 8.0, 1e-6));
+    // The faces of the cut are named after the curves they come from.
+    bool named = false;
+    for (const std::string& face : document.namedBody(body).faceNames) {
+        named = named || face.find("/split/") != std::string::npos;
+    }
+    CHECK(named);
+
+    // Saved and opened again, it splits the same way.
+    const lcad::test::TempDir directory;
+    const auto path = directory.file("split-sketch.lcad");
+    saveDocument(document, path);
+    const LoadedDocument loaded = loadDocument(path);
+    CHECK(loaded.warnings.empty());
+    CHECK(loaded.document->findFeature(cut)->sketch == step);
+    CHECK(loaded.document->featureError(cut).empty());
+
+    // A line that stops inside the plate does not cut it in two.
+    lcad::sketch::Sketch shortLine;
+    shortLine.addLine({20.0, -10.0}, {20.0, 20.0});
+    document.setSketchGeometry(step, shortLine, "Line");
+    CHECK_THAT(document.featureError(cut), ContainsSubstring("does not cut the body in two"));
+    document.undo();
+    REQUIRE(document.featureError(cut).empty());
+    document.undo();
+    document.undo();
+    REQUIRE(solids().first == 1);
+
+    // A surface across the plate at y = 15: pieces 15 and 25 deep.
+    const ObjectId fenceLine = document.addSketch(
+        "Fence", lcad::kernel::makePlane({0.0, 0.0, -10.0}, {0.0, 0.0, 1.0}, {1.0, 0.0, 0.0}));
+    lcad::sketch::Sketch across;
+    across.addLine({-10.0, 15.0}, {70.0, 15.0});
+    document.setSketchGeometry(fenceLine, across, "Line");
+    Feature fence;
+    fence.kind = FeatureKind::SurfacePull;
+    fence.sketch = fenceLine;
+    fence.distance = 30.0;
+    const ObjectId sheet = document.findFeature(document.addFeature(fence))->body;
+    Feature withSurface;
+    withSurface.kind = FeatureKind::SplitBody;
+    withSurface.body = body;
+    withSurface.tools = {sheet};
+    const ObjectId parted = document.addFeature(withSurface);
+    REQUIRE(document.featureError(parted).empty());
+    CHECK(solids().first == 2);
+    CHECK_THAT(solids().second, WithinRel(whole, 1e-6));
+    // The surface is still there, to split something else with.
+    CHECK_FALSE(document.findBody(sheet)->shape.isNull());
+
+    saveDocument(document, path);
+    const LoadedDocument again = loadDocument(path);
+    CHECK(again.warnings.empty());
+    CHECK(again.document->findFeature(parted)->tools == withSurface.tools);
+    CHECK(again.document->featureError(parted).empty());
+
+    // A body cannot split itself.
+    withSurface.tools = {body};
+    document.changeFeature(parted, withSurface);
+    CHECK_THAT(document.featureError(parted), ContainsSubstring("itself"));
+}
+
 TEST_CASE("Combine and move bodies", "[document][feature]") {
     Document document;
     // Two plates, the second over half of the first.

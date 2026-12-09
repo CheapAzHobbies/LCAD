@@ -147,8 +147,12 @@ plane or a construction plane): the body keeps its size where the faces cross th
 narrows along the plane's normal, as a part that comes out of a mold must. A negative angle
 tilts them the other way.
 
-**Split Body** cuts the body you click in two along an origin plane or a construction plane.
-Each piece becomes a body of its own, and the features after it work on them as on any body.
+**Split Body** cuts the body you click into pieces. Under **Split with**, choose **Plane** to cut
+along an origin plane or a construction plane; **Sketch** to cut along the curves of a sketch,
+pulled straight through the body (they have to reach right across it, and the sketch is put away
+afterwards); or **Surface or body** to cut with a surface, or the faces of another body: click
+the body to cut, then the one to cut it with. The surface or body stays as it is. Each piece
+becomes a body of its own, and the features after it work on them as on any body.
 
 **Combine** joins other bodies to a body, cuts them out of it, or keeps only what they share:
 choose the body in the panel and click the others in the 3D view. They are used up, unless you

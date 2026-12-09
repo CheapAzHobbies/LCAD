@@ -131,6 +131,13 @@ struct Region {
 /// Throws kernel::Error if the plane does not pass through the body.
 [[nodiscard]] NamedShape split(const NamedShape& body, const Plane& plane, const std::string& tag);
 
+/// Cuts a body into pieces with the faces of `tool`: a surface, or the faces of another body.
+/// The result holds a solid for each piece, which do not share faces: the faces made by the cut
+/// are named `tag`/split/<n> after the tool's n-th face, and the others keep their names.
+/// Throws kernel::Error if the tool does not cut the body in two.
+[[nodiscard]] NamedShape splitBy(const NamedShape& body, const Shape& tool,
+                                 const std::string& tag);
+
 /// A round pipe along a path: the edges of `path` joined end to end, as for sweep(). Its
 /// outside diameter is `diameter`; with a `wall` thickness short of the radius it is hollow,
 /// and with 0 solid. Its faces are named `tag`/side/outside, `tag`/side/inside, `tag`/start/pipe,

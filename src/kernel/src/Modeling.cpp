@@ -13,6 +13,8 @@
 #include <BRepAlgoAPI_Cut.hxx>
 #include <BRepAlgoAPI_Defeaturing.hxx>
 #include <BRepAlgoAPI_Fuse.hxx>
+#include <BRepAlgoAPI_Splitter.hxx>
+#include <BRepBuilderAPI_Copy.hxx>
 #include <BRepBuilderAPI_MakeFace.hxx>
 #include <BRepBuilderAPI_MakeShape.hxx>
 #include <BRepBuilderAPI_MakeSolid.hxx>
@@ -850,6 +852,74 @@ NamedShape split(const NamedShape& body, const Plane& plane, const std::string& 
             for (TopExp_Explorer it(sides[i]->Solid(), TopAbs_FACE); it.More(); it.Next()) {
                 namer.offerAll(cuts[i]->Modified(it.Current()), tag + names[i]);
             }
+        }
+        return named(pieces, namer, tag);
+    });
+}
+
+NamedShape splitBy(const NamedShape& body, const Shape& tool, const std::string& tag) {
+    if (body.shape.isNull()) {
+        throw std::invalid_argument("split: there is no body");
+    }
+    if (tool.isNull()) {
+        throw std::invalid_argument("split: there is nothing to split with");
+    }
+    return occt::guarded("split", [&] {
+        const TopoDS_Shape& shape = occt::unwrap(body.shape);
+        const TopoDS_Shape& cutter = occt::unwrap(tool);
+        BRepAlgoAPI_Splitter splitter;
+        TopTools_ListOfShape arguments;
+        arguments.Append(shape);
+        TopTools_ListOfShape tools;
+        tools.Append(cutter);
+        splitter.SetArguments(arguments);
+        splitter.SetTools(tools);
+        splitter.Build();
+        if (!splitter.IsDone() || splitter.HasErrors()) {
+            throw Error("split", "the body could not be cut with it");
+        }
+        const TopoDS_Shape& result = splitter.Shape();
+        // The names the faces of the pieces take, as they are in the splitter's result.
+        FaceNamer first(result);
+        first.inherit(body, splitter);
+        const TopTools_IndexedMapOfShape toolFaces = mapOf(cutter, TopAbs_FACE);
+        for (int i = 1; i <= toolFaces.Extent(); ++i) {
+            first.offerAll(splitter.Modified(toolFaces(i)),
+                           tag + "/split/" + std::to_string(i));
+        }
+        const std::vector<std::string> names = first.names(tag);
+        const TopTools_IndexedMapOfShape resultFaces = mapOf(result, TopAbs_FACE);
+        // The pieces share the faces where they were cut apart. Each is copied on its own so
+        // that it has faces of its own, and can be a body of its own.
+        const double whole = solidVolume(shape);
+        BRep_Builder builder;
+        TopoDS_Compound pieces;
+        builder.MakeCompound(pieces);
+        std::vector<std::pair<TopoDS_Shape, std::string>> offered;
+        int kept = 0;
+        for (TopExp_Explorer it(result, TopAbs_SOLID); it.More(); it.Next()) {
+            if (solidVolume(it.Current()) <= 1e-9 * std::max(whole, 1.0)) {
+                continue;
+            }
+            BRepBuilderAPI_Copy copy(it.Current());
+            builder.Add(pieces, copy.Shape());
+            ++kept;
+            for (TopExp_Explorer face(it.Current(), TopAbs_FACE); face.More(); face.Next()) {
+                const int index = resultFaces.FindIndex(face.Current());
+                if (index > 0) {
+                    offered.emplace_back(copy.ModifiedShape(face.Current()),
+                                         names[static_cast<std::size_t>(index - 1)]);
+                }
+            }
+        }
+        if (kept < 2) {
+            throw Error("split", "it does not cut the body in two. It has to reach right across "
+                                 "the body");
+        }
+        requireValid(pieces, "split");
+        FaceNamer namer(pieces);
+        for (const auto& [face, name] : offered) {
+            namer.offer(face, name);
         }
         return named(pieces, namer, tag);
     });

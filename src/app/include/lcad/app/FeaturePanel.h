@@ -131,6 +131,8 @@ private:
     void fillTurnAxes();
     /// Shows the boxes that go with the kind of hole.
     void showHoleFields();
+    /// Split body: what it is split with, as the choice and the boxes beside it say.
+    void readSplit(QComboBox* with);
     /// Reads the boxes into m_feature and shows or hides what depends on them.
     void readFields();
     void updatePicked();

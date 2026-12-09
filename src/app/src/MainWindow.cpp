@@ -4585,6 +4585,7 @@ void MainWindow::acceptFeature() {
             if (usesProfiles(feature.kind) || feature.kind == document::FeatureKind::Hole ||
                 feature.kind == document::FeatureKind::Pipe ||
                 feature.kind == document::FeatureKind::PathPattern ||
+                (feature.kind == document::FeatureKind::SplitBody && feature.sketch.isValid()) ||
                 feature.kind == document::FeatureKind::SurfacePull ||
                 feature.kind == document::FeatureKind::SurfaceRevolve) {
                 // A loft's sections and the path of a sweep, a pipe, or a pattern too.

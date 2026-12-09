@@ -116,6 +116,7 @@ private slots:
     void featuresAreSavedAndOpenedAgain();
     void patternsAndMirrorsRepeatFeatures();
     void aPatternGoesAlongAPath();
+    void aBodySplitsAlongASketchOrWithASurface();
     void measureGivesDistancesAndAngles();
     void sketchesFollowConstructionPlanesAndFaces();
     void holesAreDrilledAtSketchPoints();
@@ -1452,6 +1453,94 @@ void ModelingInterfaceTest::aPatternGoesAlongAPath() {
     window.viewport()->fitAll();
     render(window);
     keepFrame(window.grab().toImage(), "modeling-path-pattern");
+}
+
+void ModelingInterfaceTest::aBodySplitsAlongASketchOrWithASurface() {
+    MainWindow window;
+    show(window);
+    drawPlate(window, 60.0, 40.0);
+    const ObjectId plate = pullPlate(window);
+    QTRY_VERIFY(panel(window) == nullptr);
+    const ObjectId body = bodyOf(window, plate).id;
+    const double whole = volumeOf(window, plate);
+    const auto solids = [&window] {
+        int count = 0;
+        for (const lcad::document::Body& b : window.document()->bodies()) {
+            count += !b.shape.isNull() && lcad::kernel::volume(b.shape) > 1e-6 ? 1 : 0;
+        }
+        return count;
+    };
+    // A line across the plate at x = 20.
+    const ObjectId line = window.document()->addSketch("Line", lcad::kernel::planeXY());
+    lcad::sketch::Sketch across = window.document()->findSketch(line)->geometry;
+    across.addLine({20.0, -10.0}, {20.0, 50.0});
+    window.document()->setSketchGeometry(line, across, "Line");
+
+    QVERIFY(trigger(window, "solid.split"));
+    FeaturePanel* split = panel(window);
+    QVERIFY(split != nullptr);
+    QCOMPARE(split->feature().body, body);
+    auto* with = split->findChild<QComboBox*>(QStringLiteral("splitWith"));
+    QVERIFY(with != nullptr);
+    QVERIFY(!split->findChild<QComboBox*>(QStringLiteral("splitSketch"))->isVisible());
+    split->setChoice(QStringLiteral("splitWith"), 1);
+    QVERIFY(split->findChild<QComboBox*>(QStringLiteral("splitSketch"))->isVisible());
+    QVERIFY(!split->findChild<QComboBox*>(QStringLiteral("reference"))->isVisible());
+    // The sketch with no closed outline is the one taken.
+    QCOMPARE(split->feature().sketch, line);
+    QVERIFY(split->feature().reference.empty());
+    QTRY_VERIFY2(split->errorText().isEmpty(), qPrintable(split->errorText()));
+    QTest::mouseClick(okButton(split), Qt::LeftButton);
+    QTRY_VERIFY(panel(window) == nullptr);
+    const ObjectId cut = window.document()->features().back().id;
+    QVERIFY(window.document()->featureError(cut).empty());
+    QCOMPARE(solids(), 2);
+    // One piece is 20 wide.
+    const double piece = lcad::kernel::volume(window.document()->findBody(body)->shape);
+    QVERIFY(nearly(std::min(piece, whole - piece), 20.0 * 40.0 * 8.0));
+    QVERIFY(!window.document()->findSketch(line)->visible);
+    // Edited again, it is still split along the sketch.
+    clickTimeline(window, cut, true);
+    split = panel(window);
+    QVERIFY(split != nullptr);
+    QCOMPARE(split->findChild<QComboBox*>(QStringLiteral("splitWith"))->currentIndex(), 1);
+    QCOMPARE(split->feature().sketch, line);
+    QVERIFY(trigger(window, "edit.cancel"));
+    QTRY_VERIFY(panel(window) == nullptr);
+    window.document()->undo();
+    QCOMPARE(solids(), 1);
+    QVERIFY(nearly(volumeOf(window, plate), whole));
+
+    // A surface across the plate at y = 15, then a split with it, picked in the 3D view.
+    const ObjectId fenceLine = window.document()->addSketch(
+        "Fence", lcad::kernel::makePlane({0.0, 0.0, -10.0}, {0.0, 0.0, 1.0}, {1.0, 0.0, 0.0}));
+    lcad::sketch::Sketch fence = window.document()->findSketch(fenceLine)->geometry;
+    fence.addLine({-10.0, 15.0}, {70.0, 15.0});
+    window.document()->setSketchGeometry(fenceLine, fence, "Line");
+    lcad::document::Feature sheet;
+    sheet.kind = lcad::document::FeatureKind::SurfacePull;
+    sheet.sketch = fenceLine;
+    sheet.distance = 30.0;
+    const ObjectId surface =
+        window.document()->findFeature(window.document()->addFeature(sheet))->body;
+    window.viewport()->setStandardView(StandardView::Home);
+    window.viewport()->fitAll();
+    render(window);
+    window.viewport()->clearSelection();
+    QVERIFY(trigger(window, "solid.split"));
+    split = panel(window);
+    QVERIFY(split != nullptr);
+    split->setChoice(QStringLiteral("splitWith"), 2);
+    split->setBody(body);
+    split->setBody(surface);
+    QCOMPARE(split->feature().body, body);
+    QCOMPARE(split->feature().tools, (std::vector<ObjectId>{surface}));
+    QTRY_VERIFY2(split->errorText().isEmpty(), qPrintable(split->errorText()));
+    QTest::mouseClick(okButton(split), Qt::LeftButton);
+    QTRY_VERIFY(panel(window) == nullptr);
+    QCOMPARE(solids(), 2);
+    render(window);
+    keepFrame(window.grab().toImage(), "modeling-split-surface");
 }
 
 void ModelingInterfaceTest::patternsAndMirrorsRepeatFeatures() {

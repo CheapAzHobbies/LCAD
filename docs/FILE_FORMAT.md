@@ -155,7 +155,7 @@ optional, and a file without them opens as it always did.
 | `size` (thicken) | A thicken only: how thick the solid made of the surface `body` is; negative is the other way. |
 | `size2` (chamfer) | A chamfer of two distances only: the distance on the other face at each edge, `size` being on the first. |
 | `faces`, `pitch` (thread) | A thread only: the cylindrical face of `body` it is cut into, and its pitch. |
-| `reference` (split body) | A split only: the plane `body` is cut in two along, as for a draft. |
+| `reference`, `sketch`, `tools` (split body) | A split only: what `body` is cut with. A valid `sketch` cuts along that sketch's curves, pulled straight through the body; otherwise a `tools` list (written only when it has one, a surface or another body) cuts with that body's faces; otherwise `reference` is the plane to cut along, as for a draft. |
 | `extentBody`, `extentFace` | A pull up to a face only: the body, and the name of its flat face, that the pull ends in. |
 | `sources`, `reference`, `reference2`, `count`, `count2`, `spacing`, `spacing2` | Mirror and patterns only: the features copied (empty: the whole body), the plane, direction, or axis (`XY`, `XZ`, `YZ`, `X`, `Y`, `Z`, a face or edge name, `plane:` and the id of a construction plane, or `axis:` and the id of a construction axis), how many, and how far apart. |
 | `pathSketch`, `fillPath`, `turnWithPath`, `flipped` (path pattern) | A path pattern only: the sketch whose curves, joined end to end, the copies go along; whether they are spread over the whole path rather than `spacing` apart; whether each is turned as the path turns; and whether the path starts from its other end, or goes the other way round a closed one. Its `reference` and `reference2` are empty. |
