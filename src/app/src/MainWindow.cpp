@@ -1044,6 +1044,15 @@ void MainWindow::defineCommands() {
         c.isEnabled = hasBody;
         m_commands->add(std::move(c));
 
+        c = make("surface.extend", tr("E&xtend"), modify,
+                 tr("Carry a surface on past edges of its border, the way it goes there"));
+        c.iconName = QStringLiteral("extend-surface");
+        c.aliases = {tr("extend surface"), tr("lengthen surface"), tr("grow surface"),
+                     tr("surface extend")};
+        c.run = [this](bool) { startFeature(FeatureKind::ExtendSurface); };
+        c.isEnabled = hasBody;
+        m_commands->add(std::move(c));
+
         c = make("surface.patch", tr("P&atch"), create,
                  tr("Fill closed areas of a sketch with flat faces, as a surface"));
         c.iconName = QStringLiteral("patch");
@@ -2197,8 +2206,8 @@ void MainWindow::createTopBar() {
     surfaces->setObjectName(QStringLiteral("menu.surface"));
     surfaces->addActions({action("surface.pull"), action("surface.revolve"), action("surface.loft"),
                           action("surface.sweep"), action("surface.patch"), action("surface.trim"),
-                          action("surface.stitch"), action("surface.thicken"),
-                          action("surface.offset")});
+                          action("surface.extend"), action("surface.stitch"),
+                          action("surface.thicken"), action("surface.offset")});
     QMenu* pattern = create->addMenu(tr("&Pattern"));
     pattern->setObjectName(QStringLiteral("menu.pattern"));
     pattern->addActions({action("solid.patternRectangular"), action("solid.patternCircular"),

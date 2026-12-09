@@ -126,6 +126,7 @@ private slots:
     void aFaceSplitsAlongAPlane();
     void aFaceIsReplacedByAPlane();
     void aSurfaceIsTrimmed();
+    void aSurfaceIsExtended();
     void measureGivesDistancesAndAngles();
     void sketchesFollowConstructionPlanesAndFaces();
     void holesAreDrilledAtSketchPoints();
@@ -2031,6 +2032,68 @@ void ModelingInterfaceTest::aSurfaceIsTrimmed() {
     QTest::mouseClick(okButton(trim), Qt::LeftButton);
     QTRY_VERIFY(panel(window) == nullptr);
     QVERIFY(nearly(area(), 200.0 - kept));
+}
+
+void ModelingInterfaceTest::aSurfaceIsExtended() {
+    MainWindow window;
+    show(window);
+    lcad::document::Document& document = *window.document();
+    // A wall 20 long and 10 high along X.
+    const ObjectId base = document.addSketch("Base", lcad::kernel::planeXY());
+    lcad::sketch::Sketch s = document.findSketch(base)->geometry;
+    s.addLine({0.0, 0.0}, {20.0, 0.0});
+    document.setSketchGeometry(base, s, "Line");
+    lcad::document::Feature pull;
+    pull.kind = lcad::document::FeatureKind::SurfacePull;
+    pull.sketch = base;
+    pull.distance = 10.0;
+    const ObjectId wall = document.findFeature(document.addFeature(pull))->body;
+    document.setSketchVisible(base, false);
+    // Its top edge.
+    int top = -1;
+    {
+        const lcad::kernel::Shape shape = document.findBody(wall)->shape;
+        for (int i = 0; i < lcad::kernel::countTopology(shape).edges; ++i) {
+            const auto box = lcad::kernel::boundingBox(
+                lcad::kernel::subShape(shape, lcad::kernel::SubShapeKind::Edge, i));
+            if (box.has_value() && box->min.z > 9.999) {
+                top = i;
+            }
+        }
+    }
+    QVERIFY(top >= 0);
+    window.viewport()->setStandardView(StandardView::Home);
+    window.viewport()->fitAll();
+    render(window);
+
+    // The edge selected is the one the wall goes on past.
+    window.viewport()->setSelection({{wall, SelectedItem::Kind::Edge, top}});
+    QVERIFY(trigger(window, "surface.extend"));
+    FeaturePanel* extend = panel(window);
+    QVERIFY(extend != nullptr);
+    QCOMPARE(extend->feature().body, wall);
+    QCOMPARE(extend->feature().edges.size(), std::size_t{1});
+    typeInto(extend, "distance", 6.0);
+    QVERIFY(nearly(extend->feature().distance, 6.0));
+    QTRY_VERIFY2(extend->errorText().isEmpty(), qPrintable(extend->errorText()));
+    QTest::mouseClick(okButton(extend), Qt::LeftButton);
+    QTRY_VERIFY(panel(window) == nullptr);
+    const ObjectId extended = document.features().back().id;
+    QCOMPARE(document.findFeature(extended)->kind, lcad::document::FeatureKind::ExtendSurface);
+    QVERIFY(document.featureError(extended).empty());
+    QVERIFY(nearly(lcad::kernel::surfaceArea(document.findBody(wall)->shape), 20.0 * 16.0));
+    window.viewport()->fitAll();
+    render(window);
+    keepFrame(window.grab().toImage(), "modeling-extend-surface");
+
+    // Edited again, it has the same edge and distance.
+    clickTimeline(window, extended, true);
+    extend = panel(window);
+    QVERIFY(extend != nullptr);
+    QCOMPARE(extend->feature().edges, document.findFeature(extended)->edges);
+    QVERIFY(nearly(extend->feature().distance, 6.0));
+    QVERIFY(trigger(window, "edit.cancel"));
+    QTRY_VERIFY(panel(window) == nullptr);
 }
 
 void ModelingInterfaceTest::planesAndAxesGoThroughCorners() {

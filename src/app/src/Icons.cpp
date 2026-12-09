@@ -370,6 +370,20 @@ const QHash<QString, Drawing>& drawings() {
              i.p.restore();
              i.line(13, 3, 13, 22);
          }},
+        {QStringLiteral("extend-surface"),
+         [](const Ink& i) {
+             // A sheet, and the part it is carried on by past its edge, tinted, with an arrow.
+             i.poly({{3, 8}, {13, 8}, {13, 20}, {3, 20}});
+             i.fill({{13, 8}, {19, 8}, {19, 20}, {13, 20}});
+             i.p.save();
+             QPen dashed = i.p.pen();
+             dashed.setStyle(Qt::DashLine);
+             i.p.setPen(dashed);
+             i.poly({{13, 8}, {19, 8}, {19, 20}, {13, 20}}, false);
+             i.p.restore();
+             i.line(9, 4, 21, 4);
+             i.poly({{18.5, 1.5}, {21, 4}, {18.5, 6.5}}, false);
+         }},
         {QStringLiteral("split-face"),
          [](const Ink& i) {
              // A block whole, one face divided along a line, its upper part tinted.

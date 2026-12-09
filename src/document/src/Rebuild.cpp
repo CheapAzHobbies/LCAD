@@ -1441,6 +1441,26 @@ kernel::NamedShape evaluate(const Feature& feature, const Document& document,
                        ? kernel::fillet(body, edges, feature.size, tag)
                        : kernel::chamfer(body, edges, feature.size, tag, feature.size2);
         }
+        case FeatureKind::ExtendSurface: {
+            const kernel::NamedShape& body = targetOf(feature, document, bodies);
+            if (feature.edges.empty()) {
+                throw FeatureFailure("It has no edges to extend.");
+            }
+            if (!std::isfinite(feature.distance) || feature.distance <= 1e-7) {
+                throw FeatureFailure("Its distance has to be more than zero.");
+            }
+            const std::vector<std::string> names = kernel::edgeNames(body);
+            std::vector<int> edges;
+            for (const std::string& name : feature.edges) {
+                const auto found = std::find(names.begin(), names.end(), name);
+                if (found == names.end()) {
+                    throw FeatureFailure("An edge it extends no longer exists: " +
+                                         describeName(document, name) + ".");
+                }
+                edges.push_back(static_cast<int>(found - names.begin()));
+            }
+            return kernel::extendSurface(body, edges, feature.distance, tag);
+        }
         case FeatureKind::OffsetFace:
         case FeatureKind::MoveFace:
         case FeatureKind::DeleteFace: {

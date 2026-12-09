@@ -129,6 +129,8 @@ QString featureKindName(FeatureKind kind) {
         return FeaturePanel::tr("Split Face");
     case FeatureKind::ReplaceFace:
         return FeaturePanel::tr("Replace Face");
+    case FeatureKind::ExtendSurface:
+        return FeaturePanel::tr("Extend Surface");
     case FeatureKind::TrimSurface:
         return FeaturePanel::tr("Trim Surface");
     case FeatureKind::Combine:
@@ -579,6 +581,12 @@ FeaturePanel::FeaturePanel(FeatureKind kind, const document::Document* document,
     case FeatureKind::Fillet:
         m_size = addField(QStringLiteral("size"), tr("Radius"), 0.0, largestInput, tr(" mm"));
         m_size->setValue(2.0);
+        break;
+    case FeatureKind::ExtendSurface:
+        m_distance =
+            addField(QStringLiteral("distance"), tr("Distance"), 0.0, largestInput, tr(" mm"));
+        m_distance->setValue(10.0);
+        m_distance->setToolTip(tr("How far the surface goes on past each edge, square to it."));
         break;
     case FeatureKind::Chamfer: {
         m_size = addField(QStringLiteral("size"), tr("Distance"), 0.0, largestInput, tr(" mm"));
@@ -1684,6 +1692,9 @@ void FeaturePanel::setFeature(const document::Feature& feature) {
     if (auto* other = findChild<QDoubleSpinBox*>(QStringLiteral("size2"))) {
         other->setValue(feature.size2);
     }
+    if (feature.kind == FeatureKind::ExtendSurface) {
+        m_distance->setValue(feature.distance);
+    }
     if (feature.kind == FeatureKind::OffsetFace || feature.kind == FeatureKind::MoveFace) {
         // An existing feature's direction is what the user chose.
         m_directionChosen = feature.kind == FeatureKind::MoveFace;
@@ -2067,6 +2078,7 @@ bool FeaturePanel::hasInput() const {
                (m_feature.axis != 0 || !m_feature.reference.empty());
     case FeatureKind::Fillet:
     case FeatureKind::Chamfer:
+    case FeatureKind::ExtendSurface:
         return m_feature.body.isValid() && !m_feature.edges.empty();
     case FeatureKind::Shell:
     case FeatureKind::Repair:
@@ -2417,7 +2429,7 @@ void FeaturePanel::readFields() {
         m_feature.body =
             document::ObjectId{m_body->count() > 0 ? m_body->currentData().toULongLong() : 0};
     }
-    if (m_feature.kind == FeatureKind::Web) {
+    if (m_feature.kind == FeatureKind::Web || m_feature.kind == FeatureKind::ExtendSurface) {
         m_feature.distance = m_distance->value();
     }
     if (auto* through = findChild<QListWidget*>(QStringLiteral("loftSketches"))) {
@@ -2777,6 +2789,20 @@ void FeaturePanel::updatePicked() {
                 (count == 1 ? tr("1 edge of %1 picked.") : tr("%1 edges of %2 picked.").arg(count))
                     .arg(QString::fromStdString(body->name)) +
                 QLatin1Char(' ') + tr("Shift-click picks more, or lets one go.");
+        }
+        break;
+    }
+    case FeatureKind::ExtendSurface: {
+        const document::Body* body = m_document->findBody(m_feature.body);
+        if (body == nullptr || m_feature.edges.empty()) {
+            text = tr("Click edges of a surface's border in the 3D view. The surface goes on past "
+                      "them, the way it goes at each. Shift-click picks more.");
+        } else {
+            const std::size_t count = m_feature.edges.size();
+            text = (count == 1 ? tr("1 edge of %1 extended.")
+                               : tr("%1 edges of %2 extended.").arg(count))
+                       .arg(QString::fromStdString(body->name)) +
+                   QLatin1Char(' ') + tr("Shift-click picks more, or lets one go.");
         }
         break;
     }

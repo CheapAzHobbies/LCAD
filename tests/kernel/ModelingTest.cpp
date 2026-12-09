@@ -690,6 +690,82 @@ TEST_CASE("Copies go along a path, moved or turned as it turns", "[kernel][model
     CHECK_THROWS_AS(alongPath(original, apart, near, false, 5.0, false, "9"), Error);
 }
 
+TEST_CASE("Surfaces are extended past edges of their border", "[kernel][modeling]") {
+    // The first edge of a surface whose bounding box passes `test`.
+    const auto edgeWhere = [](const NamedShape& surface, auto&& test) {
+        for (int i = 0; i < countTopology(surface.shape).edges; ++i) {
+            const auto box = boundingBox(subShape(surface.shape, SubShapeKind::Edge, i));
+            if (box.has_value() && test(*box)) {
+                return i;
+            }
+        }
+        return -1;
+    };
+    const auto at = [](double x, double y) { return toWorld(planeXY(), x, y); };
+
+    // A wall 40 long and 10 high, carried on 5 up: still one face, under its own name.
+    const NamedShape wall =
+        pullSurface(planeXY(), {{makeSegment(at(0, 0), at(40, 0)), "1"}}, 0.0, 10.0, "5");
+    const int top = edgeWhere(wall, [](const BoundingBox& b) { return b.min.z > 9.999; });
+    const int end = edgeWhere(wall, [](const BoundingBox& b) { return b.min.x > 39.999; });
+    REQUIRE(top >= 0);
+    REQUIRE(end >= 0);
+    const NamedShape taller = extendSurface(wall, {top}, 5.0, "9");
+    CHECK_THAT(surfaceArea(taller.shape), WithinRel(600.0, 1e-9));
+    CHECK(countTopology(taller.shape).faces == 1);
+    CHECK(findFace(taller, "5/side/1") >= 0);
+    CHECK_THAT(boundingBox(taller.shape)->max.z, WithinAbs(15.0, 1e-6));
+    // And along at the end: an L of one face, the corner between left open.
+    const NamedShape both = extendSurface(wall, {top, end}, 5.0, "9");
+    CHECK_THAT(surfaceArea(both.shape), WithinRel(650.0, 1e-9));
+    CHECK(countTopology(both.shape).faces == 1);
+    CHECK_THAT(boundingBox(both.shape)->max.x, WithinAbs(45.0, 1e-6));
+
+    // A round patch 10 across the middle, carried on 5 round its edge: a disk of 15.
+    const NamedShape disk =
+        patch(planeXY(), Region{{{makeCircleEdge(planeXY(), 0.0, 0.0, 10.0), "1"}}, {}}, "6");
+    const NamedShape wider = extendSurface(disk, {0}, 5.0, "9");
+    CHECK_THAT(surfaceArea(wider.shape), WithinRel(pi * 15.0 * 15.0, 1e-6));
+    CHECK(countTopology(wider.shape).faces == 1);
+    CHECK(findFace(wider, "6/patch/1") >= 0);
+
+    // A tube carried on 5 up from its top: straight on, the same round.
+    const NamedShape tube =
+        pullSurface(planeXY(), {{makeCircleEdge(planeXY(), 0.0, 0.0, 10.0), "1"}}, 0.0, 10.0, "7");
+    const int rim = edgeWhere(tube, [](const BoundingBox& b) { return b.min.z > 9.999; });
+    REQUIRE(rim >= 0);
+    const NamedShape longer = extendSurface(tube, {rim}, 5.0, "9");
+    CHECK_THAT(surfaceArea(longer.shape), WithinRel(2.0 * pi * 10.0 * 15.0, 1e-6));
+    CHECK_THAT(boundingBox(longer.shape)->max.z, WithinAbs(15.0, 1e-6));
+    CHECK(findFace(longer, "7/side/1") >= 0);
+    // The seam, where the tube closes on itself, is no border.
+    const int seam = edgeWhere(tube, [](const BoundingBox& b) { return b.max.z - b.min.z > 9.0; });
+    REQUIRE(seam >= 0);
+    CHECK_THROWS_AS(extendSurface(tube, {seam}, 5.0, "9"), Error);
+
+    // A cap of a ball 10 round, from 45 degrees up to the top, carried on 5 down from its rim
+    // as a cone along the ball's slope there.
+    const double r = 10.0 * std::sqrt(0.5);
+    const NamedShape cap =
+        revolveSurface({{makeArcEdge(planeXZ(), 0.0, 0.0, r, r, 0.0, 10.0), "1"}},
+                       Axis{{0.0, 0.0, 0.0}, {0.0, 0.0, 1.0}}, 2.0 * pi, "8");
+    const int edge = edgeWhere(
+        cap, [r](const BoundingBox& b) { return b.max.z - b.min.z < 1e-6 && b.max.x > r - 1e-6; });
+    REQUIRE(edge >= 0);
+    const NamedShape skirt = extendSurface(cap, {edge}, 5.0, "9");
+    const double capArea = 2.0 * pi * 10.0 * (10.0 - r);
+    const double cone = pi * (r + r + 5.0 * std::sqrt(0.5)) * 5.0;
+    CHECK_THAT(surfaceArea(skirt.shape), WithinRel(capArea + cone, 1e-3));
+    CHECK(countTopology(skirt.shape).faces == 2);
+    CHECK(findFace(skirt, "9/extend/1") >= 0);
+    CHECK_THAT(boundingBox(skirt.shape)->min.z, WithinAbs(r - 5.0 * std::sqrt(0.5), 1e-3));
+
+    // Not a solid, and not no distance.
+    const NamedShape box = nameFaces(makeBox(10.0, 10.0, 10.0), "2");
+    CHECK_THROWS_AS(extendSurface(box, {0}, 5.0, "9"), Error);
+    CHECK_THROWS_AS(extendSurface(wall, {top}, 0.0, "9"), std::invalid_argument);
+}
+
 TEST_CASE("Faces are replaced by a plane or a surface", "[kernel][modeling]") {
     // A block 40 by 20 by 10, and its top.
     const NamedShape block = plate(40.0, 20.0, 10.0);

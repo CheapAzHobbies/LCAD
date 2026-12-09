@@ -134,6 +134,10 @@ A surface is a body of faces that need not enclose anything: a sheet. Surfaces a
   through it), or another surface crosses it, chosen under **Split with** as for **Split
   Body**, and keeps one side: the side the plane's normal, or the cutting surface, faces.
   **Keep Other Side** keeps the other. Trimming a solid is not possible; split or cut it.
+- **Extend** carries a surface on past the edges of its border you click, by the distance typed:
+  square to each edge, and the way the surface goes there. A flat face goes on flat and stays
+  one face; a tube goes on straight; a curved face goes on along its slope at the edge. Where
+  two edges meet at a corner, the corner is left open.
 
 A surface has an area but no volume. Like other bodies, surfaces follow the sketches they are
 made from.

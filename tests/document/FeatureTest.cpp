@@ -3536,6 +3536,71 @@ TEST_CASE("Surfaces lofted and swept from the curves of sketches", "[document][f
     REQUIRE(document.featureError(swept).empty());
 }
 
+TEST_CASE("A surface extended past an edge, and the edge gone", "[document][feature]") {
+    Document document;
+    // A wall 20 long and 10 high along X.
+    const ObjectId base = document.addSketch("Base", lcad::kernel::planeXY());
+    lcad::sketch::Sketch s;
+    s.addLine({0.0, 0.0}, {20.0, 0.0});
+    document.setSketchGeometry(base, s, "Line");
+    Feature pull;
+    pull.kind = FeatureKind::SurfacePull;
+    pull.sketch = base;
+    pull.distance = 10.0;
+    const ObjectId pulled = document.addFeature(pull);
+    const ObjectId wall = document.findFeature(pulled)->body;
+    // Its top edge, by name.
+    const auto topEdge = [&document, wall] {
+        const lcad::kernel::NamedShape named = document.namedBody(wall);
+        const std::vector<std::string> names = lcad::kernel::edgeNames(named);
+        for (std::size_t i = 0; i < names.size(); ++i) {
+            const auto box = lcad::kernel::boundingBox(lcad::kernel::subShape(
+                named.shape, lcad::kernel::SubShapeKind::Edge, static_cast<int>(i)));
+            if (box.has_value() && box->min.z > 9.999) {
+                return names[i];
+            }
+        }
+        return std::string();
+    };
+    const std::string top = topEdge();
+    REQUIRE_FALSE(top.empty());
+    const auto area = [&document, wall] {
+        return lcad::kernel::surfaceArea(document.findBody(wall)->shape);
+    };
+
+    // Carried on 5 up: 20 by 15, still one face.
+    Feature extend;
+    extend.kind = FeatureKind::ExtendSurface;
+    extend.body = wall;
+    extend.edges = {top};
+    extend.distance = 5.0;
+    const ObjectId extended = document.addFeature(extend);
+    REQUIRE(document.featureError(extended).empty());
+    CHECK_THAT(area(), WithinRel(300.0, 1e-9));
+    CHECK(lcad::kernel::countTopology(document.findBody(wall)->shape).faces == 1);
+
+    const lcad::test::TempDir directory;
+    const auto file = directory.file("extend.lcad");
+    saveDocument(document, file);
+    const LoadedDocument loaded = loadDocument(file);
+    CHECK(loaded.warnings.empty());
+    const Feature* again = loaded.document->findFeature(extended);
+    REQUIRE(again != nullptr);
+    CHECK(again->kind == FeatureKind::ExtendSurface);
+    CHECK(again->edges == std::vector<std::string>{top});
+    CHECK(again->distance == 5.0);
+    CHECK(loaded.document->featureError(extended).empty());
+
+    // No distance is an error; so is an edge that is gone.
+    extend.distance = 0.0;
+    document.changeFeature(extended, extend);
+    CHECK_THAT(document.featureError(extended), ContainsSubstring("more than zero"));
+    extend.distance = 5.0;
+    extend.edges = {"no such edge"};
+    document.changeFeature(extended, extend);
+    CHECK_THAT(document.featureError(extended), ContainsSubstring("no longer exists"));
+}
+
 TEST_CASE("A surface trimmed by a plane and by a sketch", "[document][feature]") {
     Document document;
     // A wall 20 long and 10 high along X, a plane 5 along from the YZ plane, and a line across

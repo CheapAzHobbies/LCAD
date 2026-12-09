@@ -8,6 +8,7 @@
 
 #include <BRepAdaptor_CompCurve.hxx>
 #include <BRepAdaptor_Curve.hxx>
+#include <BRepAdaptor_Curve2d.hxx>
 #include <BRepAdaptor_Surface.hxx>
 #include <BRepAlgoAPI_BooleanOperation.hxx>
 #include <BRepAlgoAPI_Common.hxx>
@@ -29,6 +30,7 @@
 #include <BRepBuilderAPI_Transform.hxx>
 #include <BRepCheck_Analyzer.hxx>
 #include <BRepExtrema_DistShapeShape.hxx>
+#include <BRepFill.hxx>
 #include <BRepFilletAPI_MakeChamfer.hxx>
 #include <BRepFilletAPI_MakeFillet.hxx>
 #include <BRepGProp.hxx>
@@ -47,6 +49,7 @@
 #include <BRepPrimAPI_MakePrism.hxx>
 #include <BRepPrimAPI_MakeRevol.hxx>
 #include <BRepTools.hxx>
+#include <BRepTools_History.hxx>
 #include <BRepTools_WireExplorer.hxx>
 #include <BRep_Builder.hxx>
 #include <BRep_Tool.hxx>
@@ -56,8 +59,11 @@
 #include <GProp_GProps.hxx>
 #include <Geom2d_Line.hxx>
 #include <GeomAPI_IntCS.hxx>
+#include <GeomAPI_PointsToBSpline.hxx>
 #include <GeomAPI_ProjectPointOnSurf.hxx>
+#include <Geom_BSplineCurve.hxx>
 #include <Geom_CylindricalSurface.hxx>
+#include <Geom_OffsetCurve.hxx>
 #include <Geom_Plane.hxx>
 #include <Geom_TrimmedCurve.hxx>
 #include <ShapeAnalysis_FreeBounds.hxx>
@@ -65,6 +71,9 @@
 #include <ShapeFix_Face.hxx>
 #include <ShapeFix_Shape.hxx>
 #include <ShapeFix_Solid.hxx>
+#include <ShapeUpgrade_UnifySameDomain.hxx>
+#include <TColStd_Array1OfReal.hxx>
+#include <TColgp_Array1OfPnt.hxx>
 #include <TopExp.hxx>
 #include <TopExp_Explorer.hxx>
 #include <TopLoc_Location.hxx>
@@ -72,6 +81,7 @@
 #include <TopTools_IndexedDataMapOfShapeListOfShape.hxx>
 #include <TopTools_IndexedMapOfShape.hxx>
 #include <TopTools_ListOfShape.hxx>
+#include <TopTools_MapOfShape.hxx>
 #include <TopoDS.hxx>
 #include <TopoDS_Compound.hxx>
 #include <TopoDS_Edge.hxx>
@@ -2262,6 +2272,271 @@ NamedShape offsetSurface(const NamedShape& surface, double distance, const std::
         FaceNamer namer(maker.Shape());
         namer.inherit(surface, maker);
         return named(maker.Shape(), namer, tag);
+    });
+}
+
+namespace {
+
+// One extension of a surface: the face carried on from a border edge.
+TopoDS_Face extensionFace(const TopoDS_Edge& edge, const TopoDS_Face& face, double distance) {
+    double first = 0.0;
+    double last = 0.0;
+    const Handle(Geom_Curve) curve = BRep_Tool::Curve(edge, first, last);
+    if (curve.IsNull()) {
+        throw Error("extend", "an edge it extends has no curve");
+    }
+    // The edge as the face goes round it: the face is on its left, seen from the side the
+    // face's normal points to, so out of the face is along the edge crossed with the normal.
+    TopAbs_Orientation orientation = TopAbs_FORWARD;
+    for (TopExp_Explorer it(face, TopAbs_EDGE); it.More(); it.Next()) {
+        if (it.Current().IsSame(edge)) {
+            orientation = it.Current().Orientation();
+            break;
+        }
+    }
+    const double forward = orientation == TopAbs_REVERSED ? -1.0 : 1.0;
+    const BRepAdaptor_Curve2d onFace(edge, face);
+    const BRepGProp_Face normals(face);
+    // Where the edge goes, and the way out of the face there, at points along it.
+    constexpr int samples = 24;
+    std::vector<double> at;
+    std::vector<gp_Pnt> points;
+    std::vector<gp_Vec> outward;
+    for (int i = 0; i <= samples; ++i) {
+        const double t = first + (last - first) * i / samples;
+        gp_Pnt point;
+        gp_Vec tangent;
+        curve->D1(t, point, tangent);
+        const gp_Pnt2d uv = onFace.Value(t);
+        gp_Pnt onSurface;
+        gp_Vec normal;
+        normals.Normal(uv.X(), uv.Y(), onSurface, normal);
+        gp_Vec out = tangent.Crossed(normal) * forward;
+        if (out.Magnitude() < 1e-12) {
+            throw Error("extend", "the surface has no one way out at an edge it extends");
+        }
+        out.Normalize();
+        at.push_back(t);
+        points.push_back(point);
+        outward.push_back(out);
+    }
+    const TopoDS_Edge start = BRepBuilderAPI_MakeEdge(curve, first, last).Edge();
+    const bool closed = BRep_Tool::IsClosed(edge) || points.front().Distance(points.back()) < 1e-7;
+
+    // The same way out all along it: the edge pulled straight that way, which keeps lines
+    // lines and circles circles.
+    const bool straight = std::all_of(outward.begin(), outward.end(), [&](const gp_Vec& out) {
+        return out.IsParallel(outward.front(), 1e-7) && out.Dot(outward.front()) > 0.0;
+    });
+    if (straight) {
+        BRepPrimAPI_MakePrism prism(start, outward.front() * distance);
+        if (!prism.IsDone()) {
+            throw Error("extend", "an edge could not be carried on");
+        }
+        for (TopExp_Explorer it(prism.Shape(), TopAbs_FACE); it.More(); it.Next()) {
+            return TopoDS::Face(it.Current());
+        }
+        throw Error("extend", "an edge could not be carried on");
+    }
+
+    // On a flat face, a curve the same distance from the edge all along it, in its plane.
+    const BRepAdaptor_Surface surface(face);
+    if (surface.GetType() == GeomAbs_Plane) {
+        gp_Vec normal = gp_Vec(surface.Plane().Axis().Direction());
+        if (face.Orientation() == TopAbs_REVERSED) {
+            normal.Reverse();
+        }
+        // An offset curve moves along its tangent crossed with the direction given.
+        const Handle(Geom_Curve) away = new Geom_OffsetCurve(
+            new Geom_TrimmedCurve(curve, first, last), distance * forward, gp_Dir(normal));
+        const TopoDS_Edge end = BRepBuilderAPI_MakeEdge(away).Edge();
+        TopoDS_Face made;
+        if (closed) {
+            // A ring: the edge inside or outside of the curve.
+            BRepBuilderAPI_MakeFace ring(surface.Plane(), BRepBuilderAPI_MakeWire(end).Wire());
+            ring.Add(BRepBuilderAPI_MakeWire(start).Wire());
+            if (!ring.IsDone()) {
+                throw Error("extend", "an edge could not be carried on");
+            }
+            ShapeFix_Face fix(ring.Face());
+            fix.FixOrientation();
+            fix.Perform();
+            made = fix.Face();
+        } else {
+            const gp_Pnt endFirst = away->Value(away->FirstParameter());
+            const gp_Pnt endLast = away->Value(away->LastParameter());
+            BRepBuilderAPI_MakeWire wire;
+            wire.Add(start);
+            wire.Add(BRepBuilderAPI_MakeEdge(points.back(), endLast).Edge());
+            wire.Add(TopoDS::Edge(end.Reversed()));
+            wire.Add(BRepBuilderAPI_MakeEdge(endFirst, points.front()).Edge());
+            if (!wire.IsDone()) {
+                throw Error("extend", "an edge could not be carried on");
+            }
+            BRepBuilderAPI_MakeFace flat(surface.Plane(), wire.Wire(), Standard_True);
+            if (!flat.IsDone()) {
+                throw Error("extend", "an edge could not be carried on");
+            }
+            made = flat.Face();
+        }
+        if (made.IsNull() || !BRepCheck_Analyzer(made).IsValid()) {
+            throw Error("extend", "the surface cannot be carried on that far there");
+        }
+        return made;
+    }
+
+    // Otherwise, ruled from the edge to a curve through the points carried out from it.
+    TColgp_Array1OfPnt ends(1, static_cast<int>(points.size()));
+    TColStd_Array1OfReal parameters(1, static_cast<int>(points.size()));
+    for (std::size_t i = 0; i < points.size(); ++i) {
+        ends.SetValue(static_cast<int>(i) + 1, points[i].Translated(outward[i] * distance));
+        parameters.SetValue(static_cast<int>(i) + 1, at[i]);
+    }
+    if (closed) {
+        // The curve has to close where the edge does.
+        ends.SetValue(ends.Upper(), ends.Value(ends.Lower()));
+    }
+    GeomAPI_PointsToBSpline through(ends, parameters, 3, 8, GeomAbs_C2, 1e-6);
+    if (!through.IsDone()) {
+        throw Error("extend", "an edge could not be carried on");
+    }
+    const TopoDS_Edge end = BRepBuilderAPI_MakeEdge(through.Curve()).Edge();
+    const TopoDS_Face ruled = BRepFill::Face(start, end);
+    if (ruled.IsNull()) {
+        throw Error("extend", "an edge could not be carried on");
+    }
+    return ruled;
+}
+
+} // namespace
+
+NamedShape extendSurface(const NamedShape& surface, const std::vector<int>& edges, double distance,
+                         const std::string& tag) {
+    if (surface.shape.isNull()) {
+        throw std::invalid_argument("extendSurface: there is no surface");
+    }
+    if (!std::isfinite(distance) || distance <= 1e-7) {
+        throw std::invalid_argument("extendSurface: the distance has to be more than zero");
+    }
+    return occt::guarded("extend", [&] {
+        const TopoDS_Shape& sheet = occt::unwrap(surface.shape);
+        if (TopExp_Explorer(sheet, TopAbs_SOLID).More()) {
+            throw Error("extend", "it is a solid; only a surface can be extended");
+        }
+        if (edges.empty()) {
+            throw Error("extend", "there are no edges to extend");
+        }
+        const TopTools_IndexedMapOfShape allEdges = mapOf(sheet, TopAbs_EDGE);
+        TopTools_IndexedDataMapOfShapeListOfShape facesOfEdge;
+        TopExp::MapShapesAndAncestors(sheet, TopAbs_EDGE, TopAbs_FACE, facesOfEdge);
+
+        // Each face carried on from its edge.
+        std::vector<TopoDS_Face> extensions;
+        std::vector<TopoDS_Shape> picked;
+        for (const int index : edges) {
+            if (index < 0 || index >= allEdges.Extent()) {
+                throw std::invalid_argument("extendSurface: there is no such edge");
+            }
+            const TopoDS_Edge edge = TopoDS::Edge(allEdges(index + 1));
+            if (std::any_of(picked.begin(), picked.end(),
+                            [&edge](const TopoDS_Shape& e) { return e.IsSame(edge); })) {
+                continue;
+            }
+            picked.push_back(edge);
+            const int at = facesOfEdge.FindIndex(edge);
+            TopTools_IndexedMapOfShape around;
+            if (at > 0) {
+                for (TopTools_ListOfShape::Iterator it(facesOfEdge(at)); it.More(); it.Next()) {
+                    around.Add(it.Value());
+                }
+            }
+            if (around.Extent() != 1 || BRep_Tool::IsClosed(edge, TopoDS::Face(around(1))) ||
+                BRep_Tool::Degenerated(edge)) {
+                throw Error("extend", "an edge it extends is not on the border of the surface");
+            }
+            extensions.push_back(extensionFace(edge, TopoDS::Face(around(1)), distance));
+        }
+
+        // Sewn on to the surface.
+        BRepBuilderAPI_Sewing sewing(outlineTolerance);
+        const TopTools_IndexedMapOfShape faces = mapOf(sheet, TopAbs_FACE);
+        for (int i = 1; i <= faces.Extent(); ++i) {
+            sewing.Add(faces(i));
+        }
+        for (const TopoDS_Face& extension : extensions) {
+            sewing.Add(extension);
+        }
+        sewing.Perform();
+        const TopoDS_Shape sewn = sewing.SewedShape();
+        const auto sewnOf = [&sewing](const TopoDS_Shape& face) {
+            return sewing.IsModified(face) ? sewing.Modified(face) : face;
+        };
+        TopTools_IndexedMapOfShape added;
+        for (const TopoDS_Face& extension : extensions) {
+            added.Add(sewnOf(extension));
+        }
+
+        // An extension that goes on in the face it came from, such as a flat face carried on
+        // flat, becomes part of that face. Nothing else is merged: only across the edges
+        // extended.
+        ShapeUpgrade_UnifySameDomain unify(sewn, Standard_True, Standard_True, Standard_False);
+        TopTools_IndexedDataMapOfShapeListOfShape sewnFacesOfEdge;
+        TopExp::MapShapesAndAncestors(sewn, TopAbs_EDGE, TopAbs_FACE, sewnFacesOfEdge);
+        TopTools_MapOfShape keep;
+        for (int i = 1; i <= sewnFacesOfEdge.Extent(); ++i) {
+            int fromExtension = 0;
+            int fromSurface = 0;
+            for (TopTools_ListOfShape::Iterator it(sewnFacesOfEdge(i)); it.More(); it.Next()) {
+                (added.Contains(it.Value()) ? fromExtension : fromSurface) += 1;
+            }
+            if (fromExtension != 1 || fromSurface != 1) {
+                keep.Add(sewnFacesOfEdge.FindKey(i));
+            }
+        }
+        unify.KeepShapes(keep);
+        unify.Build();
+        const TopoDS_Shape result = unify.Shape();
+        const Handle(BRepTools_History) history = unify.History();
+        const auto finalOf = [&history](const TopoDS_Shape& face) {
+            TopTools_ListOfShape now;
+            if (history.IsNull() ||
+                (!history->IsRemoved(face) && history->Modified(face).IsEmpty())) {
+                now.Append(face);
+            } else {
+                for (TopTools_ListOfShape::Iterator it(history->Modified(face)); it.More();
+                     it.Next()) {
+                    now.Append(it.Value());
+                }
+            }
+            return now;
+        };
+
+        // The surface's faces keep their names, grown or not; what is new of an extension is
+        // named after the order the edges were given in.
+        FaceNamer namer(result);
+        for (int i = 1; i <= faces.Extent(); ++i) {
+            namer.offerAll(finalOf(sewnOf(faces(i))),
+                           surface.faceNames.at(static_cast<std::size_t>(i - 1)));
+        }
+        std::vector<std::pair<TopoDS_Shape, std::string>> extensionNames;
+        for (std::size_t i = 0; i < extensions.size(); ++i) {
+            const TopTools_ListOfShape now = finalOf(sewnOf(extensions[i]));
+            for (TopTools_ListOfShape::Iterator it(now); it.More(); it.Next()) {
+                extensionNames.emplace_back(it.Value(), tag + "/extend/" + std::to_string(i + 1));
+            }
+        }
+        namer.offerUnnamed([&extensionNames](const TopoDS_Face& face) {
+            for (const auto& [made, name] : extensionNames) {
+                if (made.IsSame(face)) {
+                    return name;
+                }
+            }
+            return std::string();
+        });
+        if (result.IsNull() || !BRepCheck_Analyzer(result).IsValid()) {
+            throw Error("extend", "the surface cannot be carried on that far");
+        }
+        return named(result, namer, tag);
     });
 }
 

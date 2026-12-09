@@ -270,6 +270,15 @@ struct Region {
 [[nodiscard]] NamedShape offsetSurface(const NamedShape& surface, double distance,
                                        const std::string& tag);
 
+/// A surface carried on past `edges` of its border by `distance`: square to each edge, along
+/// the surface as it is at the edge. A flat face is carried on flat, and becomes one face with
+/// what it is carried on from; so does any other that goes on in the same surface. The faces
+/// keep their names; what is new from the nth edge is named `tag`/extend/<n>. Throws
+/// kernel::Error for a solid, or an edge that is not on the border, or if it cannot be carried
+/// on that far.
+[[nodiscard]] NamedShape extendSurface(const NamedShape& surface, const std::vector<int>& edges,
+                                       double distance, const std::string& tag);
+
 /// Text as a solid: the letters of `text`, `height` tall, in the font named (or another if the
 /// system has none by that name), starting at (u, v) of the plane along its X direction, pulled
 /// from `from` to `to` along the plane's normal. Faces are named `tag`/text/... in the order of

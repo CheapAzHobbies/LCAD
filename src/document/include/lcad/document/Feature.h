@@ -121,6 +121,9 @@ enum class FeatureKind {
     /// plane or surface: `reference` (a plane), `sketch` (its outline pulled), or `tools` (a
     /// surface body), the same as a split's.
     ReplaceFace,
+    /// The surface `body` carried on `distance` past `edges` of its border, square to each and
+    /// along the surface as it is there.
+    ExtendSurface,
 };
 
 [[nodiscard]] const char* toString(FeatureKind kind);
