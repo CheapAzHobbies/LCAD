@@ -3399,6 +3399,12 @@ std::string MainWindow::nameOf(const SelectedItem& item) const {
             return edges[index];
         }
     }
+    if (item.kind == SelectedItem::Kind::Vertex && !named.shape.isNull()) {
+        const std::vector<std::string> corners = kernel::vertexNames(named);
+        if (index < corners.size()) {
+            return corners[index];
+        }
+    }
     return {};
 }
 
@@ -4333,6 +4339,21 @@ void MainWindow::takeFeaturePicks() {
             (kind == document::FeatureKind::Plane && !turns) ||
             (kind == document::FeatureKind::Axis &&
              m_featurePanel->feature().axisKind == document::AxisKind::TwoPlanes);
+        // Corners, for a plane through three points or an axis through two: the one clicked
+        // last goes on after those picked before.
+        if (m_featurePanel->takesPoints()) {
+            const std::vector<SelectedItem> picked = m_viewport->selection();
+            for (auto it = picked.rbegin(); it != picked.rend(); ++it) {
+                if (it->kind != SelectedItem::Kind::Vertex) {
+                    continue;
+                }
+                if (const std::string name = nameOf(*it); !name.empty()) {
+                    m_featurePanel->setPickedPoint(it->body, name, describe(*it));
+                }
+                break;
+            }
+            return;
+        }
         for (const SelectedItem& item : m_viewport->selection()) {
             if (item.kind != SelectedItem::Kind::Face &&
                 (item.kind != SelectedItem::Kind::Edge || facesOnly)) {

@@ -727,6 +727,30 @@ kernel::Axis meetingOf(const kernel::Plane& a, const kernel::Plane& b) {
             {d.x / length, d.y / length, d.z / length}};
 }
 
+// A corner of the feature's body, by its name.
+kernel::Point cornerNamed(const std::string& name, const Feature& feature,
+                          const Document& document, const BodyStates& bodies) {
+    if (name.empty()) {
+        throw FeatureFailure("It has fewer points than it needs. Click corners of a body in the "
+                             "3D view.");
+    }
+    const auto found = bodies.find(feature.body);
+    const Body* body = document.findBody(feature.body);
+    if (found == bodies.end() || found->second.shape.isNull()) {
+        throw FeatureFailure(body != nullptr
+                                 ? "The body it is placed on, " + body->name +
+                                       ", does not exist at this point in the timeline."
+                                 : std::string("The body it is placed on is gone."));
+    }
+    const int index = kernel::findVertex(found->second, name);
+    if (index < 0) {
+        throw FeatureFailure("A corner it goes through no longer exists: " +
+                             describeName(document, name) + ".");
+    }
+    return *kernel::pointOfVertex(
+        kernel::subShape(found->second.shape, kernel::SubShapeKind::Vertex, index));
+}
+
 AxisState placeAxis(const Feature& feature, const Document& document, const BodyStates& bodies) {
     AxisState state;
     std::optional<kernel::BoundingBox> extent;
@@ -743,7 +767,19 @@ AxisState placeAxis(const Feature& feature, const Document& document, const Body
         extent->max = {std::max(extent->max.x, box->max.x), std::max(extent->max.y, box->max.y),
                        std::max(extent->max.z, box->max.z)};
     };
-    if (feature.axisKind == AxisKind::TwoPlanes) {
+    if (feature.axisKind == AxisKind::TwoPoints) {
+        const kernel::Point a = cornerNamed(feature.reference, feature, document, bodies);
+        const kernel::Point b = cornerNamed(feature.reference2, feature, document, bodies);
+        const kernel::Vector d{b.x - a.x, b.y - a.y, b.z - a.z};
+        const double length = std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z);
+        if (length < 1e-9) {
+            throw FeatureFailure("Its two points are in the same place, so no line runs "
+                                 "through them.");
+        }
+        state.axis = {a, {d.x / length, d.y / length, d.z / length}};
+        widen(kernel::BoundingBox{{std::min(a.x, b.x), std::min(a.y, b.y), std::min(a.z, b.z)},
+                                  {std::max(a.x, b.x), std::max(a.y, b.y), std::max(a.z, b.z)}});
+    } else if (feature.axisKind == AxisKind::TwoPlanes) {
         const PlaneState first = referencePlane(feature.reference, feature, document, bodies);
         const PlaneState second = referencePlane(feature.reference2, feature, document, bodies);
         state.axis = meetingOf(first.plane, second.plane);
@@ -1000,6 +1036,25 @@ PlaneState placePlane(const Feature& feature, const Document& document, const Bo
     if (feature.planeKind == PlaneKind::Tangent) {
         return tangentPlane(feature, document, bodies);
     }
+    if (feature.planeKind == PlaneKind::ThreePoints) {
+        const kernel::Point a = cornerNamed(feature.reference, feature, document, bodies);
+        const kernel::Point b = cornerNamed(feature.reference2, feature, document, bodies);
+        const kernel::Point c = cornerNamed(feature.reference3, feature, document, bodies);
+        const kernel::Vector ab = between(a, b);
+        const kernel::Vector ac = between(a, c);
+        const kernel::Vector normal = cross(ab, ac);
+        if (dot(normal, normal) < 1e-12 * std::max(1.0, dot(ab, ab) * dot(ac, ac))) {
+            throw FeatureFailure("Its three points are in a line, so no one plane goes through "
+                                 "them.");
+        }
+        PlaneState state;
+        state.plane = kernel::makePlane(a, unitOf(normal), unitOf(ab));
+        state.center = {(a.x + b.x + c.x) / 3.0, (a.y + b.y + c.y) / 3.0, (a.z + b.z + c.z) / 3.0};
+        const double widest = std::sqrt(std::max({dot(ab, ab), dot(ac, ac),
+                                                  dot(between(b, c), between(b, c))}));
+        state.size = std::max(20.0, 1.5 * widest);
+        return state;
+    }
     PlaneState state = referencePlane(feature.reference, feature, document, bodies);
     kernel::Plane base = state.plane;
     const auto dropCenter = [&state](const kernel::Plane& onto) {
@@ -1078,6 +1133,7 @@ PlaneState placePlane(const Feature& feature, const Document& document, const Bo
         break;
     }
     case PlaneKind::Tangent:
+    case PlaneKind::ThreePoints:
         break;
     }
     dropCenter(base);
@@ -1127,6 +1183,32 @@ std::string tagOf(const Body& body) {
 }
 
 std::string describeName(const Document& document, const std::string& name) {
+    // A corner is named by the faces that meet there: "corner:a|b|c#0".
+    if (name.rfind("corner:", 0) == 0) {
+        const std::size_t hash = name.rfind('#');
+        const std::string faces = name.substr(7, hash == std::string::npos ? std::string::npos
+                                                                            : hash - 7);
+        std::vector<std::string> described;
+        std::size_t start = 0;
+        while (start <= faces.size()) {
+            const std::size_t bar = faces.find('|', start);
+            const std::string face = faces.substr(start, bar == std::string::npos
+                                                             ? std::string::npos
+                                                             : bar - start);
+            if (!face.empty()) {
+                described.push_back(describeFace(document, face));
+            }
+            if (bar == std::string::npos) {
+                break;
+            }
+            start = bar + 1;
+        }
+        std::string text = "the corner where ";
+        for (std::size_t i = 0; i < described.size(); ++i) {
+            text += (i == 0 ? "" : i + 1 == described.size() ? " and " : ", ") + described[i];
+        }
+        return text + " meet";
+    }
     // An edge is named by the faces it lies between: "a|b#0".
     const std::size_t hash = name.rfind('#');
     const std::string faces = hash == std::string::npos ? name : name.substr(0, hash);

@@ -681,6 +681,8 @@ FeaturePanel::FeaturePanel(FeatureKind kind, const document::Document* document,
         m_planeKind->addItem(tr("At Angle"), static_cast<int>(document::PlaneKind::AtAngle));
         m_planeKind->addItem(tr("Midplane"), static_cast<int>(document::PlaneKind::Midplane));
         m_planeKind->addItem(tr("Tangent"), static_cast<int>(document::PlaneKind::Tangent));
+        m_planeKind->addItem(tr("Three Points"),
+                             static_cast<int>(document::PlaneKind::ThreePoints));
         m_planeKind->setToolTip(tr("Parallel to a plane at a distance; through an axis at an "
                                    "angle to a plane; halfway between two planes; or touching "
                                    "a round face."));
@@ -710,6 +712,8 @@ FeaturePanel::FeaturePanel(FeatureKind kind, const document::Document* document,
         m_axisKind->addItem(tr("Along"), static_cast<int>(document::AxisKind::Along));
         m_axisKind->addItem(tr("Where Two Planes Meet"),
                             static_cast<int>(document::AxisKind::TwoPlanes));
+        m_axisKind->addItem(tr("Through Two Points"),
+                            static_cast<int>(document::AxisKind::TwoPoints));
         m_axisKind->setToolTip(tr("Along an axis, an edge, or a face; or the line where two "
                                   "planes meet."));
         connect(m_axisKind, &QComboBox::activated, this, [this] { readFields(); });
@@ -1031,6 +1035,38 @@ void FeaturePanel::setPickedEdge(document::ObjectId body, const std::string& nam
     m_secondName = name;
     m_secondDescription = description;
     fillPlaneSecond();
+    readFields();
+}
+
+bool FeaturePanel::takesPoints() const {
+    return (m_planeKind != nullptr &&
+            static_cast<document::PlaneKind>(m_planeKind->currentData().toInt()) ==
+                document::PlaneKind::ThreePoints) ||
+           (m_axisKind != nullptr &&
+            static_cast<document::AxisKind>(m_axisKind->currentData().toInt()) ==
+                document::AxisKind::TwoPoints);
+}
+
+void FeaturePanel::setPickedPoint(document::ObjectId body, const std::string& name,
+                                  const QString& description) {
+    if (!takesPoints()) {
+        return;
+    }
+    if (body != m_pointsBody) {
+        m_points.clear();
+        m_pointDescriptions.clear();
+        m_pointsBody = body;
+    }
+    if (std::find(m_points.begin(), m_points.end(), name) != m_points.end()) {
+        return;
+    }
+    const std::size_t needed = m_feature.kind == FeatureKind::Plane ? 3 : 2;
+    if (m_points.size() >= needed) {
+        m_points.erase(m_points.begin());
+        m_pointDescriptions.erase(m_pointDescriptions.begin());
+    }
+    m_points.push_back(name);
+    m_pointDescriptions.push_back(description);
     readFields();
 }
 
@@ -1449,6 +1485,21 @@ void FeaturePanel::setFeature(const document::Feature& feature) {
         }
     }
     if (feature.kind == FeatureKind::Plane || feature.kind == FeatureKind::Axis) {
+        m_points.clear();
+        m_pointDescriptions.clear();
+        m_pointsBody = feature.body;
+        if ((feature.kind == FeatureKind::Plane &&
+             feature.planeKind == document::PlaneKind::ThreePoints) ||
+            (feature.kind == FeatureKind::Axis &&
+             feature.axisKind == document::AxisKind::TwoPoints)) {
+            for (const std::string* name :
+                 {&feature.reference, &feature.reference2, &feature.reference3}) {
+                if (!name->empty()) {
+                    m_points.push_back(*name);
+                    m_pointDescriptions.push_back(tr("a corner"));
+                }
+            }
+        }
         m_pickedName.clear();
         m_pickedBody = feature.body;
         fillReferences();
@@ -1750,6 +1801,10 @@ bool FeaturePanel::hasInput() const {
     case FeatureKind::PathPattern:
         return m_feature.body.isValid() && m_feature.pathSketch.isValid();
     case FeatureKind::Plane:
+        if (m_feature.planeKind == document::PlaneKind::ThreePoints) {
+            return !m_feature.reference3.empty() && !m_feature.reference2.empty() &&
+                   !m_feature.reference.empty();
+        }
         return !m_feature.reference.empty() &&
                (m_feature.planeKind == document::PlaneKind::Offset ||
                 m_feature.planeKind == document::PlaneKind::Tangent ||
@@ -1955,6 +2010,18 @@ void FeaturePanel::readFields() {
                 label->setVisible(shown);
             }
         };
+        const bool points = kind == document::PlaneKind::ThreePoints;
+        m_feature.reference3.clear();
+        if (points) {
+            const auto at = [this](std::size_t i) {
+                return i < m_points.size() ? m_points[i] : std::string();
+            };
+            m_feature.reference = at(0);
+            m_feature.reference2 = at(1);
+            m_feature.reference3 = at(2);
+            m_feature.body = m_pointsBody;
+        }
+        show(m_reference, !points);
         const bool tangent = kind == document::PlaneKind::Tangent;
         show(m_distance, kind == document::PlaneKind::Offset);
         show(m_planeSecond, kind == document::PlaneKind::AtAngle ||
@@ -2060,6 +2127,16 @@ void FeaturePanel::readFields() {
         m_feature.body = ofBody(m_feature.reference) || ofBody(m_feature.reference2)
                              ? m_pickedBody
                              : document::ObjectId{};
+        const bool points = kind == document::AxisKind::TwoPoints;
+        if (points) {
+            m_feature.reference = !m_points.empty() ? m_points[0] : std::string();
+            m_feature.reference2 = m_points.size() > 1 ? m_points[1] : std::string();
+            m_feature.body = m_pointsBody;
+        }
+        m_reference->setVisible(!points);
+        if (QWidget* label = m_form->labelForField(m_reference)) {
+            label->setVisible(!points);
+        }
         m_planeSecond->setVisible(twoPlanes);
         if (QWidget* label = m_form->labelForField(m_planeSecond)) {
             label->setVisible(twoPlanes);
@@ -2248,9 +2325,26 @@ void FeaturePanel::updatePicked() {
                       "touches it at the middle of the face, turned by the angle about its "
                       "axis.");
             break;
+        case document::PlaneKind::ThreePoints:
+            text = m_points.empty()
+                       ? tr("Click three corners of a body in the 3D view. The plane goes "
+                            "through them.")
+                       : tr("%1 of 3 corners picked. Click another to go on, or to take the "
+                            "place of the first.")
+                             .arg(m_points.size());
+            break;
         }
         break;
     case FeatureKind::Axis:
+        if (m_feature.axisKind == document::AxisKind::TwoPoints) {
+            text = m_points.empty()
+                       ? tr("Click two corners of a body in the 3D view. The axis runs from "
+                            "the first through the second.")
+                       : tr("%1 of 2 corners picked. Click another to go on, or to take the "
+                            "place of the first.")
+                             .arg(m_points.size());
+            break;
+        }
         text = m_feature.axisKind == document::AxisKind::TwoPlanes
                    ? tr("Choose two planes, or click two flat faces in the 3D view. The axis "
                         "goes where they meet.")

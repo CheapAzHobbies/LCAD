@@ -116,6 +116,7 @@ private slots:
     void featuresAreSavedAndOpenedAgain();
     void patternsAndMirrorsRepeatFeatures();
     void aPatternGoesAlongAPath();
+    void planesAndAxesGoThroughCorners();
     void aBodySplitsAlongASketchOrWithASurface();
     void measureGivesDistancesAndAngles();
     void sketchesFollowConstructionPlanesAndFaces();
@@ -1541,6 +1542,64 @@ void ModelingInterfaceTest::aBodySplitsAlongASketchOrWithASurface() {
     QCOMPARE(solids(), 2);
     render(window);
     keepFrame(window.grab().toImage(), "modeling-split-surface");
+}
+
+void ModelingInterfaceTest::planesAndAxesGoThroughCorners() {
+    MainWindow window;
+    show(window);
+    drawPlate(window, 60.0, 40.0);
+    const ObjectId plate = pullPlate(window);
+    QTRY_VERIFY(panel(window) == nullptr);
+    const ObjectId body = bodyOf(window, plate).id;
+    window.viewport()->setStandardView(StandardView::Home);
+    window.viewport()->fitAll();
+    render(window);
+
+    // An axis through two corners of the top, clicked in the 3D view.
+    QVERIFY(trigger(window, "construct.axis"));
+    FeaturePanel* axis = panel(window);
+    QVERIFY(axis != nullptr);
+    axis->setChoice(QStringLiteral("axisKind"), 2);
+    QVERIFY(axis->takesPoints());
+    QVERIFY(!axis->findChild<QComboBox*>(QStringLiteral("reference"))->isVisible());
+    QVERIFY(!okButton(axis)->isEnabled());
+    click(window, at(window, 0.0, 0.0, 8.0));
+    QVERIFY(axis->findChild<QLabel*>(QStringLiteral("featureInput"))
+                ->text()
+                .contains(QStringLiteral("1 of 2")));
+    click(window, at(window, 60.0, 40.0, 8.0));
+    QCOMPARE(axis->feature().body, body);
+    QVERIFY(axis->feature().reference.rfind("corner:", 0) == 0);
+    QVERIFY(axis->feature().reference2.rfind("corner:", 0) == 0);
+    QTRY_VERIFY2(axis->errorText().isEmpty(), qPrintable(axis->errorText()));
+    QTest::mouseClick(okButton(axis), Qt::LeftButton);
+    QTRY_VERIFY(panel(window) == nullptr);
+    const ObjectId made = window.document()->features().back().id;
+    const auto state = window.document()->axisState(made);
+    QVERIFY(state.has_value());
+    // Along the diagonal of the top: (60, 40, 0) over its length.
+    QVERIFY(nearly(std::abs(state->axis.direction.x), 60.0 / std::sqrt(5200.0)));
+    QVERIFY(nearly(state->axis.direction.z + 1.0, 1.0));
+
+    // A plane through three corners: two of the top, one of the bottom.
+    QVERIFY(trigger(window, "construct.offsetPlane"));
+    FeaturePanel* plane = panel(window);
+    QVERIFY(plane != nullptr);
+    plane->setChoice(QStringLiteral("planeKind"), 4);
+    QVERIFY(plane->takesPoints());
+    click(window, at(window, 0.0, 0.0, 8.0));
+    click(window, at(window, 60.0, 0.0, 8.0));
+    click(window, at(window, 60.0, 0.0, 0.0));
+    QVERIFY(!plane->feature().reference3.empty());
+    QTRY_VERIFY2(plane->errorText().isEmpty(), qPrintable(plane->errorText()));
+    QTest::mouseClick(okButton(plane), Qt::LeftButton);
+    QTRY_VERIFY(panel(window) == nullptr);
+    const auto through = window.document()->planeState(window.document()->features().back().id);
+    QVERIFY(through.has_value());
+    // The front face's plane: square to Y.
+    QVERIFY(nearly(std::abs(through->plane.normal.y), 1.0));
+    render(window);
+    keepFrame(window.grab().toImage(), "modeling-corner-plane");
 }
 
 void ModelingInterfaceTest::patternsAndMirrorsRepeatFeatures() {

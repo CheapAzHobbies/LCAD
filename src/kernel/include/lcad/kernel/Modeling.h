@@ -44,9 +44,18 @@ struct NamedShape {
 /// by a number, in the order of where they are.
 [[nodiscard]] std::vector<std::string> edgeNames(const NamedShape& shape);
 
-/// The number of the face or edge with that name, or -1 if the shape has none.
+/// A name for every corner (vertex), in the order subShape() numbers them: "corner:" and the
+/// names of the faces that meet there, told apart by a number where several corners have the
+/// same faces, as edgeNames() does.
+[[nodiscard]] std::vector<std::string> vertexNames(const NamedShape& shape);
+
+/// The number of the face, edge, or corner with that name, or -1 if the shape has none.
 [[nodiscard]] int findFace(const NamedShape& shape, const std::string& name);
 [[nodiscard]] int findEdge(const NamedShape& shape, const std::string& name);
+[[nodiscard]] int findVertex(const NamedShape& shape, const std::string& name);
+
+/// Where a vertex is. Nothing for a shape that is not a vertex.
+[[nodiscard]] std::optional<Point> pointOfVertex(const Shape& vertex);
 
 /// One curve of a closed outline: an edge, and the name that goes into the name of whatever
 /// face is made from it.

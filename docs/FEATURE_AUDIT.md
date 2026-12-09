@@ -67,10 +67,11 @@ large project of its own. Both come after the gaps in mechanical modeling below.
 | Midplane, between parallel planes or halving an angle | Have | Since 2026-11-12. |
 | Offset from another construction plane | Have | Since 2026-11-12. |
 | Tangent plane | Have | Since 2026-11-27, to a cylinder or a sphere. |
-| Plane through three points, plane along a path | No | |
+| Plane through three points | Have | Since 2026-12-09, through corners of a body. |
+| Plane along a path | No | |
 | Axis: origin, along an edge, through a cylinder, cone, or torus | Have | |
 | Axis through two planes, perpendicular to a face | Have | Since 2026-11-27. |
-| Axis through two points | No | Corners of a body are not named yet. |
+| Axis through two points | Have | Since 2026-12-09, through corners of a body, which are named now. |
 | Construction points | No | |
 | Rename, hide, edit planes and axes | Have | |
 | Drag a plane's offset in the 3D view | Have | Since 2026-11-13, with the pull's arrow. |

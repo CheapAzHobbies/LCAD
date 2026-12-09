@@ -1622,6 +1622,96 @@ TEST_CASE("A construction axis where two planes meet", "[document][feature]") {
     CHECK_THAT(document.featureError(axis), ContainsSubstring("parallel"));
 }
 
+TEST_CASE("Construction planes and axes go through corners of a body", "[document][feature]") {
+    const lcad::test::TempDir folder;
+    Bracket made;
+    drawOutline(made, 60.0, 40.0);
+    Document& document = made.document;
+    made.plate = document.addFeature(pullOf(made.outline, 8.0));
+    const ObjectId body = document.findFeature(made.plate)->body;
+    // The name of the corner at a point.
+    const auto cornerAt = [&document, body](double x, double y, double z) {
+        const lcad::kernel::NamedShape named = document.namedBody(body);
+        const std::vector<std::string> names = lcad::kernel::vertexNames(named);
+        for (std::size_t i = 0; i < names.size(); ++i) {
+            const auto p = lcad::kernel::pointOfVertex(lcad::kernel::subShape(
+                named.shape, lcad::kernel::SubShapeKind::Vertex, static_cast<int>(i)));
+            if (p.has_value() && std::abs(p->x - x) + std::abs(p->y - y) + std::abs(p->z - z) <
+                                     1e-6) {
+                return names[i];
+            }
+        }
+        return std::string();
+    };
+
+    // Across the plate from the top of one long edge to the bottom of the other.
+    Feature slant;
+    slant.kind = FeatureKind::Plane;
+    slant.planeKind = PlaneKind::ThreePoints;
+    slant.body = body;
+    slant.reference = cornerAt(0.0, 0.0, 8.0);
+    slant.reference2 = cornerAt(60.0, 0.0, 8.0);
+    slant.reference3 = cornerAt(0.0, 40.0, 0.0);
+    REQUIRE_FALSE(slant.reference3.empty());
+    const ObjectId plane = document.addFeature(slant);
+    REQUIRE(document.featureError(plane).empty());
+    auto state = document.planeState(plane);
+    REQUIRE(state.has_value());
+    // Square to (0, 8, 40), through (0, 0, 8).
+    const double n = std::sqrt(64.0 + 1600.0);
+    CHECK_THAT(std::abs(state->plane.normal.y), WithinAbs(8.0 / n, 1e-9));
+    CHECK_THAT(std::abs(state->plane.normal.z), WithinAbs(40.0 / n, 1e-9));
+    CHECK_THAT(state->plane.normal.x, WithinAbs(0.0, 1e-9));
+    const auto& o = state->plane.origin;
+    const auto& nn = state->plane.normal;
+    CHECK_THAT(nn.x * (0.0 - o.x) + nn.y * (40.0 - o.y) + nn.z * (0.0 - o.z), WithinAbs(0.0, 1e-9));
+
+    // From one corner to the far one, through the plate.
+    Feature diagonal;
+    diagonal.kind = FeatureKind::Axis;
+    diagonal.axisKind = AxisKind::TwoPoints;
+    diagonal.body = body;
+    diagonal.reference = cornerAt(0.0, 0.0, 0.0);
+    diagonal.reference2 = cornerAt(60.0, 40.0, 8.0);
+    const ObjectId axis = document.addFeature(diagonal);
+    REQUIRE(document.featureError(axis).empty());
+    const double length = std::sqrt(3600.0 + 1600.0 + 64.0);
+    CHECK_THAT(document.axisState(axis)->axis.direction.x, WithinAbs(60.0 / length, 1e-9));
+    CHECK_THAT(document.axisState(axis)->axis.direction.z, WithinAbs(8.0 / length, 1e-9));
+
+    // A wider plate: the corners move, and the axis with them.
+    lcad::sketch::Sketch wider = document.findSketch(made.outline)->geometry;
+    REQUIRE(lcad::sketch::tryDimensionValue(wider, made.width, 90.0).ok());
+    document.setSketchGeometry(made.outline, wider, "Change Dimension");
+    REQUIRE(document.featureError(axis).empty());
+    const double longer = std::sqrt(8100.0 + 1600.0 + 64.0);
+    CHECK_THAT(document.axisState(axis)->axis.direction.x, WithinAbs(90.0 / longer, 1e-9));
+    document.undo();
+
+    // Both come back from a file as they were.
+    const auto file = folder.file("corners.lcad");
+    saveDocument(document, file);
+    const LoadedDocument loaded = loadDocument(file);
+    CHECK(loaded.warnings.empty());
+    CHECK(*loaded.document->findFeature(plane) == *document.findFeature(plane));
+    CHECK(*loaded.document->findFeature(axis) == *document.findFeature(axis));
+    CHECK(loaded.document->featureError(plane).empty());
+
+    // The same corner twice makes no plane, and no axis.
+    slant = *document.findFeature(plane);
+    slant.reference3 = slant.reference;
+    document.changeFeature(plane, slant);
+    CHECK_THAT(document.featureError(plane), ContainsSubstring("in a line"));
+    diagonal = *document.findFeature(axis);
+    diagonal.reference2 = diagonal.reference;
+    document.changeFeature(axis, diagonal);
+    CHECK_THAT(document.featureError(axis), ContainsSubstring("same place"));
+    // A corner that is not there is named in what it says.
+    diagonal.reference2 = "corner:nothing#0";
+    document.changeFeature(axis, diagonal);
+    CHECK_THAT(document.featureError(axis), ContainsSubstring("no longer exists"));
+}
+
 TEST_CASE("Construction axes: revolves turn about them, patterns go around them",
           "[document][feature]") {
     Document document;

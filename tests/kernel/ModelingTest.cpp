@@ -107,6 +107,34 @@ TEST_CASE("Pull makes a solid of an outline, and names its faces", "[kernel][mod
     CHECK(uprightEdges(solid).size() == 4);
 }
 
+TEST_CASE("Corners are named by the faces that meet at them", "[kernel][modeling]") {
+    const NamedShape solid = plate(60.0, 40.0, 10.0);
+    const std::vector<std::string> corners = vertexNames(solid);
+    REQUIRE(corners.size() == 8);
+    CHECK(asSet(corners).size() == 8);
+    for (const std::string& name : corners) {
+        CHECK(name.rfind("corner:", 0) == 0);
+        // Three faces meet at each corner of a box.
+        CHECK(std::count(name.begin(), name.end(), '|') == 2);
+    }
+    // The names stay with their corners when the plate changes size.
+    const NamedShape larger = plate(90.0, 30.0, 4.0);
+    CHECK(asSet(vertexNames(larger)) == asSet(corners));
+    for (const std::string& name : corners) {
+        const auto a = pointOfVertex(subShape(solid.shape, SubShapeKind::Vertex,
+                                              findVertex(solid, name)));
+        const auto b = pointOfVertex(subShape(larger.shape, SubShapeKind::Vertex,
+                                              findVertex(larger, name)));
+        REQUIRE(a.has_value());
+        REQUIRE(b.has_value());
+        CHECK((a->x > 1.0) == (b->x > 1.0));
+        CHECK((a->y > 1.0) == (b->y > 1.0));
+        CHECK((a->z > 1.0) == (b->z > 1.0));
+    }
+    CHECK(findVertex(solid, "corner:nothing#0") == -1);
+    CHECK_FALSE(pointOfVertex(solid.shape).has_value());
+}
+
 TEST_CASE("The names do not change when the outline is given another size", "[kernel][modeling]") {
     const NamedShape smallPlate = plate(40.0, 25.0, 10.0);
     const NamedShape large = plate(95.5, 31.0, 4.0);

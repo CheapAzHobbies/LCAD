@@ -552,6 +552,64 @@ std::vector<std::string> edgeNames(const NamedShape& shape) {
     return names;
 }
 
+std::vector<std::string> vertexNames(const NamedShape& shape) {
+    const TopoDS_Shape& whole = occt::unwrap(shape.shape);
+    std::vector<std::string> names;
+    if (whole.IsNull()) {
+        return names;
+    }
+    const TopTools_IndexedMapOfShape faces = mapOf(whole, TopAbs_FACE);
+    TopTools_IndexedDataMapOfShapeListOfShape facesOfVertex;
+    TopExp::MapShapesAndAncestors(whole, TopAbs_VERTEX, TopAbs_FACE, facesOfVertex);
+    const TopTools_IndexedMapOfShape vertices = mapOf(whole, TopAbs_VERTEX);
+    std::map<std::string, std::vector<int>> groups;
+    for (int i = 1; i <= vertices.Extent(); ++i) {
+        std::vector<std::string> around;
+        const int at = facesOfVertex.FindIndex(vertices(i));
+        if (at > 0) {
+            for (TopTools_ListOfShape::Iterator it(facesOfVertex(at)); it.More(); it.Next()) {
+                const int face = faces.FindIndex(it.Value());
+                if (face > 0 && static_cast<std::size_t>(face) <= shape.faceNames.size()) {
+                    around.push_back(shape.faceNames[static_cast<std::size_t>(face - 1)]);
+                }
+            }
+        }
+        std::sort(around.begin(), around.end());
+        around.erase(std::unique(around.begin(), around.end()), around.end());
+        std::string key = "corner:";
+        for (std::size_t n = 0; n < around.size(); ++n) {
+            key += (n == 0 ? "" : "|") + around[n];
+        }
+        groups[key].push_back(i);
+    }
+    names.resize(static_cast<std::size_t>(vertices.Extent()));
+    for (auto& [key, members] : groups) {
+        std::sort(members.begin(), members.end(), [&vertices](int a, int b) {
+            return placeKey(BRep_Tool::Pnt(TopoDS::Vertex(vertices(a)))) <
+                   placeKey(BRep_Tool::Pnt(TopoDS::Vertex(vertices(b))));
+        });
+        for (std::size_t n = 0; n < members.size(); ++n) {
+            names[static_cast<std::size_t>(members[n] - 1)] = key + "#" + std::to_string(n);
+        }
+    }
+    return names;
+}
+
+int findVertex(const NamedShape& shape, const std::string& name) {
+    const std::vector<std::string> names = vertexNames(shape);
+    const auto found = std::find(names.begin(), names.end(), name);
+    return found == names.end() ? -1 : static_cast<int>(found - names.begin());
+}
+
+std::optional<Point> pointOfVertex(const Shape& vertex) {
+    const TopoDS_Shape& shape = occt::unwrap(vertex);
+    if (shape.IsNull() || shape.ShapeType() != TopAbs_VERTEX) {
+        return std::nullopt;
+    }
+    const gp_Pnt p = BRep_Tool::Pnt(TopoDS::Vertex(shape));
+    return Point{p.X(), p.Y(), p.Z()};
+}
+
 int findFace(const NamedShape& shape, const std::string& name) {
     const auto found = std::find(shape.faceNames.begin(), shape.faceNames.end(), name);
     return found == shape.faceNames.end() ? -1 : static_cast<int>(found - shape.faceNames.begin());

@@ -134,13 +134,16 @@ const char* toString(PlaneKind kind) {
         return "Midplane";
     case PlaneKind::Tangent:
         return "Tangent";
+    case PlaneKind::ThreePoints:
+        return "Three Points";
     }
     return "Offset";
 }
 
 std::optional<PlaneKind> planeKindFromString(const std::string& name) {
     for (const PlaneKind kind :
-         {PlaneKind::Offset, PlaneKind::AtAngle, PlaneKind::Midplane, PlaneKind::Tangent}) {
+         {PlaneKind::Offset, PlaneKind::AtAngle, PlaneKind::Midplane, PlaneKind::Tangent,
+          PlaneKind::ThreePoints}) {
         if (name == toString(kind)) {
             return kind;
         }
@@ -149,11 +152,19 @@ std::optional<PlaneKind> planeKindFromString(const std::string& name) {
 }
 
 const char* toString(AxisKind kind) {
-    return kind == AxisKind::TwoPlanes ? "Two Planes" : "Along";
+    switch (kind) {
+    case AxisKind::Along:
+        return "Along";
+    case AxisKind::TwoPlanes:
+        return "Two Planes";
+    case AxisKind::TwoPoints:
+        return "Two Points";
+    }
+    return "Along";
 }
 
 std::optional<AxisKind> axisKindFromString(const std::string& name) {
-    for (const AxisKind kind : {AxisKind::Along, AxisKind::TwoPlanes}) {
+    for (const AxisKind kind : {AxisKind::Along, AxisKind::TwoPlanes, AxisKind::TwoPoints}) {
         if (name == toString(kind)) {
             return kind;
         }

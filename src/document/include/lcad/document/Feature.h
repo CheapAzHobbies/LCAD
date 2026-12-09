@@ -124,6 +124,8 @@ enum class PlaneKind {
     /// Touching the round face `reference` (a cylinder or a sphere) along a line: at the middle
     /// of the face, turned `angle` degrees about its axis from there.
     Tangent,
+    /// Through the corners `reference`, `reference2`, and `reference3` of `body`.
+    ThreePoints,
 };
 
 [[nodiscard]] const char* toString(PlaneKind kind);
@@ -136,6 +138,8 @@ enum class AxisKind {
     Along,
     /// Where the planes `reference` and `reference2` meet.
     TwoPlanes,
+    /// Through the corners `reference` and `reference2` of `body`, from the first to the second.
+    TwoPoints,
 };
 
 [[nodiscard]] const char* toString(AxisKind kind);
@@ -244,6 +248,8 @@ struct Feature {
     std::string reference;
     /// Rectangular pattern: the second direction, like `reference`. Empty for none.
     std::string reference2;
+    /// Plane through three points: the third corner.
+    std::string reference3;
     /// How many there are in all, the original included: along `reference`, around the axis.
     int count = 2;
     /// Path pattern: spread evenly over the whole path, rather than `spacing` apart.

@@ -80,6 +80,13 @@ public:
     /// Plane at an angle: a straight edge of a body, by name, picked to turn about.
     void setPickedEdge(document::ObjectId body, const std::string& name,
                        const QString& description);
+    /// Plane through three points, axis through two: a corner of a body, by name, clicked. It
+    /// is added to those picked, the first going once there are enough; corners of another body
+    /// start again.
+    void setPickedPoint(document::ObjectId body, const std::string& name,
+                        const QString& description);
+    /// Whether the feature is placed by corners clicked.
+    [[nodiscard]] bool takesPoints() const;
 
     /// Whether what the feature needs has been picked.
     [[nodiscard]] bool hasInput() const;
@@ -197,6 +204,10 @@ private:
     QComboBox* m_planeSecond = nullptr;
     std::string m_secondName;
     QString m_secondDescription;
+    // The corners picked, in order, and the body they are of.
+    std::vector<std::string> m_points;
+    std::vector<QString> m_pointDescriptions;
+    document::ObjectId m_pointsBody;
     // Hole
     QComboBox* m_sketch = nullptr;
     QComboBox* m_holeKind = nullptr;

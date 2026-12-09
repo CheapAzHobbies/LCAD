@@ -357,6 +357,8 @@ sketch on. Choose its **Type** in the panel:
   meet.
 - **Tangent:** touching a round face along a line: click the side of a cylinder, or a sphere.
   It touches at the middle of the face, and the angle turns it about the face's axis from there.
+- **Three Points:** through three corners of a body: click them in the 3D view. A fourth click
+  takes the place of the first.
 
 Planes are listed under **Construction** in the browser (uncheck to hide, double-click to
 change), and drawn in amber. To sketch on one, select it in the browser and click **New
@@ -369,7 +371,8 @@ the plane or change the body, and the sketch and what was made from it move too.
 an origin axis in the panel, or click a straight edge, a round edge or face (the axis of a hole
 or a rod), or a flat face (square to it, through its middle), in the 3D view. With **Type**
 set to **Where Two Planes Meet**, choose two planes, or click two flat faces, and the axis lies
-along the line where they meet. Axes are
+along the line where they meet; set to **Through Two Points**, click two corners of a body, and
+it runs from the first through the second. Axes are
 listed under **Construction** too and drawn as dashed amber lines. A revolve can turn about one,
 and a pattern go along or around one; when the edge or face it runs along moves, the axis and
 what uses it follow.
