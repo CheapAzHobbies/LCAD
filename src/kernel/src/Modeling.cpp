@@ -2069,6 +2069,51 @@ bool pathClosed(const Shape& path) {
     });
 }
 
+PathPlace placeAlongPath(const Shape& path, double fraction, bool reversed) {
+    if (path.isNull()) {
+        throw std::invalid_argument("place along a path: there is no path");
+    }
+    if (!std::isfinite(fraction) || fraction < -1e-12 || fraction > 1.0 + 1e-12) {
+        throw std::invalid_argument("place along a path: the fraction is not from 0 to 1");
+    }
+    return occt::guarded("place along a path", [&] {
+        const TopoDS_Wire wire = chainOf(path, "place along a path");
+        const BRepAdaptor_CompCurve curve(wire, Standard_True);
+        const double length = GCPnts_AbscissaPoint::Length(curve);
+        if (length < 1e-9) {
+            throw Error("place along a path", "the path has no length");
+        }
+        const double along = std::clamp(fraction, 0.0, 1.0) * length;
+        const GCPnts_AbscissaPoint there(curve, reversed ? -along : along,
+                                         reversed ? curve.LastParameter()
+                                                  : curve.FirstParameter());
+        if (!there.IsDone()) {
+            throw Error("place along a path", "the place along the path could not be found");
+        }
+        gp_Pnt point;
+        gp_Vec tangent;
+        curve.D1(there.Parameter(), point, tangent);
+        if (tangent.Magnitude() < 1e-12) {
+            throw Error("place along a path", "the path has no direction there");
+        }
+        tangent.Normalize();
+        if (reversed) {
+            tangent.Reverse();
+        }
+        PathPlace place;
+        place.point = {point.X(), point.Y(), point.Z()};
+        place.tangent = {tangent.X(), tangent.Y(), tangent.Z()};
+        BRepLib_FindSurface flat(wire, outlineTolerance, Standard_True);
+        const Handle(Geom_Plane) plane =
+            flat.Found() ? Handle(Geom_Plane)::DownCast(flat.Surface()) : Handle(Geom_Plane)();
+        if (!plane.IsNull()) {
+            const gp_Dir n = plane->Position().Direction();
+            place.planeNormal = Vector{n.X(), n.Y(), n.Z()};
+        }
+        return place;
+    });
+}
+
 NamedShape alongPath(const NamedShape& shape, const Shape& path, const Point& near,
                      bool reversed, double distance, bool turn, const std::string& prefix) {
     if (path.isNull()) {

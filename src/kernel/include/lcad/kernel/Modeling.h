@@ -354,6 +354,20 @@ struct HoleShape {
 [[nodiscard]] double pathLength(const Shape& path);
 /// Whether the edges of `path`, joined end to end, close on themselves.
 [[nodiscard]] bool pathClosed(const Shape& path);
+
+/// A place on a path: where it is, the way the path runs there, and the normal of the plane the
+/// whole path lies in, where it lies in one.
+struct PathPlace {
+    Point point;
+    Vector tangent;
+    std::optional<Vector> planeNormal;
+};
+
+/// The place `fraction` of the way along a path, the edges of `path` joined end to end as for
+/// sweep(): 0 at its start and 1 at its end, or the other way round if `reversed`; the
+/// tangent points the way it is measured. Throws kernel::Error if the edges do not join or the
+/// path has no length, std::invalid_argument if `fraction` is not from 0 to 1.
+[[nodiscard]] PathPlace placeAlongPath(const Shape& path, double fraction, bool reversed);
 /// A copy of `shape` moved `distance` along a path, the edges of `path` joined end to end: by
 /// as far as the place that far along is from where the path starts. An open path starts at
 /// its end nearer `near`, or the other end if `reversed`; a closed one at its point nearest

@@ -139,6 +139,8 @@ const char* toString(PlaneKind kind) {
         return "Tangent";
     case PlaneKind::ThreePoints:
         return "Three Points";
+    case PlaneKind::AlongPath:
+        return "Along Path";
     }
     return "Offset";
 }
@@ -146,7 +148,7 @@ const char* toString(PlaneKind kind) {
 std::optional<PlaneKind> planeKindFromString(const std::string& name) {
     for (const PlaneKind kind :
          {PlaneKind::Offset, PlaneKind::AtAngle, PlaneKind::Midplane, PlaneKind::Tangent,
-          PlaneKind::ThreePoints}) {
+          PlaneKind::ThreePoints, PlaneKind::AlongPath}) {
         if (name == toString(kind)) {
             return kind;
         }

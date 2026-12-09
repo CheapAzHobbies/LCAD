@@ -757,6 +757,7 @@ FeaturePanel::FeaturePanel(FeatureKind kind, const document::Document* document,
         m_planeKind->addItem(tr("Tangent"), static_cast<int>(document::PlaneKind::Tangent));
         m_planeKind->addItem(tr("Three Points"),
                              static_cast<int>(document::PlaneKind::ThreePoints));
+        m_planeKind->addItem(tr("Along Path"), static_cast<int>(document::PlaneKind::AlongPath));
         m_planeKind->setToolTip(tr("Parallel to a plane at a distance; through an axis at an "
                                    "angle to a plane; halfway between two planes; or touching "
                                    "a round face."));
@@ -779,6 +780,28 @@ FeaturePanel::FeaturePanel(FeatureKind kind, const document::Document* document,
         m_angle->setToolTip(tr("How far it is turned about the axis from the plane it is "
                                "placed against."));
         fillPlaneSecond();
+        {
+            auto* path = new QComboBox(this);
+            path->setObjectName(QStringLiteral("planePath"));
+            path->setToolTip(tr("The sketch whose curves, joined end to end, the plane stands "
+                                "square to."));
+            connect(path, &QComboBox::activated, this, [this] { readFields(); });
+            m_form->addRow(tr("Path"), path);
+            QDoubleSpinBox* position =
+                addField(QStringLiteral("pathPosition"), tr("Along"), 0.0, 1.0, QString());
+            position->setDecimals(3);
+            position->setSingleStep(0.05);
+            position->setValue(0.5);
+            position->setToolTip(tr("How far along the path: 0 at its start, 1 at its end."));
+            auto* flip = new QPushButton(tr("Flip Direction"), this);
+            flip->setObjectName(QStringLiteral("flipPlanePath"));
+            flip->setToolTip(tr("Measure from the other end of the path."));
+            connect(flip, &QPushButton::clicked, this, [this] {
+                m_feature.flipped = !m_feature.flipped;
+                readFields();
+            });
+            m_form->addRow(QString(), flip);
+        }
         break;
     case FeatureKind::Axis:
         m_axisKind = new QComboBox(this);
@@ -1576,7 +1599,7 @@ void FeaturePanel::setFeature(const document::Feature& feature) {
             m_body->setCurrentIndex(index);
         }
     }
-    for (const char* name : {"ribSketch", "sweepSketch", "sweepPath"}) {
+    for (const char* name : {"ribSketch", "sweepSketch", "sweepPath", "planePath"}) {
         // Emptied, so the feature's own sketch is chosen when it is filled again.
         if (auto* box = findChild<QComboBox*>(QString::fromLatin1(name))) {
             box->clear();
@@ -1609,6 +1632,7 @@ void FeaturePanel::setFeature(const document::Feature& feature) {
         m_planeKind->setCurrentIndex(m_planeKind->findData(static_cast<int>(feature.planeKind)));
         m_secondName.clear();
         fillPlaneSecond();
+        findChild<QDoubleSpinBox*>(QStringLiteral("pathPosition"))->setValue(feature.pathPosition);
     }
     if (m_axisKind != nullptr) {
         m_axisKind->setCurrentIndex(m_axisKind->findData(static_cast<int>(feature.axisKind)));
@@ -1909,6 +1933,9 @@ bool FeaturePanel::hasInput() const {
             return !m_feature.reference3.empty() && !m_feature.reference2.empty() &&
                    !m_feature.reference.empty();
         }
+        if (m_feature.planeKind == document::PlaneKind::AlongPath) {
+            return m_feature.pathSketch.isValid();
+        }
         return !m_feature.reference.empty() &&
                (m_feature.planeKind == document::PlaneKind::Offset ||
                 m_feature.planeKind == document::PlaneKind::Tangent ||
@@ -2125,7 +2152,35 @@ void FeaturePanel::readFields() {
             m_feature.reference3 = at(2);
             m_feature.body = m_pointsBody;
         }
-        show(m_reference, !points);
+        const bool alongPath = kind == document::PlaneKind::AlongPath;
+        auto* path = findChild<QComboBox*>(QStringLiteral("planePath"));
+        auto* position = findChild<QDoubleSpinBox*>(QStringLiteral("pathPosition"));
+        if (alongPath) {
+            // Any sketch with curves; the likeliest, the last drawn with no closed outline.
+            std::vector<std::pair<QString, qulonglong>> sketches;
+            qulonglong likeliest = m_feature.pathSketch.value;
+            for (const document::SketchItem& item : m_document->sketches()) {
+                if (!item.geometry.entities().empty()) {
+                    sketches.emplace_back(QString::fromStdString(item.name), item.id.value);
+                    if (!m_feature.pathSketch.isValid() && item.geometry.profiles().empty()) {
+                        likeliest = item.id.value;
+                    }
+                }
+            }
+            refill(path, sketches, likeliest);
+            m_feature.pathSketch =
+                document::ObjectId{path->count() > 0 ? path->currentData().toULongLong() : 0};
+            m_feature.pathPosition = position->value();
+            m_feature.reference.clear();
+            m_feature.reference2.clear();
+            m_feature.body = {};
+        } else {
+            m_feature.pathSketch = {};
+        }
+        show(path, alongPath);
+        show(position, alongPath);
+        findChild<QPushButton*>(QStringLiteral("flipPlanePath"))->setVisible(alongPath);
+        show(m_reference, !points && !alongPath);
         const bool tangent = kind == document::PlaneKind::Tangent;
         show(m_distance, kind == document::PlaneKind::Offset);
         show(m_planeSecond, kind == document::PlaneKind::AtAngle ||
@@ -2500,6 +2555,10 @@ void FeaturePanel::updatePicked() {
             text = tr("Click the side of a cylinder, or a sphere, in the 3D view. The plane "
                       "touches it at the middle of the face, turned by the angle about its "
                       "axis.");
+            break;
+        case document::PlaneKind::AlongPath:
+            text = tr("Choose the sketch of a path, and how far along it. The plane stands "
+                      "square to the path there: a place to draw what a sweep moves along it.");
             break;
         case document::PlaneKind::ThreePoints:
             text = m_points.empty()

@@ -120,6 +120,7 @@ private slots:
     void aBodySplitsAlongASketchOrWithASurface();
     void aRibBracesACorner();
     void surfacesAreLoftedAndSwept();
+    void aPlaneStandsAlongAPath();
     void measureGivesDistancesAndAngles();
     void sketchesFollowConstructionPlanesAndFaces();
     void holesAreDrilledAtSketchPoints();
@@ -1719,6 +1720,53 @@ void ModelingInterfaceTest::surfacesAreLoftedAndSwept() {
     QVERIFY(sweep != nullptr);
     QCOMPARE(sweep->feature().sketch, bottom);
     QCOMPARE(sweep->feature().pathSketch, along);
+    QVERIFY(trigger(window, "edit.cancel"));
+    QTRY_VERIFY(panel(window) == nullptr);
+}
+
+void ModelingInterfaceTest::aPlaneStandsAlongAPath() {
+    MainWindow window;
+    show(window);
+    lcad::document::Document& document = *window.document();
+    // A path 40 along Y.
+    const ObjectId path = document.addSketch("Path", lcad::kernel::planeXY());
+    lcad::sketch::Sketch line = document.findSketch(path)->geometry;
+    line.addLine({0.0, 0.0}, {0.0, 40.0});
+    document.setSketchGeometry(path, line, "Line");
+    window.viewport()->clearSelection();
+
+    QVERIFY(trigger(window, "construct.offsetPlane"));
+    FeaturePanel* plane = panel(window);
+    QVERIFY(plane != nullptr);
+    auto* pathBox = plane->findChild<QComboBox*>(QStringLiteral("planePath"));
+    QVERIFY(pathBox != nullptr);
+    QVERIFY(!pathBox->isVisible());
+    plane->setChoice(QStringLiteral("planeKind"), 5);
+    QVERIFY(pathBox->isVisible());
+    QVERIFY(!plane->findChild<QComboBox*>(QStringLiteral("reference"))->isVisible());
+    QCOMPARE(plane->feature().planeKind, lcad::document::PlaneKind::AlongPath);
+    QCOMPARE(plane->feature().pathSketch, path);
+    plane->setValue(QStringLiteral("pathPosition"), 0.25);
+    QTRY_VERIFY2(plane->errorText().isEmpty(), qPrintable(plane->errorText()));
+    QTest::mouseClick(plane->findChild<QPushButton*>(QStringLiteral("flipPlanePath")),
+                      Qt::LeftButton);
+    QVERIFY(plane->feature().flipped);
+    QTest::mouseClick(okButton(plane), Qt::LeftButton);
+    QTRY_VERIFY(panel(window) == nullptr);
+    const ObjectId made = document.features().back().id;
+    const lcad::kernel::Plane placed = document.planeState(made)->plane;
+    QVERIFY(nearly(placed.origin.y, 30.0));
+    QVERIFY(nearly(placed.normal.y, -1.0));
+    render(window);
+    keepFrame(window.grab().toImage(), "modeling-plane-along-path");
+
+    // Edited again, it is along the same path, as far.
+    clickTimeline(window, made, true);
+    plane = panel(window);
+    QVERIFY(plane != nullptr);
+    QCOMPARE(plane->findChild<QComboBox*>(QStringLiteral("planeKind"))->currentIndex(), 5);
+    QCOMPARE(plane->feature().pathSketch, path);
+    QVERIFY(nearly(plane->feature().pathPosition, 0.25));
     QVERIFY(trigger(window, "edit.cancel"));
     QTRY_VERIFY(panel(window) == nullptr);
 }

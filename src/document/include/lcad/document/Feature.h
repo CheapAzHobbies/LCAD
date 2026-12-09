@@ -135,6 +135,9 @@ enum class PlaneKind {
     Tangent,
     /// Through the corners `reference`, `reference2`, and `reference3` of `body`.
     ThreePoints,
+    /// Square to the curves of `pathSketch`, joined end to end, `pathPosition` of the way along
+    /// them: 0 at their start, 1 at their end; from the end if `flipped`.
+    AlongPath,
 };
 
 [[nodiscard]] const char* toString(PlaneKind kind);
@@ -265,6 +268,8 @@ struct Feature {
     bool fillPath = false;
     /// Path pattern: each copy turned as the path turns, rather than only moved.
     bool turnWithPath = false;
+    /// Plane along a path: how far along it, from 0 at its start to 1 at its end.
+    double pathPosition = 0.5;
     /// Rectangular pattern: how many along `reference2`.
     int count2 = 1;
     /// Rectangular pattern: the distance from one to the next, in millimeters, along each

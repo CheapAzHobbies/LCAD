@@ -374,6 +374,10 @@ sketch on. Choose its **Type** in the panel:
   It touches at the middle of the face, and the angle turns it about the face's axis from there.
 - **Three Points:** through three corners of a body: click them in the 3D view. A fourth click
   takes the place of the first.
+- **Along Path:** square to the curves of a sketch, which have to join end to end, part of the
+  way along them: **Along** is 0 at the path's start and 1 at its end, and **Flip Direction**
+  measures from the other end. Its x direction lies in the path's sketch, so a sketch on it
+  stands upright. Draw the outline of a sweep on it at 0, and the sweep follows the path.
 
 Planes are listed under **Construction** in the browser (uncheck to hide, double-click to
 change), and drawn in amber. To sketch on one, select it in the browser and click **New

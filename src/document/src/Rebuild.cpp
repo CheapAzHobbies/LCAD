@@ -1055,6 +1055,38 @@ PlaneState placePlane(const Feature& feature, const Document& document, const Bo
         state.size = std::max(20.0, 1.5 * widest);
         return state;
     }
+    if (feature.planeKind == PlaneKind::AlongPath) {
+        const SketchItem* path = document.findSketch(feature.pathSketch);
+        if (path == nullptr) {
+            throw FeatureFailure("The sketch of its path is gone.");
+        }
+        const kernel::Shape curves = sketchShape(*path, SketchPart::Ordinary);
+        if (curves.isNull()) {
+            throw FeatureFailure("Its path, " + path->name + ", has no curves.");
+        }
+        if (!std::isfinite(feature.pathPosition) || feature.pathPosition < 0.0 ||
+            feature.pathPosition > 1.0) {
+            throw FeatureFailure("How far along its path it is has to be from 0 to 1.");
+        }
+        const kernel::PathPlace place =
+            kernel::placeAlongPath(curves, feature.pathPosition, feature.flipped);
+        const kernel::Vector& t = place.tangent;
+        // Its x direction lies in the plane of the path's sketch, which the path lies in, so
+        // that a sketch on it stands upright.
+        kernel::Vector x = cross(path->plane.normal, t);
+        if (dot(x, x) < 1e-12 && place.planeNormal.has_value()) {
+            x = cross(*place.planeNormal, t);
+        }
+        if (dot(x, x) < 1e-12) {
+            x = inPlane(t, std::abs(t.z) < 0.9 ? kernel::Vector{0.0, 0.0, 1.0}
+                                               : kernel::Vector{1.0, 0.0, 0.0});
+        }
+        PlaneState state;
+        state.plane = kernel::makePlane(place.point, t, unitOf(x));
+        state.center = place.point;
+        state.size = std::max(20.0, 0.25 * kernel::pathLength(curves));
+        return state;
+    }
     PlaneState state = referencePlane(feature.reference, feature, document, bodies);
     kernel::Plane base = state.plane;
     const auto dropCenter = [&state](const kernel::Plane& onto) {
@@ -1134,6 +1166,7 @@ PlaneState placePlane(const Feature& feature, const Document& document, const Bo
     }
     case PlaneKind::Tangent:
     case PlaneKind::ThreePoints:
+    case PlaneKind::AlongPath:
         break;
     }
     dropCenter(base);

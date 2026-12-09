@@ -68,7 +68,7 @@ large project of its own. Both come after the gaps in mechanical modeling below.
 | Offset from another construction plane | Have | Since 2026-11-12. |
 | Tangent plane | Have | Since 2026-11-27, to a cylinder or a sphere. |
 | Plane through three points | Have | Since 2026-12-09, through corners of a body. |
-| Plane along a path | No | |
+| Plane along a path | Have | Since 2026-12-09: square to a sketch's curves, part of the way along. |
 | Axis: origin, along an edge, through a cylinder, cone, or torus | Have | |
 | Axis through two planes, perpendicular to a face | Have | Since 2026-11-27. |
 | Axis through two points | Have | Since 2026-12-09, through corners of a body, which are named now. |
@@ -198,4 +198,5 @@ large project of its own. Both come after the gaps in mechanical modeling below.
 7. **Surfaces:** surface pull, patch, stitch, and thicken. Done. Offsetting, lofting, and
    sweeping, done; surface trimming next, then the rest.
 8. **Against Fusion 360, 2026-12-09:** a loft to a face, pattern along a path, split by a
-   sketch or a surface, planes and axes through corners, rib, and surface loft and sweep. Done.
+   sketch or a surface, planes and axes through corners, a plane along a path, rib, and surface
+   loft and sweep. Done.

@@ -519,6 +519,25 @@ TEST_CASE("Copies keep their faces' names, behind a prefix", "[kernel][modeling]
                     std::invalid_argument);
 }
 
+TEST_CASE("Places along a path", "[kernel][modeling]") {
+    // An L: 10 along X, then 10 along Y.
+    const Shape l = makeCompound({makeSegment({0.0, 0.0, 0.0}, {10.0, 0.0, 0.0}),
+                                  makeSegment({10.0, 0.0, 0.0}, {10.0, 10.0, 0.0})});
+    const PathPlace quarter = placeAlongPath(l, 0.25, false);
+    CHECK_THAT(quarter.point.x, WithinAbs(5.0, 1e-9));
+    CHECK_THAT(quarter.point.y, WithinAbs(0.0, 1e-9));
+    CHECK_THAT(quarter.tangent.x, WithinAbs(1.0, 1e-9));
+    REQUIRE(quarter.planeNormal.has_value());
+    CHECK_THAT(std::abs(quarter.planeNormal->z), WithinAbs(1.0, 1e-9));
+    // From the other end, pointing back along it.
+    const PathPlace back = placeAlongPath(l, 0.25, true);
+    CHECK_THAT(back.point.x, WithinAbs(10.0, 1e-9));
+    CHECK_THAT(back.point.y, WithinAbs(5.0, 1e-9));
+    CHECK_THAT(back.tangent.y, WithinAbs(-1.0, 1e-9));
+    CHECK_THAT(placeAlongPath(l, 1.0, false).point.y, WithinAbs(10.0, 1e-9));
+    CHECK_THROWS_AS(placeAlongPath(l, 1.5, false), std::invalid_argument);
+}
+
 TEST_CASE("Copies go along a path, moved or turned as it turns", "[kernel][modeling]") {
     // A 2 by 8 block, its long side along Y, at (30, 0): on a circle of radius 30 about the
     // origin, along the circle's way there.

@@ -1622,6 +1622,70 @@ TEST_CASE("A construction axis where two planes meet", "[document][feature]") {
     CHECK_THAT(document.featureError(axis), ContainsSubstring("parallel"));
 }
 
+TEST_CASE("A plane along a path, and a sweep drawn on it", "[document][feature]") {
+    Document document;
+    // A path 40 along Y.
+    const ObjectId path = document.addSketch("Path", lcad::kernel::planeXY());
+    lcad::sketch::Sketch line;
+    line.addLine({0.0, 0.0}, {0.0, 40.0});
+    document.setSketchGeometry(path, line, "Line");
+    Feature along;
+    along.kind = FeatureKind::Plane;
+    along.planeKind = PlaneKind::AlongPath;
+    along.pathSketch = path;
+    along.pathPosition = 0.25;
+    const ObjectId plane = document.addFeature(along);
+    REQUIRE(document.featureError(plane).empty());
+    // A quarter of the way along, square to it.
+    lcad::kernel::Plane placed = document.planeState(plane)->plane;
+    CHECK_THAT(placed.origin.y, WithinAbs(10.0, 1e-9));
+    CHECK_THAT(placed.normal.y, WithinAbs(1.0, 1e-9));
+    // Upright: its x direction lies in the path's plane, square to it.
+    CHECK_THAT(placed.xDirection.z, WithinAbs(0.0, 1e-9));
+
+    // From the other end.
+    along.flipped = true;
+    document.changeFeature(plane, along);
+    placed = document.planeState(plane)->plane;
+    CHECK_THAT(placed.origin.y, WithinAbs(30.0, 1e-9));
+    CHECK_THAT(placed.normal.y, WithinAbs(-1.0, 1e-9));
+    along.flipped = false;
+    along.pathPosition = 0.0;
+    document.changeFeature(plane, along);
+    REQUIRE(document.featureError(plane).empty());
+
+    // A circle drawn on it, at the start of the path, swept along it: a rod.
+    const ObjectId round =
+        document.addSketch("Round", document.planeState(plane)->plane, plane);
+    lcad::sketch::Sketch circle;
+    circle.addCircle({0.0, 0.0}, 2.0);
+    document.setSketchGeometry(round, circle, "Circle");
+    Feature sweep;
+    sweep.kind = FeatureKind::Sweep;
+    sweep.sketch = round;
+    sweep.pathSketch = path;
+    const ObjectId rod = document.addFeature(sweep);
+    REQUIRE(document.featureError(rod).empty());
+    CHECK_THAT(lcad::kernel::volume(document.findBody(document.findFeature(rod)->body)->shape),
+               WithinRel(pi * 4.0 * 40.0, 1e-6));
+
+    const lcad::test::TempDir directory;
+    const auto file = directory.file("plane-along.lcad");
+    saveDocument(document, file);
+    const LoadedDocument loaded = loadDocument(file);
+    CHECK(loaded.warnings.empty());
+    const Feature* again = loaded.document->findFeature(plane);
+    CHECK(again->planeKind == PlaneKind::AlongPath);
+    CHECK(again->pathSketch == path);
+    CHECK(again->pathPosition == 0.0);
+    CHECK(loaded.document->featureError(rod).empty());
+
+    // Past the end is nowhere.
+    along.pathPosition = 1.5;
+    document.changeFeature(plane, along);
+    CHECK_THAT(document.featureError(plane), ContainsSubstring("from 0 to 1"));
+}
+
 TEST_CASE("Construction planes and axes go through corners of a body", "[document][feature]") {
     const lcad::test::TempDir folder;
     Bracket made;

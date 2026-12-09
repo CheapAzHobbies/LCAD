@@ -603,6 +603,11 @@ nlohmann::ordered_json writeFeature(const Feature& feature) {
         if (feature.planeKind == PlaneKind::ThreePoints) {
             out["reference3"] = feature.reference3;
         }
+        if (feature.planeKind == PlaneKind::AlongPath) {
+            out["pathSketch"] = feature.pathSketch.value;
+            out["pathPosition"] = feature.pathPosition;
+            out["flipped"] = feature.flipped;
+        }
     }
     if (feature.kind == FeatureKind::Axis && feature.axisKind != AxisKind::Along) {
         out["axisKind"] = toString(feature.axisKind);
@@ -800,6 +805,11 @@ Feature readFeature(const json& entry, const std::filesystem::path& path) {
         feature.reference2 = stringMember(entry, "reference2", where, path);
         if (feature.planeKind == PlaneKind::ThreePoints) {
             feature.reference3 = stringMember(entry, "reference3", where, path);
+        }
+        if (feature.planeKind == PlaneKind::AlongPath) {
+            feature.pathSketch = ObjectId{idMember(entry, "pathSketch", where, path)};
+            feature.pathPosition = numberMember(entry, "pathPosition", where, path);
+            feature.flipped = boolMember(entry, "flipped", where, path);
         }
     }
     if (feature.kind == FeatureKind::Axis && entry.contains("axisKind")) {
