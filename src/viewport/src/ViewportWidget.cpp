@@ -41,31 +41,22 @@
 #include <Aspect_DisplayConnection.hxx>
 #include <Aspect_Grid.hxx>
 #include <Aspect_NeutralWindow.hxx>
+#include <BRepAdaptor_Surface.hxx>
 #include <BRepBuilderAPI_MakeEdge.hxx>
 #include <BRepBuilderAPI_MakeFace.hxx>
-#include <BRepAdaptor_Surface.hxx>
 #include <BRepMesh_IncrementalMesh.hxx>
-#include <BRep_Builder.hxx>
-#include <BRep_Tool.hxx>
-#include <TopExp.hxx>
-#include <TopTools_IndexedDataMapOfShapeListOfShape.hxx>
-#include <TopTools_IndexedMapOfShape.hxx>
-#include <TopoDS.hxx>
-#include <TopoDS_Edge.hxx>
-#include <TopoDS_Compound.hxx>
-#include <TopoDS_Face.hxx>
-#include <TopoDS_Vertex.hxx>
 #include <BRepPrimAPI_MakeCone.hxx>
 #include <BRepPrimAPI_MakeCylinder.hxx>
 #include <BRep_Builder.hxx>
+#include <BRep_Tool.hxx>
 #include <Bnd_Box.hxx>
 #include <Font_NameOfFont.hxx>
 #include <Graphic3d_ArrayOfPolylines.hxx>
 #include <Graphic3d_ArrayOfTriangles.hxx>
 #include <Graphic3d_AspectLine3d.hxx>
 #include <Graphic3d_CView.hxx>
-#include <Graphic3d_ClipPlane.hxx>
 #include <Graphic3d_Camera.hxx>
+#include <Graphic3d_ClipPlane.hxx>
 #include <Graphic3d_Group.hxx>
 #include <Graphic3d_MaterialAspect.hxx>
 #include <Graphic3d_TransformPers.hxx>
@@ -84,38 +75,45 @@
 #include <StdPrs_ToolTriangulatedShape.hxx>
 #include <StdSelect_BRepOwner.hxx>
 #include <TColStd_IndexedDataMapOfStringString.hxx>
+#include <TopExp.hxx>
+#include <TopTools_IndexedDataMapOfShapeListOfShape.hxx>
+#include <TopTools_IndexedMapOfShape.hxx>
+#include <TopoDS.hxx>
 #include <TopoDS_Compound.hxx>
+#include <TopoDS_Edge.hxx>
+#include <TopoDS_Face.hxx>
+#include <TopoDS_Vertex.hxx>
 #include <V3d_AmbientLight.hxx>
 #include <V3d_DirectionalLight.hxx>
 #include <V3d_View.hxx>
 #include <V3d_Viewer.hxx>
 #include <gp_Ax3.hxx>
 #include <gp_Mat.hxx>
+#include <gp_Pln.hxx>
 #include <gp_Quaternion.hxx>
 #include <gp_QuaternionSLerp.hxx>
-#include <gp_Pln.hxx>
 #include <gp_XYZ.hxx>
 
 #include <QApplication>
+#include <QCoreApplication>
 #include <QCursor>
 #include <QEasingCurve>
-#include <QPainter>
-#include <QVariantAnimation>
-#include <QCoreApplication>
 #include <QGuiApplication>
 #include <QKeyEvent>
 #include <QLineEdit>
 #include <QMouseEvent>
 #include <QOpenGLContext>
 #include <QOpenGLFunctions>
+#include <QPainter>
+#include <QVariantAnimation>
 #include <QWheelEvent>
 #include <QWindow>
 #include <QtGlobal>
 
 #include <algorithm>
-#include <functional>
 #include <array>
 #include <cmath>
+#include <functional>
 #include <map>
 #include <optional>
 #include <stdexcept>
@@ -351,7 +349,6 @@ private:
 
     kernel::Mesh m_mesh;
 };
-
 
 Quantity_Color toOcct(const QColor& color) {
     return Quantity_Color(color.redF(), color.greenF(), color.blueF(), Quantity_TOC_sRGB);
@@ -878,6 +875,7 @@ public:
     std::unordered_map<document::ObjectId, Handle(AIS_Shape)> constructionObjects;
     // Construction axes: drawn, not picked; what turns or repeats about them names them.
     std::unordered_map<document::ObjectId, Handle(AIS_Shape)> axisObjects;
+    std::unordered_map<document::ObjectId, Handle(AIS_Shape)> pointObjects;
     document::ObjectId hoveredConstruction;
     document::ObjectId pressedConstruction;
     // The closed regions shown while profiles are being chosen, of which sketches, which of them
@@ -1082,9 +1080,7 @@ public:
         turnToOrientation(orientationOf(right, gp_Dir(back.Crossed(right)), back), thenFit);
     }
 
-    void turnHome() {
-        turnToView(QVector3D(1.0F, -1.0F, 1.0F).normalized(), true);
-    }
+    void turnHome() { turnToView(QVector3D(1.0F, -1.0F, 1.0F).normalized(), true); }
 
     // Turns the view around the right of the screen and its top.
     void turnBy(double aroundRight, double aroundUp) {
@@ -1183,7 +1179,11 @@ public:
             selected->SetDisplayMode(AIS_Shaded);
             selected->SetTransparency(0.45F);
         }
-        cube->setColors({colors.cube, colors.cubeEdge, colors.cubeText, colors.selection, colors.line,
+        cube->setColors({colors.cube,
+                         colors.cubeEdge,
+                         colors.cubeText,
+                         colors.selection,
+                         colors.line,
                          {ViewportWidget::originColor(OriginItem::AxisX),
                           ViewportWidget::originColor(OriginItem::AxisY),
                           ViewportWidget::originColor(OriginItem::AxisZ)}});
@@ -1229,9 +1229,9 @@ public:
         const kernel::Plane& p = *section;
         // OCCT keeps what lies on the side the plane's normal points to, and leaves out the
         // other; the section leaves out the side its normal points to.
-        sectionClip = new Graphic3d_ClipPlane(
-            gp_Pln(gp_Pnt(p.origin.x, p.origin.y, p.origin.z),
-                   gp_Dir(-p.normal.x, -p.normal.y, -p.normal.z)));
+        sectionClip =
+            new Graphic3d_ClipPlane(gp_Pln(gp_Pnt(p.origin.x, p.origin.y, p.origin.z),
+                                           gp_Dir(-p.normal.x, -p.normal.y, -p.normal.z)));
         sectionClip->SetCapping(true);
         // Filled in a color of its own, unlit, so that the cut reads as a cut from any side.
         Graphic3d_MaterialAspect fill(Graphic3d_NameOfMaterial_DEFAULT);
@@ -1449,6 +1449,10 @@ public:
             context->Remove(entry.second, false);
         }
         axisObjects.clear();
+        for (const auto& entry : pointObjects) {
+            context->Remove(entry.second, false);
+        }
+        pointObjects.clear();
         if (document == nullptr) {
             return;
         }
@@ -1458,6 +1462,9 @@ public:
             }
             if (feature.kind == document::FeatureKind::Axis && feature.visible) {
                 showAxis(feature.id);
+            }
+            if (feature.kind == document::FeatureKind::Point && feature.visible) {
+                showPoint(feature);
             }
             if (feature.kind != document::FeatureKind::Plane || !feature.visible) {
                 continue;
@@ -1504,6 +1511,23 @@ public:
         drawer->SetLineAspect(new Prs3d_LineAspect(amber, Aspect_TOL_DOTDASH, 2.0));
         context->Display(object, AIS_WireFrame, -1, false);
         axisObjects.emplace(id, object);
+    }
+
+    // A construction point: an amber dot, drawn over the model.
+    void showPoint(const document::Feature& feature) {
+        const auto at = document->pointState(feature.id);
+        if (!at.has_value()) {
+            return;
+        }
+        Handle(AIS_Shape) object = new AIS_Shape(kernel::occt::unwrap(kernel::makeVertex(*at)));
+        place(object, placementFor(feature.component));
+        const Quantity_Color amber = toOcct(QColor(224, 160, 48));
+        object->SetColor(amber);
+        object->Attributes()->SetPointAspect(new Prs3d_PointAspect(Aspect_TOM_BALL, amber, 3.0));
+        // Over the face it sits on, or it would be half lost in it.
+        object->SetZLayer(Graphic3d_ZLayerId_Topmost);
+        context->Display(object, AIS_WireFrame, -1, false);
+        pointObjects.emplace(feature.id, object);
     }
 
     // Which construction plane OCCT last found under the pointer, while planes are chosen.
@@ -1698,8 +1722,8 @@ public:
                                                     AIS_SelectionModesConcurrency_Multiple);
                 }
             } else if (editor->tool() == SketchTool::Intersect) {
-                context->SetSelectionModeActive(object, AIS_Shape::SelectionMode(TopAbs_FACE),
-                                                true, AIS_SelectionModesConcurrency_Multiple);
+                context->SetSelectionModeActive(object, AIS_Shape::SelectionMode(TopAbs_FACE), true,
+                                                AIS_SelectionModesConcurrency_Multiple);
             }
             return;
         }
@@ -2162,9 +2186,8 @@ ViewportWidget::ViewportWidget(QWidget* parent)
     setUpdateBehavior(QOpenGLWidget::NoPartialUpdate);
     setFormat(surfaceFormat());
     m_impl->editor = new SketchEditor(this);
-    m_impl->pointsOverlay = new PointsOverlay(this, [this](const kernel::Point& p) {
-        return project(p.x, p.y, p.z);
-    });
+    m_impl->pointsOverlay =
+        new PointsOverlay(this, [this](const kernel::Point& p) { return project(p.x, p.y, p.z); });
     m_impl->cube = new NavigationCube(this);
     m_impl->turn = new QVariantAnimation(this);
     m_impl->turn->setDuration(cubeTurnTime);
@@ -2206,11 +2229,10 @@ ViewportWidget::ViewportWidget(QWidget* parent)
     });
     // Whether bodies can be pointed at while a sketch is open depends on the sketch tool.
     connect(m_impl->editor, &SketchEditor::changed, this, [this] {
-        const int projecting =
-            !m_impl->sketching()                                 ? 0
-            : m_impl->editor->tool() == SketchTool::Project      ? 1
-            : m_impl->editor->tool() == SketchTool::Intersect    ? 2
-                                                                 : 0;
+        const int projecting = !m_impl->sketching()                              ? 0
+                               : m_impl->editor->tool() == SketchTool::Project   ? 1
+                               : m_impl->editor->tool() == SketchTool::Intersect ? 2
+                                                                                 : 0;
         if (projecting != m_impl->projecting && !m_impl->context.IsNull()) {
             m_impl->projecting = projecting;
             m_impl->context->ClearDetected(false);
@@ -3635,6 +3657,31 @@ void ViewportWidget::mousePressEvent(QMouseEvent* event) {
     }
     if (m_impl->sketching() && event->button() == Qt::LeftButton) {
         if (m_impl->editor->tool() == SketchTool::Project) {
+            // A construction point under the pointer goes into the sketch.
+            if (m_impl->document != nullptr) {
+                double nearest = 8.0;
+                std::optional<kernel::Point> point;
+                for (const auto& entry : m_impl->pointObjects) {
+                    const document::Feature* feature = m_impl->document->findFeature(entry.first);
+                    const auto at = m_impl->document->pointState(entry.first);
+                    if (feature == nullptr || !at.has_value()) {
+                        continue;
+                    }
+                    const kernel::Point placed =
+                        kernel::apply(m_impl->placementFor(feature->component), *at);
+                    const QPointF seen = project(placed.x, placed.y, placed.z);
+                    const double away = std::hypot(seen.x() - event->position().x(),
+                                                   seen.y() - event->position().y());
+                    if (away < nearest) {
+                        nearest = away;
+                        point = placed;
+                    }
+                }
+                if (point.has_value()) {
+                    m_impl->editor->projectShape(kernel::makeVertex(*point));
+                    return;
+                }
+            }
             // What of a body is under the pointer goes into the sketch: a corner if there is
             // one there, which is what was aimed at where edges meet, and otherwise an edge.
             const std::vector<SelectedItem> under = itemsAt(event->position().toPoint());

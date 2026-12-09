@@ -27,6 +27,7 @@ constexpr KindName kindNames[] = {
     {FeatureKind::SurfaceSweep, "Surface Sweep"},
     {FeatureKind::SplitFace, "Split Face"},
     {FeatureKind::TrimSurface, "Trim Surface"},
+    {FeatureKind::Point, "Point"},
     {FeatureKind::Plane, "Plane"},
     {FeatureKind::Hole, "Hole"},
     {FeatureKind::Axis, "Axis"},
@@ -172,6 +173,30 @@ const char* toString(AxisKind kind) {
 
 std::optional<AxisKind> axisKindFromString(const std::string& name) {
     for (const AxisKind kind : {AxisKind::Along, AxisKind::TwoPlanes, AxisKind::TwoPoints}) {
+        if (name == toString(kind)) {
+            return kind;
+        }
+    }
+    return std::nullopt;
+}
+
+const char* toString(PointKind kind) {
+    switch (kind) {
+    case PointKind::Corner:
+        return "Corner";
+    case PointKind::Center:
+        return "Center";
+    case PointKind::EdgeAndPlane:
+        return "Edge And Plane";
+    case PointKind::ThreePlanes:
+        return "Three Planes";
+    }
+    return "Corner";
+}
+
+std::optional<PointKind> pointKindFromString(const std::string& name) {
+    for (const PointKind kind :
+         {PointKind::Corner, PointKind::Center, PointKind::EdgeAndPlane, PointKind::ThreePlanes}) {
         if (name == toString(kind)) {
             return kind;
         }

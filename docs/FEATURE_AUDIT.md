@@ -73,7 +73,7 @@ large project of its own. Both come after the gaps in mechanical modeling below.
 | Axis: origin, along an edge, through a cylinder, cone, or torus | Have | |
 | Axis through two planes, perpendicular to a face | Have | Since 2026-11-27. |
 | Axis through two points | Have | Since 2026-12-09, through corners of a body, which are named now. |
-| Construction points | No | |
+| Construction points | Have | Since 2026-12-09: at a corner, at the center of a round edge or face, where an edge crosses a plane, where three planes meet. Planes and axes go through them; Project brings them into sketches. |
 | Rename, hide, edit planes and axes | Have | |
 | Drag a plane's offset in the 3D view | Have | Since 2026-11-13, with the pull's arrow. |
 

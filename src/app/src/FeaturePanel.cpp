@@ -13,11 +13,11 @@
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
-#include <QFormLayout>
-#include <QLineEdit>
 #include <QFontComboBox>
+#include <QFormLayout>
 #include <QKeyEvent>
 #include <QLabel>
+#include <QLineEdit>
 #include <QListWidget>
 #include <QLocale>
 #include <QPushButton>
@@ -105,6 +105,8 @@ QString featureKindName(FeatureKind kind) {
         return FeaturePanel::tr("Hole");
     case FeatureKind::Axis:
         return FeaturePanel::tr("Axis");
+    case FeatureKind::Point:
+        return FeaturePanel::tr("Point");
     case FeatureKind::OffsetFace:
         return FeaturePanel::tr("Offset Face");
     case FeatureKind::MoveFace:
@@ -195,26 +197,25 @@ FeaturePanel::FeaturePanel(FeatureKind kind, const document::Document* document,
         fillBodies();
         // Without a body to work on, a new body is what it can be. A pipe or a coil is
         // usually a part of its own.
-        m_operation->setCurrentIndex(
-            m_body->count() == 0 || kind == FeatureKind::Pipe || kind == FeatureKind::Coil ||
-                    kind == FeatureKind::Text
-                ? 0
-                : 1);
+        m_operation->setCurrentIndex(m_body->count() == 0 || kind == FeatureKind::Pipe ||
+                                             kind == FeatureKind::Coil || kind == FeatureKind::Text
+                                         ? 0
+                                         : 1);
     }
     if (kind == FeatureKind::Combine || kind == FeatureKind::Stitch) {
         if (kind == FeatureKind::Combine) {
-        m_operation = new QComboBox(this);
-        m_operation->setObjectName(QStringLiteral("operation"));
-        m_operation->addItem(tr("Join"), static_cast<int>(Operation::Join));
-        m_operation->addItem(tr("Cut"), static_cast<int>(Operation::Cut));
-        m_operation->addItem(tr("Intersect"), static_cast<int>(Operation::Intersect));
-        m_operation->setToolTip(tr("Add the other bodies to this one, take them out of it, or "
-                                   "keep only what they share with it."));
-        connect(m_operation, &QComboBox::activated, this, [this] {
-            m_operationChosen = true;
-            readFields();
-        });
-        m_form->addRow(tr("Operation"), m_operation);
+            m_operation = new QComboBox(this);
+            m_operation->setObjectName(QStringLiteral("operation"));
+            m_operation->addItem(tr("Join"), static_cast<int>(Operation::Join));
+            m_operation->addItem(tr("Cut"), static_cast<int>(Operation::Cut));
+            m_operation->addItem(tr("Intersect"), static_cast<int>(Operation::Intersect));
+            m_operation->setToolTip(tr("Add the other bodies to this one, take them out of it, or "
+                                       "keep only what they share with it."));
+            connect(m_operation, &QComboBox::activated, this, [this] {
+                m_operationChosen = true;
+                readFields();
+            });
+            m_form->addRow(tr("Operation"), m_operation);
         }
         m_body = new QComboBox(this);
         m_body->setObjectName(QStringLiteral("body"));
@@ -298,8 +299,8 @@ FeaturePanel::FeaturePanel(FeatureKind kind, const document::Document* document,
         fillBodies();
         fillSketches();
     }
-    if (kind == FeatureKind::Repair || kind == FeatureKind::SplitBody ||
-        kind == FeatureKind::Rib || kind == FeatureKind::TrimSurface) {
+    if (kind == FeatureKind::Repair || kind == FeatureKind::SplitBody || kind == FeatureKind::Rib ||
+        kind == FeatureKind::TrimSurface) {
         m_body = new QComboBox(this);
         m_body->setObjectName(QStringLiteral("body"));
         m_body->setToolTip(kind == FeatureKind::Repair ? tr("The body to repair.")
@@ -370,7 +371,8 @@ FeaturePanel::FeaturePanel(FeatureKind kind, const document::Document* document,
     case FeatureKind::Combine:
         break;
     case FeatureKind::Stitch:
-        m_size = addField(QStringLiteral("size"), tr("Close gaps up to"), 0.000001, 10.0, tr(" mm"));
+        m_size =
+            addField(QStringLiteral("size"), tr("Close gaps up to"), 0.000001, 10.0, tr(" mm"));
         m_size->setDecimals(4);
         m_size->setValue(0.01);
         break;
@@ -410,16 +412,16 @@ FeaturePanel::FeaturePanel(FeatureKind kind, const document::Document* document,
         m_size = addField(QStringLiteral("size"), tr("Height"), 0.0, largestInput, tr(" mm"));
         m_size->setValue(10.0);
         m_size->setToolTip(tr("How tall the capital letters are, about."));
-        m_distance = addField(QStringLiteral("distance"), tr("Depth"), -largestInput,
-                              largestInput, tr(" mm"));
+        m_distance = addField(QStringLiteral("distance"), tr("Depth"), -largestInput, largestInput,
+                              tr(" mm"));
         m_distance->setValue(1.0);
         m_distance->setToolTip(tr("How far the letters go, along the sketch's normal. Negative "
                                   "goes into the face it is on, to engrave with Cut."));
-        QDoubleSpinBox* across = addField(QStringLiteral("textU"), tr("Across"), -largestInput,
-                                          largestInput, tr(" mm"));
+        QDoubleSpinBox* across =
+            addField(QStringLiteral("textU"), tr("Across"), -largestInput, largestInput, tr(" mm"));
         across->setToolTip(tr("Where it starts, in the sketch: the left of the first letter."));
-        QDoubleSpinBox* up = addField(QStringLiteral("textV"), tr("Up"), -largestInput,
-                                      largestInput, tr(" mm"));
+        QDoubleSpinBox* up =
+            addField(QStringLiteral("textV"), tr("Up"), -largestInput, largestInput, tr(" mm"));
         up->setToolTip(tr("Where it starts, in the sketch: the line the letters stand on."));
         break;
     }
@@ -459,9 +461,12 @@ FeaturePanel::FeaturePanel(FeatureKind kind, const document::Document* document,
         m_form->addRow(QString(), m_bothSides);
         break;
     case FeatureKind::MoveBody:
-        m_moveX = addField(QStringLiteral("moveX"), tr("X"), -largestInput, largestInput, tr(" mm"));
-        m_moveY = addField(QStringLiteral("moveY"), tr("Y"), -largestInput, largestInput, tr(" mm"));
-        m_moveZ = addField(QStringLiteral("moveZ"), tr("Z"), -largestInput, largestInput, tr(" mm"));
+        m_moveX =
+            addField(QStringLiteral("moveX"), tr("X"), -largestInput, largestInput, tr(" mm"));
+        m_moveY =
+            addField(QStringLiteral("moveY"), tr("Y"), -largestInput, largestInput, tr(" mm"));
+        m_moveZ =
+            addField(QStringLiteral("moveZ"), tr("Z"), -largestInput, largestInput, tr(" mm"));
         for (QDoubleSpinBox* box : {m_moveX, m_moveY, m_moveZ}) {
             box->setValue(0.0);
         }
@@ -508,8 +513,8 @@ FeaturePanel::FeaturePanel(FeatureKind kind, const document::Document* document,
         m_size = addField(QStringLiteral("size"), tr("Diameter"), 0.0, largestInput, tr(" mm"));
         m_size->setValue(20.0);
         m_size->setToolTip(tr("Across the coil, to the middle of its wire."));
-        m_pitch = addField(QStringLiteral("pitch"), tr("Pitch"), -largestInput, largestInput,
-                           tr(" mm"));
+        m_pitch =
+            addField(QStringLiteral("pitch"), tr("Pitch"), -largestInput, largestInput, tr(" mm"));
         m_pitch->setValue(5.0);
         m_pitch->setToolTip(tr("How far it rises each turn. Negative winds it the other way "
                                "along the axis."));
@@ -526,10 +531,10 @@ FeaturePanel::FeaturePanel(FeatureKind kind, const document::Document* document,
         m_threadSize->setObjectName(QStringLiteral("threadSize"));
         m_threadSize->addItem(tr("Custom"), 0.0);
         const std::pair<const char*, double> sizes[] = {
-            {"M2", 0.4},     {"M2.5", 0.45}, {"M3", 0.5},   {"M4", 0.7},    {"M5", 0.8},
-            {"M6", 1.0},     {"M8", 1.25},   {"M10", 1.5},  {"M12", 1.75},  {"M14", 2.0},
-            {"M16", 2.0},    {"M20", 2.5},   {"M24", 3.0},  {"M30", 3.5},   {"M8", 1.0},
-            {"M10", 1.25},   {"M12", 1.25},  {"M12", 1.5},  {"M16", 1.5},   {"M20", 1.5},
+            {"M2", 0.4},   {"M2.5", 0.45}, {"M3", 0.5},  {"M4", 0.7},   {"M5", 0.8},
+            {"M6", 1.0},   {"M8", 1.25},   {"M10", 1.5}, {"M12", 1.75}, {"M14", 2.0},
+            {"M16", 2.0},  {"M20", 2.5},   {"M24", 3.0}, {"M30", 3.5},  {"M8", 1.0},
+            {"M10", 1.25}, {"M12", 1.25},  {"M12", 1.5}, {"M16", 1.5},  {"M20", 1.5},
         };
         for (const auto& [name, pitch] : sizes) {
             m_threadSize->addItem(
@@ -637,11 +642,10 @@ FeaturePanel::FeaturePanel(FeatureKind kind, const document::Document* document,
         remove->setToolTip(tr("Stop going through the sketch chosen in the list, or else the "
                               "last."));
         connect(remove, &QPushButton::clicked, this, [this, through] {
-            const int row = through->currentRow() >= 0 ? through->currentRow()
-                                                         : through->count() - 1;
+            const int row =
+                through->currentRow() >= 0 ? through->currentRow() : through->count() - 1;
             if (row >= 0) {
-                setSketch(
-                    document::ObjectId{through->item(row)->data(Qt::UserRole).toULongLong()});
+                setSketch(document::ObjectId{through->item(row)->data(Qt::UserRole).toULongLong()});
             }
         });
         m_form->addRow(QString(), remove);
@@ -696,8 +700,8 @@ FeaturePanel::FeaturePanel(FeatureKind kind, const document::Document* document,
                             "a closed one, rather than a set distance apart."));
         connect(fill, &QCheckBox::toggled, this, [this] { readFields(); });
         m_form->addRow(QString(), fill);
-        m_spacing = addField(QStringLiteral("spacing"), tr("Spacing"), 0.0, largestInput,
-                             tr(" mm"));
+        m_spacing =
+            addField(QStringLiteral("spacing"), tr("Spacing"), 0.0, largestInput, tr(" mm"));
         m_spacing->setValue(20.0);
         m_spacing->setToolTip(tr("How far apart they are, measured along the path."));
         auto* turn = new QCheckBox(tr("Turn with the path"), this);
@@ -834,6 +838,34 @@ FeaturePanel::FeaturePanel(FeatureKind kind, const document::Document* document,
         m_form->addRow(tr("And"), m_planeSecond);
         fillPlaneSecond();
         break;
+    case FeatureKind::Point: {
+        auto* how = new QComboBox(this);
+        how->setObjectName(QStringLiteral("pointKind"));
+        how->addItem(tr("At a Corner"), static_cast<int>(document::PointKind::Corner));
+        how->addItem(tr("At the Center"), static_cast<int>(document::PointKind::Center));
+        how->addItem(tr("Where an Edge Crosses a Plane"),
+                     static_cast<int>(document::PointKind::EdgeAndPlane));
+        how->addItem(tr("Where Three Planes Meet"),
+                     static_cast<int>(document::PointKind::ThreePlanes));
+        how->setToolTip(tr("At a corner of a body; at the center of a round edge or face; "
+                           "where an edge crosses a plane; or where three planes meet."));
+        connect(how, &QComboBox::activated, this, [this] { readFields(); });
+        m_form->addRow(tr("Type"), how);
+        auto* part = new QComboBox(this);
+        part->setObjectName(QStringLiteral("pointPart"));
+        part->setToolTip(tr("What of a body the point is placed at. Click it in the 3D view."));
+        m_form->addRow(tr("At"), part);
+        for (const char* name : {"pointPlane", "pointPlane2", "pointPlane3"}) {
+            auto* plane = new QComboBox(this);
+            plane->setObjectName(QString::fromLatin1(name));
+            plane->setToolTip(tr("An origin plane, or a construction plane."));
+            connect(plane, &QComboBox::activated, this, [this] { readFields(); });
+            m_form->addRow(tr("Plane"), plane);
+        }
+        fillPointPart();
+        fillPointPlanes();
+        break;
+    }
     case FeatureKind::OffsetFace:
         m_distance = addField(QStringLiteral("distance"), tr("Distance"), -largestInput,
                               largestInput, tr(" mm"));
@@ -1015,14 +1047,13 @@ void FeaturePanel::fillReferences() {
     const QString was = m_reference->currentData().toString();
     const QSignalBlocker blocker(m_reference);
     m_reference->clear();
-    const bool twoPlanes = m_feature.kind == FeatureKind::Axis &&
-                           m_feature.axisKind == document::AxisKind::TwoPlanes;
-    const bool mirror = m_feature.kind == FeatureKind::Mirror ||
-                        m_feature.kind == FeatureKind::Plane ||
-                        m_feature.kind == FeatureKind::Draft ||
-                        m_feature.kind == FeatureKind::SplitBody ||
-                        m_feature.kind == FeatureKind::SplitFace ||
-                        m_feature.kind == FeatureKind::TrimSurface || twoPlanes;
+    const bool twoPlanes =
+        m_feature.kind == FeatureKind::Axis && m_feature.axisKind == document::AxisKind::TwoPlanes;
+    const bool mirror =
+        m_feature.kind == FeatureKind::Mirror || m_feature.kind == FeatureKind::Plane ||
+        m_feature.kind == FeatureKind::Draft || m_feature.kind == FeatureKind::SplitBody ||
+        m_feature.kind == FeatureKind::SplitFace || m_feature.kind == FeatureKind::TrimSurface ||
+        twoPlanes;
     if (mirror) {
         m_reference->addItem(tr("XY Plane"), QStringLiteral("XY"));
         m_reference->addItem(tr("XZ Plane"), QStringLiteral("XZ"));
@@ -1030,8 +1061,7 @@ void FeaturePanel::fillReferences() {
         // A plane can be placed against another construction plane too, and a body drafted
         // about one or split along one.
         if (m_feature.kind == FeatureKind::Plane || m_feature.kind == FeatureKind::Draft ||
-            m_feature.kind == FeatureKind::SplitBody ||
-            m_feature.kind == FeatureKind::SplitFace ||
+            m_feature.kind == FeatureKind::SplitBody || m_feature.kind == FeatureKind::SplitFace ||
             m_feature.kind == FeatureKind::TrimSurface || twoPlanes) {
             addConstruction(m_reference, FeatureKind::Plane);
         }
@@ -1112,11 +1142,14 @@ void FeaturePanel::addConstruction(QComboBox* box, FeatureKind kind) const {
         if (feature.kind != kind || feature.id == m_feature.id) {
             continue;
         }
-        const bool placed = kind == FeatureKind::Plane
-                                ? m_document->planeState(feature.id).has_value()
-                                : m_document->axisState(feature.id).has_value();
+        const bool placed =
+            kind == FeatureKind::Plane  ? m_document->planeState(feature.id).has_value()
+            : kind == FeatureKind::Axis ? m_document->axisState(feature.id).has_value()
+                                        : m_document->pointState(feature.id).has_value();
         if (placed) {
-            const char* prefix = kind == FeatureKind::Plane ? "plane:" : "axis:";
+            const char* prefix = kind == FeatureKind::Plane  ? "plane:"
+                                 : kind == FeatureKind::Axis ? "axis:"
+                                                             : "point:";
             box->addItem(QString::fromStdString(feature.name),
                          QString::fromLatin1(prefix) + QString::number(feature.id.value));
         }
@@ -1125,6 +1158,14 @@ void FeaturePanel::addConstruction(QComboBox* box, FeatureKind kind) const {
 
 void FeaturePanel::setPickedReference(document::ObjectId body, const std::string& name,
                                       const QString& description) {
+    if (m_feature.kind == FeatureKind::Point) {
+        m_pickedBody = body;
+        m_pickedName = name;
+        m_pickedDescription = description;
+        fillPointPart();
+        readFields();
+        return;
+    }
     if (m_reference == nullptr) {
         return;
     }
@@ -1136,13 +1177,12 @@ void FeaturePanel::setPickedReference(document::ObjectId body, const std::string
         }
     }
     // A midplane's second face: the first is already picked.
-    const bool secondPlane =
-        (m_planeKind != nullptr &&
-         static_cast<document::PlaneKind>(m_planeKind->currentData().toInt()) ==
-             document::PlaneKind::Midplane) ||
-        (m_axisKind != nullptr &&
-         static_cast<document::AxisKind>(m_axisKind->currentData().toInt()) ==
-             document::AxisKind::TwoPlanes);
+    const bool secondPlane = (m_planeKind != nullptr && static_cast<document::PlaneKind>(
+                                                            m_planeKind->currentData().toInt()) ==
+                                                            document::PlaneKind::Midplane) ||
+                             (m_axisKind != nullptr &&
+                              static_cast<document::AxisKind>(m_axisKind->currentData().toInt()) ==
+                                  document::AxisKind::TwoPlanes);
     if (secondPlane && !m_pickedName.empty()) {
         m_pickedBody = body;
         m_secondName = name;
@@ -1184,6 +1224,13 @@ void FeaturePanel::setPickedPoint(document::ObjectId body, const std::string& na
     if (!takesPoints()) {
         return;
     }
+    // A construction point is of no body: it goes with the corners of any. A corner of a body
+    // goes with construction points, and with the corners of its own body only.
+    if (!body.isValid()) {
+        body = m_pointsBody;
+    } else if (!m_pointsBody.isValid()) {
+        m_pointsBody = body;
+    }
     if (body != m_pointsBody) {
         m_points.clear();
         m_pointDescriptions.clear();
@@ -1200,6 +1247,46 @@ void FeaturePanel::setPickedPoint(document::ObjectId body, const std::string& na
     m_points.push_back(name);
     m_pointDescriptions.push_back(description);
     readFields();
+}
+
+void FeaturePanel::fillPointPart() {
+    auto* part = findChild<QComboBox*>(QStringLiteral("pointPart"));
+    if (part == nullptr) {
+        return;
+    }
+    const QSignalBlocker blocker(part);
+    part->clear();
+    if (!m_pickedName.empty()) {
+        part->addItem(m_pickedDescription, QString::fromStdString(m_pickedName));
+    }
+}
+
+void FeaturePanel::fillPointPlanes() {
+    const std::string wanted[] = {m_feature.pointKind == document::PointKind::ThreePlanes
+                                      ? m_feature.reference
+                                      : m_feature.reference2,
+                                  m_feature.reference2, m_feature.reference3};
+    const char* fallback[] = {"XY", "XZ", "YZ"};
+    const char* names[] = {"pointPlane", "pointPlane2", "pointPlane3"};
+    for (int i = 0; i < 3; ++i) {
+        auto* box = findChild<QComboBox*>(QString::fromLatin1(names[i]));
+        if (box == nullptr) {
+            return;
+        }
+        const QString was = box->count() > 0 && !m_filling ? box->currentData().toString()
+                                                           : QString::fromStdString(wanted[i]);
+        const QSignalBlocker blocker(box);
+        box->clear();
+        box->addItem(tr("XY Plane"), QStringLiteral("XY"));
+        box->addItem(tr("XZ Plane"), QStringLiteral("XZ"));
+        box->addItem(tr("YZ Plane"), QStringLiteral("YZ"));
+        addConstruction(box, FeatureKind::Plane);
+        int at = box->findData(was);
+        if (at < 0) {
+            at = box->findData(QString::fromLatin1(fallback[i]));
+        }
+        box->setCurrentIndex(at);
+    }
 }
 
 void FeaturePanel::fillPlaneSecond() {
@@ -1258,8 +1345,7 @@ void FeaturePanel::fillTools() {
     }
     const QSignalBlocker blocker(m_tools);
     m_tools->clear();
-    const document::ObjectId target{m_body->count() > 0 ? m_body->currentData().toULongLong()
-                                                        : 0};
+    const document::ObjectId target{m_body->count() > 0 ? m_body->currentData().toULongLong() : 0};
     for (const document::Body& body : m_document->bodies()) {
         if (body.shape.isNull() || body.id == target) {
             continue;
@@ -1309,8 +1395,8 @@ void FeaturePanel::fillPaths() {
                             QVariant::fromValue<qulonglong>(sketch.id.value));
         }
     }
-    int index = m_path->findData(QVariant::fromValue<qulonglong>(
-        (own ? m_feature.sketch : m_feature.pathSketch).value));
+    int index = m_path->findData(
+        QVariant::fromValue<qulonglong>((own ? m_feature.sketch : m_feature.pathSketch).value));
     if (index < 0) {
         // A path is usually open, so a sketch with no closed outline is the likeliest one; and
         // of those, the one drawn last.
@@ -1530,7 +1616,7 @@ void FeaturePanel::setFeature(const document::Feature& feature) {
         }
     }
     if (m_extent != nullptr) {
-        m_extent->setCurrentIndex(feature.throughAll             ? ThroughAll
+        m_extent->setCurrentIndex(feature.throughAll            ? ThroughAll
                                   : !feature.extentFace.empty() ? ToFace
                                   : feature.symmetric           ? Symmetric
                                   : feature.distanceBack != 0.0 ? TwoSides
@@ -1653,7 +1739,13 @@ void FeaturePanel::setFeature(const document::Feature& feature) {
                  {&feature.reference, &feature.reference2, &feature.reference3}) {
                 if (!name->empty()) {
                     m_points.push_back(*name);
-                    m_pointDescriptions.push_back(tr("a corner"));
+                    const document::Feature* point =
+                        name->rfind("point:", 0) == 0
+                            ? m_document->findFeature(
+                                  document::ObjectId{std::strtoull(name->c_str() + 6, nullptr, 10)})
+                            : nullptr;
+                    m_pointDescriptions.push_back(
+                        point != nullptr ? QString::fromStdString(point->name) : tr("a corner"));
                 }
             }
         }
@@ -1663,6 +1755,20 @@ void FeaturePanel::setFeature(const document::Feature& feature) {
         if (m_distance != nullptr) {
             m_distance->setValue(feature.distance);
         }
+    }
+    if (feature.kind == FeatureKind::Point) {
+        if (auto* how = findChild<QComboBox*>(QStringLiteral("pointKind"))) {
+            how->setCurrentIndex(how->findData(static_cast<int>(feature.pointKind)));
+        }
+        m_pickedBody = feature.body;
+        m_pickedName = feature.pointKind == document::PointKind::ThreePlanes ? std::string()
+                                                                             : feature.reference;
+        m_pickedDescription =
+            feature.pointKind == document::PointKind::Corner   ? tr("The corner picked")
+            : feature.pointKind == document::PointKind::Center ? tr("The edge or face picked")
+                                                               : tr("The edge picked");
+        fillPointPart();
+        fillPointPlanes();
     }
     if (m_planeKind != nullptr) {
         m_planeKind->setCurrentIndex(m_planeKind->findData(static_cast<int>(feature.planeKind)));
@@ -1821,8 +1927,8 @@ void FeaturePanel::setBody(document::ObjectId body) {
     }
     // A body clicked for a combine or a stitch is one to take in, or let go.
     if (m_feature.kind == FeatureKind::Combine || m_feature.kind == FeatureKind::Stitch) {
-        const document::ObjectId target{
-            m_body->count() > 0 ? m_body->currentData().toULongLong() : 0};
+        const document::ObjectId target{m_body->count() > 0 ? m_body->currentData().toULongLong()
+                                                            : 0};
         if (body == target) {
             return;
         }
@@ -1830,7 +1936,7 @@ void FeaturePanel::setBody(document::ObjectId body) {
             QListWidgetItem* item = m_tools->item(i);
             if (item->data(Qt::UserRole).toULongLong() == body.value) {
                 item->setCheckState(item->checkState() == Qt::Checked ? Qt::Unchecked
-                                                                       : Qt::Checked);
+                                                                      : Qt::Checked);
             }
         }
         readFields();
@@ -1839,8 +1945,8 @@ void FeaturePanel::setBody(document::ObjectId body) {
     // Splitting with a surface or a body: once the body to cut is there, another clicked is
     // what it is cut with.
     if (auto* with = findChild<QComboBox*>(QStringLiteral("splitWith"));
-        with != nullptr && with->currentData().toInt() == SplitTool &&
-        m_feature.body.isValid() && body != m_feature.body) {
+        with != nullptr && with->currentData().toInt() == SplitTool && m_feature.body.isValid() &&
+        body != m_feature.body) {
         auto* tool = findChild<QComboBox*>(QStringLiteral("splitTool"));
         const int at = tool->findData(QVariant::fromValue<qulonglong>(body.value));
         if (at >= 0) {
@@ -1916,16 +2022,13 @@ bool FeaturePanel::hasInput() const {
     case FeatureKind::Repair:
         return m_feature.body.isValid();
     case FeatureKind::Draft:
-        return m_feature.body.isValid() && !m_feature.faces.empty() &&
-               !m_feature.reference.empty();
+        return m_feature.body.isValid() && !m_feature.faces.empty() && !m_feature.reference.empty();
     case FeatureKind::SplitBody:
-        return m_feature.body.isValid() &&
-               (!m_feature.reference.empty() || m_feature.sketch.isValid() ||
-                !m_feature.tools.empty());
+        return m_feature.body.isValid() && (!m_feature.reference.empty() ||
+                                            m_feature.sketch.isValid() || !m_feature.tools.empty());
     case FeatureKind::TrimSurface:
-        return m_feature.body.isValid() &&
-               (!m_feature.reference.empty() || m_feature.sketch.isValid() ||
-                !m_feature.tools.empty());
+        return m_feature.body.isValid() && (!m_feature.reference.empty() ||
+                                            m_feature.sketch.isValid() || !m_feature.tools.empty());
     case FeatureKind::SplitFace:
         return m_feature.body.isValid() && !m_feature.faces.empty() &&
                (!m_feature.reference.empty() || m_feature.sketch.isValid() ||
@@ -1987,6 +2090,14 @@ bool FeaturePanel::hasInput() const {
     case FeatureKind::Axis:
         return !m_feature.reference.empty() &&
                (m_feature.axisKind == document::AxisKind::Along || !m_feature.reference2.empty());
+    case FeatureKind::Point:
+        if (m_feature.pointKind == document::PointKind::ThreePlanes) {
+            return !m_feature.reference.empty() && !m_feature.reference2.empty() &&
+                   !m_feature.reference3.empty();
+        }
+        return m_feature.body.isValid() && !m_feature.reference.empty() &&
+               (m_feature.pointKind != document::PointKind::EdgeAndPlane ||
+                !m_feature.reference2.empty());
     case FeatureKind::Hole:
         return m_feature.sketch.isValid() && m_feature.body.isValid();
     case FeatureKind::Loft:
@@ -2135,8 +2246,8 @@ void FeaturePanel::readFields() {
         }
     }
     if (m_feature.kind == FeatureKind::Hole) {
-        const document::ObjectId sketch{m_sketch->count() > 0 ? m_sketch->currentData().toULongLong()
-                                                              : 0};
+        const document::ObjectId sketch{
+            m_sketch->count() > 0 ? m_sketch->currentData().toULongLong() : 0};
         // Picked points are points of the sketch they were picked in.
         if (sketch != m_feature.sketch) {
             m_feature.points.clear();
@@ -2227,8 +2338,8 @@ void FeaturePanel::readFields() {
         show(m_reference, !points && !alongPath);
         const bool tangent = kind == document::PlaneKind::Tangent;
         show(m_distance, kind == document::PlaneKind::Offset);
-        show(m_planeSecond, kind == document::PlaneKind::AtAngle ||
-                                kind == document::PlaneKind::Midplane);
+        show(m_planeSecond,
+             kind == document::PlaneKind::AtAngle || kind == document::PlaneKind::Midplane);
         show(m_angle, kind == document::PlaneKind::AtAngle || tangent);
         if (auto* label = qobject_cast<QLabel*>(m_form->labelForField(m_reference))) {
             label->setText(tangent ? tr("Touching") : tr("From"));
@@ -2288,7 +2399,7 @@ void FeaturePanel::readFields() {
         }
         refill(curves, sketches,
                m_feature.sketch.isValid() || sketches.empty() ? m_feature.sketch.value
-                                                               : sketches.front().second);
+                                                              : sketches.front().second);
         m_feature.sketch =
             document::ObjectId{curves->count() > 0 ? curves->currentData().toULongLong() : 0};
         std::vector<std::pair<QString, qulonglong>> paths;
@@ -2335,8 +2446,8 @@ void FeaturePanel::readFields() {
         m_feature.keepTools = m_keepTools->isChecked();
     }
     if (m_feature.kind == FeatureKind::MoveBody) {
-        const document::ObjectId chosen{
-            m_body->count() > 0 ? m_body->currentData().toULongLong() : 0};
+        const document::ObjectId chosen{m_body->count() > 0 ? m_body->currentData().toULongLong()
+                                                            : 0};
         m_feature.copy = m_copy->isChecked();
         if (m_feature.copy) {
             // The copy is a new body, made from the one chosen.
@@ -2421,6 +2532,53 @@ void FeaturePanel::readFields() {
             label->setText(twoPlanes ? tr("Plane") : tr("Along"));
         }
     }
+    if (m_feature.kind == FeatureKind::Point) {
+        auto* how = findChild<QComboBox*>(QStringLiteral("pointKind"));
+        auto* part = findChild<QComboBox*>(QStringLiteral("pointPart"));
+        QComboBox* planes[] = {findChild<QComboBox*>(QStringLiteral("pointPlane")),
+                               findChild<QComboBox*>(QStringLiteral("pointPlane2")),
+                               findChild<QComboBox*>(QStringLiteral("pointPlane3"))};
+        const auto kind = static_cast<document::PointKind>(how->currentData().toInt());
+        if (kind != m_feature.pointKind) {
+            // What it is placed at is of another kind now: a corner, an edge, or a face.
+            m_feature.pointKind = kind;
+            m_pickedName.clear();
+            m_pickedBody = {};
+            fillPointPart();
+        }
+        const auto plane = [&planes](int i) {
+            return planes[i]->count() > 0 ? planes[i]->currentData().toString().toStdString()
+                                          : std::string();
+        };
+        const bool meeting = kind == document::PointKind::ThreePlanes;
+        const bool crossing = kind == document::PointKind::EdgeAndPlane;
+        if (meeting) {
+            m_feature.reference = plane(0);
+            m_feature.reference2 = plane(1);
+            m_feature.reference3 = plane(2);
+            m_feature.body = {};
+        } else {
+            m_feature.reference =
+                part->count() > 0 ? part->currentData().toString().toStdString() : std::string();
+            m_feature.reference2 = crossing ? plane(0) : std::string();
+            m_feature.reference3.clear();
+            m_feature.body = m_pickedBody;
+        }
+        const auto show = [this](QWidget* field, bool shown, const QString& label) {
+            field->setVisible(shown);
+            if (auto* text = qobject_cast<QLabel*>(m_form->labelForField(field))) {
+                text->setVisible(shown);
+                text->setText(label);
+            }
+        };
+        show(part, !meeting,
+             kind == document::PointKind::Corner   ? tr("Corner")
+             : kind == document::PointKind::Center ? tr("Center of")
+                                                   : tr("Edge"));
+        show(planes[0], meeting || crossing, meeting ? tr("First plane") : tr("Plane"));
+        show(planes[1], meeting, tr("Second plane"));
+        show(planes[2], meeting, tr("Third plane"));
+    }
     if (m_axis != nullptr) {
         // A line of the sketch, by its number; or an axis of the model, by name.
         const QString axis = m_axis->count() > 0 ? m_axis->currentData().toString() : QString();
@@ -2442,8 +2600,8 @@ void FeaturePanel::readFields() {
         m_feature.size2 = other->value();
     }
     if (m_path != nullptr) {
-        const document::ObjectId chosen{
-            m_path->count() > 0 ? m_path->currentData().toULongLong() : 0};
+        const document::ObjectId chosen{m_path->count() > 0 ? m_path->currentData().toULongLong()
+                                                            : 0};
         if (m_feature.kind == FeatureKind::SurfacePull ||
             m_feature.kind == FeatureKind::SurfaceRevolve || m_feature.kind == FeatureKind::Text) {
             m_feature.sketch = chosen;
@@ -2468,8 +2626,8 @@ void FeaturePanel::readFields() {
     }
     if (m_feature.kind == FeatureKind::OffsetSurface) {
         // The new surface is a body of its own, made from the one chosen.
-        const document::ObjectId chosen{
-            m_body->count() > 0 ? m_body->currentData().toULongLong() : 0};
+        const document::ObjectId chosen{m_body->count() > 0 ? m_body->currentData().toULongLong()
+                                                            : 0};
         if (m_feature.tools != std::vector<document::ObjectId>{chosen}) {
             m_feature.body = {};
         }
@@ -2607,9 +2765,9 @@ void FeaturePanel::updatePicked() {
             break;
         case document::PlaneKind::ThreePoints:
             text = m_points.empty()
-                       ? tr("Click three corners of a body in the 3D view. The plane goes "
-                            "through them.")
-                       : tr("%1 of 3 corners picked. Click another to go on, or to take the "
+                       ? tr("Click three corners of a body, or construction points, in the "
+                            "3D view. The plane goes through them.")
+                       : tr("%1 of 3 points picked. Click another to go on, or to take the "
                             "place of the first.")
                              .arg(m_points.size());
             break;
@@ -2618,9 +2776,9 @@ void FeaturePanel::updatePicked() {
     case FeatureKind::Axis:
         if (m_feature.axisKind == document::AxisKind::TwoPoints) {
             text = m_points.empty()
-                       ? tr("Click two corners of a body in the 3D view. The axis runs from "
-                            "the first through the second.")
-                       : tr("%1 of 2 corners picked. Click another to go on, or to take the "
+                       ? tr("Click two corners of a body, or construction points, in the 3D "
+                            "view. The axis runs from the first through the second.")
+                       : tr("%1 of 2 points picked. Click another to go on, or to take the "
                             "place of the first.")
                              .arg(m_points.size());
             break;
@@ -2630,6 +2788,25 @@ void FeaturePanel::updatePicked() {
                         "goes where they meet.")
                    : tr("Choose an origin axis below, or click a straight edge, a round edge "
                         "or face, or a flat face to stand square to, in the 3D view.");
+        break;
+    case FeatureKind::Point:
+        switch (m_feature.pointKind) {
+        case document::PointKind::Corner:
+            text = tr("Click a corner of a body in the 3D view. The point goes there, and moves "
+                      "with it.");
+            break;
+        case document::PointKind::Center:
+            text = tr("Click a round edge, or a round or flat face, in the 3D view. The point "
+                      "goes at its center.");
+            break;
+        case document::PointKind::EdgeAndPlane:
+            text = tr("Click an edge in the 3D view, and choose a plane. The point goes where "
+                      "the edge crosses it; a straight edge counts as its whole line.");
+            break;
+        case document::PointKind::ThreePlanes:
+            text = tr("Choose three planes. The point goes where they meet.");
+            break;
+        }
         break;
     case FeatureKind::OffsetFace:
     case FeatureKind::MoveFace:
@@ -2680,10 +2857,10 @@ void FeaturePanel::updatePicked() {
                       "comes out of a mold. Shift-click picks more.");
         } else {
             const std::size_t count = m_feature.faces.size();
-            text = (count == 1 ? tr("1 face of %1 tilted.")
-                               : tr("%1 faces of %2 tilted.").arg(count))
-                       .arg(QString::fromStdString(body->name)) +
-                   QLatin1Char(' ') + tr("Shift-click picks more, or lets one go.");
+            text =
+                (count == 1 ? tr("1 face of %1 tilted.") : tr("%1 faces of %2 tilted.").arg(count))
+                    .arg(QString::fromStdString(body->name)) +
+                QLatin1Char(' ') + tr("Shift-click picks more, or lets one go.");
         }
         break;
     }
@@ -2777,9 +2954,9 @@ void FeaturePanel::updatePicked() {
         text = m_feature.sketch.isValid()
                    ? tr("Click the body to cut, and choose the sketch to cut it along. Each "
                         "piece becomes a body of its own.")
-               : !m_feature.tools.empty() || findChild<QComboBox*>(QStringLiteral("splitWith"))
-                                                     ->currentData()
-                                                     .toInt() == SplitTool
+               : !m_feature.tools.empty() ||
+                       findChild<QComboBox*>(QStringLiteral("splitWith"))->currentData().toInt() ==
+                           SplitTool
                    ? tr("Click the body to cut, then the surface or body to cut it with. Each "
                         "piece becomes a body of its own.")
                    : tr("Click the body to cut in two, and choose the plane to cut along. Each "
@@ -2797,9 +2974,9 @@ void FeaturePanel::updatePicked() {
                       "ends of lines, the centers of circles.");
         } else {
             const auto count = static_cast<int>(document::holePoints(m_feature, *sketch).size());
-            text = (count == 1 ? tr("1 hole, in %1. Click more points to add them.")
-                               : tr("%1 holes, in %2. Click a point to add or take it away.")
-                                     .arg(count))
+            text = (count == 1
+                        ? tr("1 hole, in %1. Click more points to add them.")
+                        : tr("%1 holes, in %2. Click a point to add or take it away.").arg(count))
                        .arg(QString::fromStdString(sketch->name));
         }
         break;

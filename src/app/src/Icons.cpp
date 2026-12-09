@@ -486,6 +486,15 @@ const QHash<QString, Drawing>& drawings() {
              i.line(12, 2, 12, 22);
              i.p.restore();
          }},
+        {QStringLiteral("construction-point"),
+         [](const Ink& i) {
+             // A block, and a tinted point on its nearest top corner.
+             isoBox(i, false);
+             QPainterPath dot;
+             dot.addEllipse(QPointF(12, 13), 3.2, 3.2);
+             i.p.fillPath(dot, i.accent);
+             i.ellipse(12, 13, 3.2, 3.2);
+         }},
         {QStringLiteral("offset-face"),
          [](const Ink& i) {
              // A block whose top face, tinted, is pushed up, with the arrow it moves along.

@@ -429,7 +429,10 @@ QTreeWidgetItem* BrowserPanel::makePlaneItem(const document::Feature& feature,
     item->setToolTip(0, feature.kind == document::FeatureKind::Plane
                             ? tr("A construction plane. Check to show, clear to hide. "
                                  "Double-click to change where it is.")
-                            : tr("A construction axis. Check to show, clear to hide. "
+                        : feature.kind == document::FeatureKind::Axis
+                            ? tr("A construction axis. Check to show, clear to hide. "
+                                 "Double-click to change where it is.")
+                            : tr("A construction point. Check to show, clear to hide. "
                                  "Double-click to change where it is."));
     return item;
 }
@@ -445,7 +448,8 @@ void BrowserPanel::fillPlanes() {
     }
     for (const document::Feature& feature : m_document->features()) {
         if ((feature.kind != document::FeatureKind::Plane &&
-             feature.kind != document::FeatureKind::Axis) ||
+             feature.kind != document::FeatureKind::Axis &&
+             feature.kind != document::FeatureKind::Point) ||
             feature.component.isValid()) {
             continue;
         }
@@ -514,7 +518,8 @@ void BrowserPanel::addComponentContents(QTreeWidgetItem* parent, document::Objec
     QTreeWidgetItem* construction = nullptr;
     for (const document::Feature& feature : m_document->features()) {
         if ((feature.kind != document::FeatureKind::Plane &&
-             feature.kind != document::FeatureKind::Axis) ||
+             feature.kind != document::FeatureKind::Axis &&
+             feature.kind != document::FeatureKind::Point) ||
             feature.component != component) {
             continue;
         }

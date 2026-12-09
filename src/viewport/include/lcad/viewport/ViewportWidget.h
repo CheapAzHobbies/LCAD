@@ -125,6 +125,8 @@ class NavigationCube;
 
 /// A point of a sketch that can be clicked in the 3D view, whatever is in front of it.
 struct PickablePoint {
+    /// The sketch the point is of; or a construction point (a feature of kind Point), with
+    /// `point` 0.
     document::ObjectId sketch;
     std::uint32_t point = 0;
     kernel::Point at;

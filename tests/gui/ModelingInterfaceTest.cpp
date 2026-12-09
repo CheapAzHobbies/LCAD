@@ -117,6 +117,7 @@ private slots:
     void patternsAndMirrorsRepeatFeatures();
     void aPatternGoesAlongAPath();
     void planesAndAxesGoThroughCorners();
+    void constructionPointsArePlacedAndClicked();
     void aBodySplitsAlongASketchOrWithASurface();
     void aRibBracesACorner();
     void surfacesAreLoftedAndSwept();
@@ -1230,8 +1231,7 @@ void ModelingInterfaceTest::aSectionCutsTheView() {
     QVERIFY(nearly(window.viewport()->section()->normal.y, -before));
 
     // Off: whole again.
-    QTest::mouseClick(bar->findChild<QToolButton*>(QStringLiteral("sectionClose")),
-                      Qt::LeftButton);
+    QTest::mouseClick(bar->findChild<QToolButton*>(QStringLiteral("sectionClose")), Qt::LeftButton);
     QVERIFY(!bar->isVisible());
     QVERIFY(!window.viewport()->section().has_value());
     QVERIFY(!action(window, "view.section")->isChecked());
@@ -1710,9 +1710,9 @@ void ModelingInterfaceTest::surfacesAreLoftedAndSwept() {
     QTRY_VERIFY(panel(window) == nullptr);
     const ObjectId swept = document.features().back().id;
     QCOMPARE(document.findFeature(swept)->kind, lcad::document::FeatureKind::SurfaceSweep);
-    QVERIFY(nearly(lcad::kernel::surfaceArea(
-                       document.findBody(document.findFeature(swept)->body)->shape),
-                   600.0));
+    QVERIFY(nearly(
+        lcad::kernel::surfaceArea(document.findBody(document.findFeature(swept)->body)->shape),
+        600.0));
     render(window);
     keepFrame(window.grab().toImage(), "modeling-surface-sweep");
 
@@ -1954,6 +1954,84 @@ void ModelingInterfaceTest::planesAndAxesGoThroughCorners() {
     QVERIFY(nearly(std::abs(through->plane.normal.y), 1.0));
     render(window);
     keepFrame(window.grab().toImage(), "modeling-corner-plane");
+}
+
+void ModelingInterfaceTest::constructionPointsArePlacedAndClicked() {
+    MainWindow window;
+    show(window);
+    drawPlate(window, 60.0, 40.0);
+    const ObjectId plate = pullPlate(window);
+    QTRY_VERIFY(panel(window) == nullptr);
+    const ObjectId body = bodyOf(window, plate).id;
+    window.viewport()->setStandardView(StandardView::Home);
+    window.viewport()->fitAll();
+    render(window);
+
+    // With nothing picked, a point starts where the origin planes meet, ready to be made.
+    QVERIFY(trigger(window, "construct.point"));
+    FeaturePanel* point = panel(window);
+    QVERIFY(point != nullptr);
+    QCOMPARE(point->feature().pointKind, lcad::document::PointKind::ThreePlanes);
+    QVERIFY(!point->findChild<QComboBox*>(QStringLiteral("pointPart"))->isVisible());
+    QVERIFY(point->findChild<QComboBox*>(QStringLiteral("pointPlane3"))->isVisible());
+    QTRY_VERIFY2(point->errorText().isEmpty(), qPrintable(point->errorText()));
+    QVERIFY(okButton(point)->isEnabled());
+
+    // At the center of the top's front edge: a straight edge has none, and it says so.
+    point->setChoice(QStringLiteral("pointKind"), 1);
+    QVERIFY(point->findChild<QComboBox*>(QStringLiteral("pointPart"))->isVisible());
+    QVERIFY(!point->findChild<QComboBox*>(QStringLiteral("pointPlane"))->isVisible());
+    QVERIFY(!okButton(point)->isEnabled());
+    click(window, at(window, 30.0, 0.0, 8.0));
+    QCOMPARE(point->feature().body, body);
+    QVERIFY(!point->feature().reference.empty());
+    QTRY_VERIFY(!point->errorText().isEmpty());
+    QVERIFY(point->errorText().contains(QStringLiteral("has no center")));
+    // The top face instead: its middle.
+    click(window, at(window, 30.0, 20.0, 8.0));
+    QTRY_VERIFY2(point->errorText().isEmpty(), qPrintable(point->errorText()));
+    QTest::mouseClick(okButton(point), Qt::LeftButton);
+    QTRY_VERIFY(panel(window) == nullptr);
+    const ObjectId middle = window.document()->features().back().id;
+    QCOMPARE(window.document()->findFeature(middle)->kind, FeatureKind::Point);
+    const auto there = window.document()->pointState(middle);
+    QVERIFY(there.has_value());
+    QVERIFY(nearly(there->x, 30.0) && nearly(there->y, 20.0) && nearly(there->z, 8.0));
+    // It is listed with the construction planes and axes.
+    QVERIFY(!window.browser()
+                 ->tree()
+                 ->findItems(QString::fromStdString(window.document()->findFeature(middle)->name),
+                             Qt::MatchExactly | Qt::MatchRecursive)
+                 .isEmpty());
+
+    // An axis from it through a corner of the top: the point is clicked like a corner.
+    QVERIFY(trigger(window, "construct.axis"));
+    FeaturePanel* axis = panel(window);
+    QVERIFY(axis != nullptr);
+    axis->setChoice(QStringLiteral("axisKind"), 2);
+    QVERIFY(axis->takesPoints());
+    QTRY_COMPARE(window.viewport()->pickablePoints().size(), std::size_t{1});
+    click(window, at(window, 30.0, 20.0, 8.0));
+    QCOMPARE(axis->feature().reference, "point:" + std::to_string(middle.value));
+    QVERIFY(window.viewport()->pickablePoints().front().chosen);
+    click(window, at(window, 60.0, 0.0, 8.0));
+    QVERIFY(axis->feature().reference2.rfind("corner:", 0) == 0);
+    QCOMPARE(axis->feature().body, body);
+    QTRY_VERIFY2(axis->errorText().isEmpty(), qPrintable(axis->errorText()));
+    render(window);
+    keepFrame(window.grab().toImage(), "modeling-construction-point");
+    QTest::mouseClick(okButton(axis), Qt::LeftButton);
+    QTRY_VERIFY(panel(window) == nullptr);
+    QVERIFY(window.viewport()->pickablePoints().empty());
+    const auto line = window.document()->axisState(window.document()->features().back().id);
+    QVERIFY(line.has_value());
+    // From (30, 20, 8) toward (60, 0, 8).
+    const double length = std::sqrt(900.0 + 400.0);
+    QVERIFY(nearly(line->axis.direction.x, 30.0 / length));
+    QVERIFY(nearly(line->axis.direction.y, -20.0 / length));
+    QVERIFY(nearly(line->axis.direction.z + 1.0, 1.0));
+    render(window);
+    keepFrame(window.grab().toImage(), "modeling-construction-point-shown");
 }
 
 void ModelingInterfaceTest::patternsAndMirrorsRepeatFeatures() {
@@ -2252,9 +2330,7 @@ void ModelingInterfaceTest::holesGoAtThePointsClicked() {
     QCOMPARE(chosen(), 1);
 
     // Click the two centers: three holes.
-    const auto at = [view](double x, double y) {
-        return view->project(x, y, 0.0).toPoint();
-    };
+    const auto at = [view](double x, double y) { return view->project(x, y, 0.0).toPoint(); };
     QTest::mouseClick(view, Qt::LeftButton, Qt::NoModifier, at(15.0, 15.0));
     QTest::mouseClick(view, Qt::LeftButton, Qt::NoModifier, at(45.0, 15.0));
     QCOMPARE(chosen(), 3);
@@ -2588,10 +2664,10 @@ void ModelingInterfaceTest::axesWhereTwoPlanesMeetAndTangentPlanes() {
     kind->setCurrentIndex(tangent);
     emit kind->activated(tangent);
     QCOMPARE(planePanel->feature().planeKind, lcad::document::PlaneKind::Tangent);
-    QVERIFY(!planePanel->findChild<QComboBox*>(QStringLiteral("planeSecond"))
-                 ->isVisibleTo(planePanel));
-    QVERIFY(planePanel->findChild<QDoubleSpinBox*>(QStringLiteral("angle"))
-                ->isVisibleTo(planePanel));
+    QVERIFY(
+        !planePanel->findChild<QComboBox*>(QStringLiteral("planeSecond"))->isVisibleTo(planePanel));
+    QVERIFY(
+        planePanel->findChild<QDoubleSpinBox*>(QStringLiteral("angle"))->isVisibleTo(planePanel));
     QVERIFY(planePanel->errorText().contains(QStringLiteral("round face")));
 }
 

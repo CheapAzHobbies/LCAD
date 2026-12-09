@@ -109,6 +109,10 @@ enum class FeatureKind {
     /// `reference` cross it, as Split Body would, and keeps the side the cutter faces; the
     /// other side if `flipped`.
     TrimSurface,
+    /// A construction point: a corner of a body, the center of a round edge or face, where an
+    /// edge crosses a plane, or where three planes meet. Planes through three points and axes
+    /// through two can go through it. It makes no solid.
+    Point,
 };
 
 [[nodiscard]] const char* toString(FeatureKind kind);
@@ -163,6 +167,22 @@ enum class AxisKind {
 
 [[nodiscard]] const char* toString(AxisKind kind);
 [[nodiscard]] std::optional<AxisKind> axisKindFromString(const std::string& name);
+
+/// How a construction point is placed.
+enum class PointKind {
+    /// At the corner `reference` of `body`.
+    Corner,
+    /// At the center of the round edge or face `reference` of `body` (see kernel::centerOf).
+    Center,
+    /// Where the edge `reference` of `body` crosses the plane `reference2`: an origin plane, a
+    /// construction plane, or a flat face of `body`. A straight edge counts as its whole line.
+    EdgeAndPlane,
+    /// Where the planes `reference`, `reference2`, and `reference3` meet.
+    ThreePlanes,
+};
+
+[[nodiscard]] const char* toString(PointKind kind);
+[[nodiscard]] std::optional<PointKind> pointKindFromString(const std::string& name);
 
 /// What a hole looks like at the top.
 enum class HoleKind {
@@ -267,7 +287,8 @@ struct Feature {
     std::string reference;
     /// Rectangular pattern: the second direction, like `reference`. Empty for none.
     std::string reference2;
-    /// Plane through three points: the third corner.
+    /// Plane through three points: the third corner. Point where three planes meet: the third
+    /// plane.
     std::string reference3;
     /// How many there are in all, the original included: along `reference`, around the axis.
     int count = 2;
@@ -290,6 +311,8 @@ struct Feature {
     PlaneKind planeKind = PlaneKind::Offset;
     /// Axis: how it is placed.
     AxisKind axisKind = AxisKind::Along;
+    /// Point: how it is placed.
+    PointKind pointKind = PointKind::Corner;
     // Loft
     /// The sections after the first, in the order the loft goes through them.
     std::vector<LoftSection> sections;

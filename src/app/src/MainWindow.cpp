@@ -23,14 +23,13 @@
 #include <lcad/app/ShortcutsDialog.h>
 #include <lcad/app/SketchPanel.h>
 #include <lcad/app/Theme.h>
-#include <lcad/app/ToolbarCaptions.h>
 #include <lcad/app/TimelinePanel.h>
+#include <lcad/app/ToolbarCaptions.h>
 #include <lcad/core/Log.h>
 #include <lcad/core/Path.h>
 #include <lcad/document/File.h>
 #include <lcad/document/Links.h>
 #include <lcad/document/SketchShapes.h>
-#include <lcad/sketch/Edit.h>
 #include <lcad/kernel/Check.h>
 #include <lcad/kernel/Error.h>
 #include <lcad/kernel/Exchange.h>
@@ -41,6 +40,7 @@
 #include <lcad/kernel/SubShapes.h>
 #include <lcad/kernel/Transform.h>
 #include <lcad/kernel/Version.h>
+#include <lcad/sketch/Edit.h>
 #include <lcad/viewport/SketchEditor.h>
 
 #include <QApplication>
@@ -49,19 +49,20 @@
 #include <QComboBox>
 #include <QDir>
 #include <QDockWidget>
+#include <QDoubleSpinBox>
 #include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFileOpenEvent>
+#include <QFrame>
 #include <QHBoxLayout>
 #include <QInputDialog>
 #include <QLabel>
-#include <QDoubleSpinBox>
-#include <QFrame>
 #include <QLocale>
 #include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
+#include <QPainter>
 #include <QRegularExpression>
 #include <QScreen>
 #include <QScrollArea>
@@ -71,7 +72,6 @@
 #include <QStatusBar>
 #include <QStyle>
 #include <QTabBar>
-#include <QPainter>
 #include <QToolBar>
 #include <QToolButton>
 
@@ -386,9 +386,18 @@ MainWindow::MainWindow(QWidget* parent)
             [this] { m_commands->refresh(); });
     connect(m_viewport, &viewport::ViewportWidget::pointPicked, this,
             [this](document::ObjectId sketch, std::uint32_t point) {
-                if (m_featurePanel != nullptr) {
-                    m_featurePanel->togglePoint(sketch, point);
+                if (m_featurePanel == nullptr) {
+                    return;
                 }
+                if (const document::Feature* construction = document()->findFeature(sketch);
+                    construction != nullptr && m_featurePanel->takesPoints()) {
+                    // A construction point, for a plane or an axis to go through.
+                    m_featurePanel->setPickedPoint(
+                        {}, "point:" + std::to_string(construction->id.value),
+                        QString::fromStdString(construction->name));
+                    return;
+                }
+                m_featurePanel->togglePoint(sketch, point);
             });
     connect(m_viewport->sketchEditor(), &viewport::SketchEditor::message, this,
             [this](const QString& text) { statusBar()->showMessage(text, 9000); });
@@ -463,8 +472,7 @@ MainWindow::MainWindow(QWidget* parent)
     // Repeat starts again what makes or changes the model, and says which in its name.
     connect(m_commands, &CommandRegistry::triggered, this, [this](const QString& id) {
         static const QStringList repeatable{QStringLiteral("solid."), QStringLiteral("surface."),
-                                            QStringLiteral("construct."),
-                                            QStringLiteral("create."),
+                                            QStringLiteral("construct."), QStringLiteral("create."),
                                             QStringLiteral("inspect.measure")};
         if (std::none_of(repeatable.begin(), repeatable.end(),
                          [&id](const QString& prefix) { return id.startsWith(prefix); })) {
@@ -624,8 +632,7 @@ void MainWindow::defineCommands() {
         };
         m_commands->add(std::move(c));
 
-        c = make("edit.repeat", tr("Re&peat"), edit,
-                 tr("Start the last tool or feature again"));
+        c = make("edit.repeat", tr("Re&peat"), edit, tr("Start the last tool or feature again"));
         c.aliases = {tr("repeat last command"), tr("again"), tr("last command")};
         c.run = [this](bool) {
             if (!m_lastCommand.isEmpty()) {
@@ -633,7 +640,8 @@ void MainWindow::defineCommands() {
             }
         };
         c.isEnabled = [this] {
-            const QAction* last = m_lastCommand.isEmpty() ? nullptr : m_commands->action(m_lastCommand);
+            const QAction* last =
+                m_lastCommand.isEmpty() ? nullptr : m_commands->action(m_lastCommand);
             return last != nullptr && last->isEnabled();
         };
         m_commands->add(std::move(c));
@@ -1118,8 +1126,9 @@ void MainWindow::defineCommands() {
                     "about an axis or an edge, or halfway between two planes"));
         c.iconName = QStringLiteral("plane");
         c.aliases = {tr("offset plane"), tr("plane at angle"), tr("angled plane"),
-                     tr("midplane"), tr("mid plane"), tr("construction plane"), tr("work plane"),
-                     tr("datum plane"), tr("reference plane"), tr("plane")};
+                     tr("midplane"),     tr("mid plane"),      tr("construction plane"),
+                     tr("work plane"),   tr("datum plane"),    tr("reference plane"),
+                     tr("plane")};
         c.run = [this](bool) { startFeature(FeatureKind::Plane); };
         c.isEnabled = [this] { return !isSketching(); };
         m_commands->add(std::move(c));
@@ -1131,6 +1140,22 @@ void MainWindow::defineCommands() {
         c.aliases = {tr("construction axis"), tr("work axis"), tr("datum axis"),
                      tr("reference axis"), tr("axis through cylinder")};
         c.run = [this](bool) { startFeature(FeatureKind::Axis); };
+        c.isEnabled = [this] { return !isSketching(); };
+        m_commands->add(std::move(c));
+
+        c = make("construct.point", tr("Construction P&oint"), create,
+                 tr("Add a construction point for planes and axes to go through: at a corner, "
+                    "at the center of a round edge or face, where an edge crosses a plane, or "
+                    "where three planes meet"));
+        c.iconName = QStringLiteral("construction-point");
+        c.aliases = {tr("work point"),
+                     tr("datum point"),
+                     tr("reference point"),
+                     tr("point at center"),
+                     tr("point at vertex"),
+                     tr("point at edge and plane"),
+                     tr("point through three planes")};
+        c.run = [this](bool) { startFeature(FeatureKind::Point); };
         c.isEnabled = [this] { return !isSketching(); };
         m_commands->add(std::move(c));
 
@@ -1200,8 +1225,8 @@ void MainWindow::defineCommands() {
         c = make("solid.combine", tr("Com&bine"), modify,
                  tr("Join bodies to a body, cut them out of it, or keep what they share"));
         c.iconName = QStringLiteral("combine");
-        c.aliases = {tr("boolean"), tr("union"), tr("subtract"), tr("merge bodies"),
-                     tr("join bodies"), tr("cut bodies")};
+        c.aliases = {tr("boolean"),      tr("union"),       tr("subtract"),
+                     tr("merge bodies"), tr("join bodies"), tr("cut bodies")};
         c.run = [this](bool) { startFeature(FeatureKind::Combine); };
         c.isEnabled = hasBody;
         m_commands->add(std::move(c));
@@ -1522,8 +1547,8 @@ void MainWindow::defineCommands() {
                 names << QString::fromStdString(saved.name);
             }
             bool ok = false;
-            const QString name = QInputDialog::getItem(this, tr("Delete Saved View"),
-                                                       tr("View:"), names, 0, false, &ok);
+            const QString name = QInputDialog::getItem(this, tr("Delete Saved View"), tr("View:"),
+                                                       names, 0, false, &ok);
             if (!ok) {
                 return;
             }
@@ -1542,9 +1567,9 @@ void MainWindow::defineCommands() {
         c.aliases = {tr("grid size"), tr("snap increment"), tr("grid settings")};
         c.run = [this](bool) {
             bool ok = false;
-            const double spacing = QInputDialog::getDouble(
-                this, tr("Grid Spacing"), tr("Lines apart (mm):"), m_viewport->gridSpacing(),
-                0.01, 10000.0, 2, &ok);
+            const double spacing =
+                QInputDialog::getDouble(this, tr("Grid Spacing"), tr("Lines apart (mm):"),
+                                        m_viewport->gridSpacing(), 0.01, 10000.0, 2, &ok);
             if (ok) {
                 setGridSpacing(spacing);
             }
@@ -2160,7 +2185,8 @@ void MainWindow::createTopBar() {
                          action("solid.patternPath")});
     create->addAction(action("solid.mirror"));
     create->addSeparator();
-    create->addActions({action("construct.offsetPlane"), action("construct.axis")});
+    create->addActions(
+        {action("construct.offsetPlane"), action("construct.axis"), action("construct.point")});
     create->addSeparator();
     for (const char* id :
          {"create.box", "create.cylinder", "create.sphere", "create.cone", "create.torus"}) {
@@ -2169,9 +2195,8 @@ void MainWindow::createTopBar() {
 
     QMenu* modifyMenu = m_menuBar->addMenu(tr("&Modify"));
     modifyMenu->addActions({action("solid.fillet"), action("solid.chamfer"), action("solid.shell"),
-                            action("solid.draft"), action("solid.split"),
-                            action("solid.splitFace"), action("solid.combine"),
-                            action("solid.moveBody")});
+                            action("solid.draft"), action("solid.split"), action("solid.splitFace"),
+                            action("solid.combine"), action("solid.moveBody")});
     modifyMenu->addSeparator();
     modifyMenu->addActions({action("solid.offsetFace"), action("solid.moveFace"),
                             action("solid.deleteFace"), action("solid.repair")});
@@ -2208,16 +2233,16 @@ void MainWindow::createTopBar() {
     sketchMenu->addSeparator();
     for (const char* id :
          {"sketch.select", "sketch.line", "sketch.rectangle", "sketch.centerRectangle",
-          "sketch.rectangle3",
-          "sketch.circle", "sketch.circle3", "sketch.arc", "sketch.arc3", "sketch.tangentArc",
-          "sketch.point", "sketch.polygon", "sketch.slot", "sketch.ellipse", "sketch.spline"}) {
+          "sketch.rectangle3", "sketch.circle", "sketch.circle3", "sketch.arc", "sketch.arc3",
+          "sketch.tangentArc", "sketch.point", "sketch.polygon", "sketch.slot", "sketch.ellipse",
+          "sketch.spline"}) {
         sketchMenu->addAction(action(id));
     }
     sketchMenu->addSeparator();
     for (const char* id :
          {"sketch.trim", "sketch.extend", "sketch.break", "sketch.fillet", "sketch.chamfer",
-          "sketch.offset", "sketch.mirror", "sketch.circularPattern", "sketch.rectangularPattern", "sketch.move",
-          "sketch.rotate", "sketch.scale", "sketch.project", "sketch.intersect"}) {
+          "sketch.offset", "sketch.mirror", "sketch.circularPattern", "sketch.rectangularPattern",
+          "sketch.move", "sketch.rotate", "sketch.scale", "sketch.project", "sketch.intersect"}) {
         sketchMenu->addAction(action(id));
     }
     sketchMenu->addSeparator();
@@ -2231,8 +2256,8 @@ void MainWindow::createTopBar() {
         constrain->addAction(action(id));
     }
     sketchMenu->addSeparator();
-    sketchMenu->addActions({action("sketch.construction"), action("sketch.inference"),
-                            action("sketch.gridSnap")});
+    sketchMenu->addActions(
+        {action("sketch.construction"), action("sketch.inference"), action("sketch.gridSnap")});
 
     QMenu* view = m_menuBar->addMenu(tr("&View"));
     view->addActions({action("view.fit"), action("view.fitSelection"), action("view.section")});
@@ -2420,10 +2445,11 @@ void MainWindow::createToolbar() {
     shapes->setToolButtonStyle(Qt::ToolButtonIconOnly);
     shapes->setIcon(icon(QStringLiteral("loft")));
     auto* shapesMenu = new QMenu(shapes);
-    shapesMenu->addActions({action("solid.loft"), action("solid.sweep"), action("solid.pipe"),
-                            action("solid.coil")});
+    shapesMenu->addActions(
+        {action("solid.loft"), action("solid.sweep"), action("solid.pipe"), action("solid.coil")});
     shapesMenu->addSeparator();
-    shapesMenu->addActions({action("construct.offsetPlane"), action("construct.axis")});
+    shapesMenu->addActions(
+        {action("construct.offsetPlane"), action("construct.axis"), action("construct.point")});
     shapes->setMenu(shapesMenu);
     m_shapesFolded = toolbar->addWidget(shapes);
     m_shapesFolded->setVisible(false);
@@ -2442,11 +2468,12 @@ void MainWindow::createToolbar() {
     // Planes to sketch on, such as the second profile of a loft, and axes to turn about.
     auto* construct = new QToolButton(toolbar);
     construct->setObjectName(QStringLiteral("constructButton"));
-    construct->setToolTip(tr("Construction planes and axes"));
+    construct->setToolTip(tr("Construction planes, axes, and points"));
     construct->setPopupMode(QToolButton::InstantPopup);
     construct->setToolButtonStyle(Qt::ToolButtonIconOnly);
     auto* constructMenu = new QMenu(construct);
-    constructMenu->addActions({action("construct.offsetPlane"), action("construct.axis")});
+    constructMenu->addActions(
+        {action("construct.offsetPlane"), action("construct.axis"), action("construct.point")});
     construct->setMenu(constructMenu);
     construct->setIcon(icon(QStringLiteral("plane")));
     m_shapeButtons.append(toolbar->addWidget(construct));
@@ -2513,8 +2540,8 @@ void MainWindow::createToolbar() {
     m_styleButton->setPopupMode(QToolButton::InstantPopup);
     m_styleButton->setMenu(m_menuBar->findChild<QMenu*>(QStringLiteral("menu.displayStyle")));
     toolbar->addWidget(m_styleButton);
-    new ToolbarCaptions(
-        toolbar, {tr("Create"), tr("Modify"), tr("Assemble"), tr("Select"), tr("View")});
+    new ToolbarCaptions(toolbar,
+                        {tr("Create"), tr("Modify"), tr("Assemble"), tr("Select"), tr("View")});
 }
 
 // The toolbar that takes the modeling toolbar's place while a sketch is open: the drawing,
@@ -2569,9 +2596,9 @@ void MainWindow::createSketchToolbar() {
         toolbar->addAction(action(id));
     }
     // Mirror, and the patterns in the list beside it.
-    variants("mirrorButton", {"sketch.mirror", "sketch.circularPattern",
-                              "sketch.rectangularPattern", "sketch.move", "sketch.rotate",
-                              "sketch.scale"});
+    variants("mirrorButton",
+             {"sketch.mirror", "sketch.circularPattern", "sketch.rectangularPattern", "sketch.move",
+              "sketch.rotate", "sketch.scale"});
     // Project, and Intersect in the list beside it.
     variants("projectButton", {"sketch.project", "sketch.intersect"});
     toolbar->addSeparator();
@@ -3858,8 +3885,8 @@ namespace {
 
 bool usesProfiles(document::FeatureKind kind) {
     return kind == document::FeatureKind::Pull || kind == document::FeatureKind::Revolve ||
-           kind == document::FeatureKind::Patch ||
-           kind == document::FeatureKind::Loft || kind == document::FeatureKind::Sweep;
+           kind == document::FeatureKind::Patch || kind == document::FeatureKind::Loft ||
+           kind == document::FeatureKind::Sweep;
 }
 
 bool copiesFeatures(document::FeatureKind kind) {
@@ -3872,10 +3899,9 @@ bool copiesFeatures(document::FeatureKind kind) {
 // Features whose input is faces of one body, clicked in the 3D view.
 bool picksFaces(document::FeatureKind kind) {
     return kind == document::FeatureKind::Shell || kind == document::FeatureKind::Draft ||
-           kind == document::FeatureKind::SplitFace ||
-           kind == document::FeatureKind::Thread ||
-           kind == document::FeatureKind::OffsetFace ||
-           kind == document::FeatureKind::MoveFace || kind == document::FeatureKind::DeleteFace;
+           kind == document::FeatureKind::SplitFace || kind == document::FeatureKind::Thread ||
+           kind == document::FeatureKind::OffsetFace || kind == document::FeatureKind::MoveFace ||
+           kind == document::FeatureKind::DeleteFace;
 }
 
 } // namespace
@@ -4004,7 +4030,8 @@ void MainWindow::startFeature(document::FeatureKind kind) {
     if (kind == document::FeatureKind::SurfaceSweep) {
         seed.sketch = from;
     }
-    if (kind == document::FeatureKind::SurfacePull || kind == document::FeatureKind::SurfaceRevolve) {
+    if (kind == document::FeatureKind::SurfacePull ||
+        kind == document::FeatureKind::SurfaceRevolve) {
         seed.sketch = from;
         seed.distance = 10.0;
         seed.angle = 360.0;
@@ -4070,6 +4097,26 @@ void MainWindow::startFeature(document::FeatureKind kind) {
             }
         }
     }
+    if (kind == document::FeatureKind::Point) {
+        // At the corner that is selected, or the center of the edge or face; or else where the
+        // origin planes meet.
+        seed.pointKind = document::PointKind::ThreePlanes;
+        seed.reference = "XY";
+        seed.reference2 = "XZ";
+        seed.reference3 = "YZ";
+        if (picked.size() == 1 && picked.front().kind != SelectedItem::Kind::Sketch &&
+            picked.front().kind != SelectedItem::Kind::Body) {
+            if (const std::string name = nameOf(picked.front()); !name.empty()) {
+                seed.pointKind = picked.front().kind == SelectedItem::Kind::Vertex
+                                     ? document::PointKind::Corner
+                                     : document::PointKind::Center;
+                seed.body = picked.front().body;
+                seed.reference = name;
+                seed.reference2.clear();
+                seed.reference3.clear();
+            }
+        }
+    }
     cancelCommand();
     m_editedFeature = {};
     // The feature goes into the component of what it starts from.
@@ -4081,7 +4128,7 @@ void MainWindow::startFeature(document::FeatureKind kind) {
         }
     }
     openFeaturePanel(kind);
-    if (kind == document::FeatureKind::Axis) {
+    if (kind == document::FeatureKind::Axis || kind == document::FeatureKind::Point) {
         m_featurePanel->setFeature(seed);
         if (seed.body.isValid()) {
             // What it is placed along stays picked, and is named in the panel.
@@ -4110,8 +4157,9 @@ void MainWindow::startFeature(document::FeatureKind kind) {
         m_viewport->clearSelection();
         m_settingPicks = false;
     } else if (usesProfiles(kind)) {
-        m_viewport->setProfileSketches(profileSketches(from), kind == document::FeatureKind::Pull ||
-                                                                  kind == document::FeatureKind::Loft);
+        m_viewport->setProfileSketches(profileSketches(from),
+                                       kind == document::FeatureKind::Pull ||
+                                           kind == document::FeatureKind::Loft);
         // A sketch with one closed area leaves no doubt about which is meant.
         std::vector<viewport::Profile> profiles;
         for (const viewport::Profile& profile : m_viewport->pickableProfiles()) {
@@ -4173,8 +4221,8 @@ bool MainWindow::editFeature(document::ObjectId id) {
         std::vector<SelectedItem> faces;
         for (const document::LoftSection& section : feature.sections) {
             if (!section.face.empty()) {
-                const int index = kernel::findFace(document()->namedBody(section.body),
-                                                   section.face);
+                const int index =
+                    kernel::findFace(document()->namedBody(section.body), section.face);
                 if (index >= 0) {
                     faces.push_back({section.body, SelectedItem::Kind::Face, index});
                 }
@@ -4191,6 +4239,7 @@ bool MainWindow::editFeature(document::ObjectId id) {
         }
     } else if (copiesFeatures(feature.kind) || feature.kind == document::FeatureKind::Plane ||
                feature.kind == document::FeatureKind::Axis ||
+               feature.kind == document::FeatureKind::Point ||
                feature.kind == document::FeatureKind::Hole ||
                feature.kind == document::FeatureKind::SurfaceLoft ||
                feature.kind == document::FeatureKind::SurfaceSweep) {
@@ -4249,6 +4298,7 @@ void MainWindow::openFeaturePanel(document::FeatureKind kind) {
             filter = SelectionFilter::Faces;
         } else if (copiesFeatures(kind) || kind == document::FeatureKind::Hole ||
                    kind == document::FeatureKind::Axis || kind == document::FeatureKind::Plane ||
+                   kind == document::FeatureKind::Point ||
                    kind == document::FeatureKind::SurfaceLoft) {
             // A plane at an angle turns about an edge.
             // A hole's sketch is picked by clicking it, which needs edges to be pickable; an
@@ -4271,9 +4321,9 @@ void MainWindow::showHolePoints() {
         if (feature.sketch.isValid() ? sketch.id != feature.sketch : !sketch.visible) {
             continue;
         }
-        const std::vector<sketch::EntityId> chosen =
-            sketch.id == feature.sketch ? document::holePoints(feature, sketch)
-                                        : std::vector<sketch::EntityId>();
+        const std::vector<sketch::EntityId> chosen = sketch.id == feature.sketch
+                                                         ? document::holePoints(feature, sketch)
+                                                         : std::vector<sketch::EntityId>();
         const sketch::Sketch& geometry = sketch.geometry;
         const auto taken = [&chosen](sketch::EntityId id) {
             return std::find(chosen.begin(), chosen.end(), id) != chosen.end();
@@ -4285,7 +4335,8 @@ void MainWindow::showHolePoints() {
                 continue;
             }
             // The ends of curves that meet are one place to drill.
-            const std::vector<sketch::EntityId> together = sketch::pointsTogether(geometry, entity.id);
+            const std::vector<sketch::EntityId> together =
+                sketch::pointsTogether(geometry, entity.id);
             done.insert(done.end(), together.begin(), together.end());
             const auto chosenThere = std::find_if(together.begin(), together.end(), taken);
             const sketch::EntityId id = chosenThere != together.end() ? *chosenThere : entity.id;
@@ -4375,9 +4426,9 @@ void MainWindow::takeFeaturePicks() {
             }
             std::vector<std::pair<document::ObjectId, std::vector<sketch::EntityId>>> taken;
             for (const viewport::Profile& profile : sections) {
-                taken.emplace_back(profile.sketch, std::vector<sketch::EntityId>(
-                                                       profile.outline.begin(),
-                                                       profile.outline.end()));
+                taken.emplace_back(
+                    profile.sketch,
+                    std::vector<sketch::EntityId>(profile.outline.begin(), profile.outline.end()));
             }
             std::vector<std::pair<document::ObjectId, std::string>> faces;
             for (const SelectedItem& item : m_viewport->selection()) {
@@ -4430,6 +4481,34 @@ void MainWindow::takeFeaturePicks() {
                 m_featurePanel->setSketch(item.body);
                 break;
             }
+        }
+        return;
+    }
+    if (kind == document::FeatureKind::Point) {
+        // The corner, or the edge or face, it is placed at: the one clicked last.
+        const document::PointKind how = m_featurePanel->feature().pointKind;
+        const auto wanted = [how](SelectedItem::Kind item) {
+            switch (how) {
+            case document::PointKind::Corner:
+                return item == SelectedItem::Kind::Vertex;
+            case document::PointKind::Center:
+                return item == SelectedItem::Kind::Edge || item == SelectedItem::Kind::Face;
+            case document::PointKind::EdgeAndPlane:
+                return item == SelectedItem::Kind::Edge;
+            case document::PointKind::ThreePlanes:
+                return false;
+            }
+            return false;
+        };
+        const std::vector<SelectedItem> picked = m_viewport->selection();
+        for (auto it = picked.rbegin(); it != picked.rend(); ++it) {
+            if (!wanted(it->kind)) {
+                continue;
+            }
+            if (const std::string name = nameOf(*it); !name.empty()) {
+                m_featurePanel->setPickedReference(it->body, name, describe(*it));
+            }
+            break;
         }
         return;
     }
@@ -4527,6 +4606,28 @@ void MainWindow::updateFeaturePreview() {
     }
     if (m_featurePanel->feature().kind == document::FeatureKind::Hole) {
         showHolePoints();
+    } else if (m_featurePanel->feature().kind == document::FeatureKind::Plane ||
+               m_featurePanel->feature().kind == document::FeatureKind::Axis) {
+        // Construction points, to be clicked where the feature goes through points.
+        std::vector<viewport::PickablePoint> points;
+        if (m_featurePanel->takesPoints()) {
+            const document::Feature feature = m_featurePanel->feature();
+            for (const document::Feature& point : document()->features()) {
+                const auto at = point.kind == document::FeatureKind::Point && point.visible
+                                    ? document()->pointState(point.id)
+                                    : std::nullopt;
+                if (!at.has_value()) {
+                    continue;
+                }
+                const std::string name = "point:" + std::to_string(point.id.value);
+                const bool chosen = feature.reference == name || feature.reference2 == name ||
+                                    feature.reference3 == name;
+                points.push_back({point.id, 0, *at, chosen});
+            }
+        }
+        if (!points.empty() || !m_viewport->pickablePoints().empty()) {
+            m_viewport->setPickablePoints(std::move(points));
+        }
     }
     const auto clear = [this] {
         m_viewport->setFeaturePreview({}, kernel::Shape());
@@ -4553,6 +4654,14 @@ void MainWindow::updateFeaturePreview() {
             }
         }
         m_viewport->setPreview(line);
+        return;
+    }
+    if (feature.kind == document::FeatureKind::Point) {
+        const document::FeatureTrial trial = document()->tryFeature(feature);
+        m_featurePanel->setError(QString::fromStdString(trial.error));
+        m_viewport->setFeaturePreview({}, kernel::Shape());
+        m_viewport->setPreview(trial.point.has_value() ? kernel::makeVertex(*trial.point)
+                                                       : kernel::Shape());
         return;
     }
     if (feature.kind == document::FeatureKind::Plane) {
@@ -4645,9 +4754,9 @@ void MainWindow::showPullHandle(const document::Feature& feature) {
     const std::vector<kernel::Shape> faces = document::sketchRegionFaces(*sketch);
     std::optional<kernel::BoundingBox> box;
     for (std::size_t i = 0; i < regions.size() && i < faces.size(); ++i) {
-        const bool used = feature.regions.empty() ||
-                          std::find(feature.regions.begin(), feature.regions.end(),
-                                    regions[i].key) != feature.regions.end();
+        const bool used =
+            feature.regions.empty() || std::find(feature.regions.begin(), feature.regions.end(),
+                                                 regions[i].key) != feature.regions.end();
         if (!used || faces[i].isNull()) {
             continue;
         }

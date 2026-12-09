@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include <lcad/document/Document.h>
+#include <lcad/kernel/Modeling.h>
 #include <lcad/kernel/Plane.h>
 #include <lcad/kernel/Primitives.h>
+#include <lcad/kernel/SubShapes.h>
 #include <lcad/kernel/Transform.h>
 #include <lcad/sketch/Edit.h>
 #include <lcad/viewport/SketchEditor.h>
@@ -124,6 +126,7 @@ private slots:
     void offsetAndMirror();
     void projectBringsEdgesOfABodyIntoTheSketch();
     void intersectBringsWhereABodyCrossesTheSketch();
+    void projectBringsInAConstructionPoint();
     void aDimensionIsHorizontalOrVerticalByWhereItIsPut();
     void aBoxTakesThePointsInIt();
     void symbolsHangOutsideAndCanBeMoved();
@@ -422,7 +425,8 @@ void SketchViewTest::whatStopsAConstraintFlashesRed() {
     editor()->setSelection({sides[2].id});
     QVERIFY(editor()->addDimension());
     QCOMPARE(editor()->refusedBy(), std::vector<lcad::sketch::ConstraintId>{dimension});
-    QCOMPARE(QString::fromStdString(m_document->undoLabel()), QStringLiteral("Reference Dimension"));
+    QCOMPARE(QString::fromStdString(m_document->undoLabel()),
+             QStringLiteral("Reference Dimension"));
     m_document->undo();
 
     // Any kind of constraint: a level line made level again.
@@ -1848,8 +1852,7 @@ void SketchViewTest::moreWaysToDrawAndACornerCutStraight() {
     QVERIFY(apart(startOf(tilted[0].id), {100.0, 0.0}) < 0.5);
     QVERIFY(apart(endOf(tilted[0].id), {130.0, 30.0}) < 0.5);
     // Across: (110, 50) is 20 sqrt(2) from the first side.
-    QVERIFY(qAbs(apart(startOf(tilted[1].id), endOf(tilted[1].id)) - 20.0 * std::sqrt(2.0)) <
-            0.5);
+    QVERIFY(qAbs(apart(startOf(tilted[1].id), endOf(tilted[1].id)) - 20.0 * std::sqrt(2.0)) < 0.5);
     QCOMPARE(QString::fromStdString(m_document->undoLabel()), QStringLiteral("Rectangle"));
 
     // A circle through three points: its center where they put it.
@@ -1963,8 +1966,8 @@ void SketchViewTest::linesLineUpWithOtherLinesAndCrossings() {
     openSketch();
     const auto has = [this](ConstraintKind kind, EntityId a, EntityId b) {
         for (const lcad::sketch::Constraint& c : sketch().constraints()) {
-            if (c.kind == kind && ((c.first == a && c.second == b) ||
-                                   (c.first == b && c.second == a))) {
+            if (c.kind == kind &&
+                ((c.first == a && c.second == b) || (c.first == b && c.second == a))) {
                 return true;
             }
         }
@@ -2077,8 +2080,9 @@ void SketchViewTest::clicksGoToRoundNumbersOnTheGrid() {
     click(at(86.0, 39.0));
     editor()->cancel();
     const Entity coarse = curves(EntityKind::Line).back();
-    QVERIFY2(apart(startOf(coarse.id), {62.5, 0.0}) < 1e-9,
-             qPrintable(QStringLiteral("%1 %2").arg(startOf(coarse.id).x).arg(startOf(coarse.id).y)));
+    QVERIFY2(
+        apart(startOf(coarse.id), {62.5, 0.0}) < 1e-9,
+        qPrintable(QStringLiteral("%1 %2").arg(startOf(coarse.id).x).arg(startOf(coarse.id).y)));
     QVERIFY(apart(endOf(coarse.id), {87.5, 37.5}) < 1e-9);
     editor()->setGridSpacing(10.0);
     editor()->setGridSnap(false);
@@ -2145,7 +2149,8 @@ void SketchViewTest::anOverConstrainingDimensionBecomesAReference() {
     editor()->setSelection({r.top});
     QSignalSpy messages(editor(), &SketchEditor::message);
     QVERIFY(editor()->addDimension());
-    QCOMPARE(QString::fromStdString(m_document->undoLabel()), QStringLiteral("Reference Dimension"));
+    QCOMPARE(QString::fromStdString(m_document->undoLabel()),
+             QStringLiteral("Reference Dimension"));
     QVERIFY(messages.count() >= 1);
     lcad::sketch::ConstraintId reference = 0;
     for (const lcad::sketch::Constraint& c : sketch().constraints()) {
@@ -2369,6 +2374,44 @@ void SketchViewTest::projectBringsEdgesOfABodyIntoTheSketch() {
     editor()->setSelection({lines[0].id});
     QVERIFY(editor()->deleteSelection());
     QVERIFY(curves(EntityKind::Line).empty());
+}
+
+void SketchViewTest::projectBringsInAConstructionPoint() {
+    // A box from the origin to (100, 60, 40), a construction point at the middle of its top,
+    // and a sketch on a plane above it.
+    const lcad::document::ObjectId box =
+        m_document->addBody("Box", lcad::kernel::makeBox(100.0, 60.0, 40.0));
+    const lcad::kernel::NamedShape named = m_document->namedBody(box);
+    std::string top;
+    for (std::size_t i = 0; i < named.faceNames.size(); ++i) {
+        const auto center = lcad::kernel::centerOf(lcad::kernel::subShape(
+            named.shape, lcad::kernel::SubShapeKind::Face, static_cast<int>(i)));
+        if (center.has_value() && qAbs(center->z - 40.0) < 1e-9) {
+            top = named.faceNames[i];
+        }
+    }
+    QVERIFY(!top.empty());
+    lcad::document::Feature point;
+    point.kind = lcad::document::FeatureKind::Point;
+    point.pointKind = lcad::document::PointKind::Center;
+    point.body = box;
+    point.reference = top;
+    const lcad::document::ObjectId id = m_document->addFeature(point);
+    QVERIFY(m_document->pointState(id).has_value());
+    lcad::kernel::Plane above = lcad::kernel::planeXY();
+    above.origin = {0.0, 0.0, 70.0};
+    m_sketch = m_document->addSketch("Sketch 1", above);
+    QVERIFY(m_viewport->editSketch(m_sketch));
+    render();
+
+    editor()->setTool(SketchTool::Project);
+    render();
+    click(at(50.0, 30.0));
+    const std::vector<Entity> points = curves(EntityKind::Point);
+    QCOMPARE(points.size(), std::size_t{1});
+    QVERIFY(points[0].fixed);
+    QVERIFY(apart({points[0].x, points[0].y}, {50.0, 30.0}) < 1e-9);
+    QCOMPARE(QString::fromStdString(m_document->undoLabel()), QStringLiteral("Project"));
 }
 
 void SketchViewTest::intersectBringsWhereABodyCrossesTheSketch() {

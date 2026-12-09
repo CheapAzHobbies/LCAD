@@ -51,9 +51,8 @@ bool makesBody(const Feature& feature) {
     }
     // A surface is always a body of its own.
     if (feature.kind == FeatureKind::SurfacePull || feature.kind == FeatureKind::Patch ||
-        feature.kind == FeatureKind::OffsetSurface ||
-        feature.kind == FeatureKind::SurfaceRevolve || feature.kind == FeatureKind::SurfaceLoft ||
-        feature.kind == FeatureKind::SurfaceSweep) {
+        feature.kind == FeatureKind::OffsetSurface || feature.kind == FeatureKind::SurfaceRevolve ||
+        feature.kind == FeatureKind::SurfaceLoft || feature.kind == FeatureKind::SurfaceSweep) {
         return true;
     }
     return (feature.kind == FeatureKind::Pull || feature.kind == FeatureKind::Revolve ||
@@ -110,13 +109,15 @@ bool onTimeline(const Body& body) {
 
 // A construction plane placed against an origin plane needs no body.
 bool needsBody(const Feature& feature) {
-    return !((feature.kind == FeatureKind::Plane || feature.kind == FeatureKind::Axis) &&
+    return !((feature.kind == FeatureKind::Plane || feature.kind == FeatureKind::Axis ||
+              feature.kind == FeatureKind::Point) &&
              !feature.body.isValid());
 }
 
-// A construction plane or axis a reference names ("plane:12", "axis:14"), or an invalid id.
+// A construction plane, axis, or point a reference names ("plane:12", "axis:14", "point:16"),
+// or an invalid id.
 ObjectId constructionIn(const std::string& reference) {
-    for (const char* prefix : {"plane:", "axis:"}) {
+    for (const char* prefix : {"plane:", "axis:", "point:"}) {
         const std::string start(prefix);
         if (reference.rfind(start, 0) == 0) {
             try {
@@ -149,8 +150,7 @@ Document::Document(DocumentState state)
       m_joints(std::move(state.joints)), m_materials(std::move(state.materials)),
       m_drawings(std::move(state.drawings)), m_tools(std::move(state.tools)),
       m_setups(std::move(state.setups)), m_views(std::move(state.views)),
-      m_timeline(std::move(state.timeline)),
-      m_marker(state.marker), m_nextId(state.nextId) {
+      m_timeline(std::move(state.timeline)), m_marker(state.marker), m_nextId(state.nextId) {
     std::unordered_set<ObjectId> seen;
     const auto claim = [this, &seen](ObjectId id, const char* what) {
         if (!id.isValid() || id.value >= m_nextId) {
@@ -925,6 +925,14 @@ std::optional<AxisState> Document::axisState(ObjectId axis) const {
     return found->second;
 }
 
+std::optional<kernel::Point> Document::pointState(ObjectId point) const {
+    const auto found = m_points.find(point);
+    if (found == m_points.end()) {
+        return std::nullopt;
+    }
+    return found->second;
+}
+
 std::optional<PlaneState> Document::planeState(ObjectId plane) const {
     const auto found = m_planes.find(plane);
     if (found == m_planes.end()) {
@@ -1308,6 +1316,14 @@ FeatureTrial Document::tryFeature(Feature feature) const {
     if (feature.kind == FeatureKind::Axis) {
         try {
             trial.axis = detail::placeAxis(feature, *this, bodies);
+        } catch (const detail::FeatureFailure& failure) {
+            trial.error = failure.what();
+        }
+        return trial;
+    }
+    if (feature.kind == FeatureKind::Point) {
+        try {
+            trial.point = detail::placePoint(feature, *this, bodies);
         } catch (const detail::FeatureFailure& failure) {
             trial.error = failure.what();
         }
@@ -2008,7 +2024,8 @@ std::string Document::orderProblem(const std::vector<ObjectId>& order) const {
                        ", so it cannot come before it.";
             }
         }
-        for (const std::string& reference : {feature.reference, feature.reference2}) {
+        for (const std::string& reference :
+             {feature.reference, feature.reference2, feature.reference3}) {
             const Feature* construction = findFeature(constructionIn(reference));
             if (construction != nullptr && at(construction->id) > place) {
                 return feature.name + " uses " + construction->name +
@@ -2219,6 +2236,35 @@ void Document::rebuild() {
                 }
             }
             setError(item, error);
+            continue;
+        }
+        if (featureIndex != notFound && m_features[featureIndex].kind == FeatureKind::Point) {
+            const Feature& feature = m_features[featureIndex];
+            if (!reached || feature.suppressed) {
+                if (m_points.erase(item) > 0) {
+                    statusChanged = true;
+                }
+                setError(item, {});
+                continue;
+            }
+            try {
+                const kernel::Point placed = detail::placePoint(resolved(feature), *this, state);
+                const auto before = m_points.find(item);
+                const auto nearly = [](double x, double y) { return std::abs(x - y) < 1e-12; };
+                if (before == m_points.end() || !nearly(before->second.x, placed.x) ||
+                    !nearly(before->second.y, placed.y) || !nearly(before->second.z, placed.z)) {
+                    statusChanged = true;
+                    movedConstruction.insert(item);
+                }
+                m_points[item] = placed;
+                setError(item, {});
+            } catch (const detail::FeatureFailure& failure) {
+                if (m_points.erase(item) > 0) {
+                    statusChanged = true;
+                    movedConstruction.insert(item);
+                }
+                setError(item, failure.what());
+            }
             continue;
         }
         if (featureIndex != notFound && m_features[featureIndex].kind == FeatureKind::Axis) {

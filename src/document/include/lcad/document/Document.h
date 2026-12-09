@@ -4,10 +4,10 @@
 
 #include <lcad/document/Assembly.h>
 #include <lcad/document/Drawing.h>
-#include <lcad/document/SavedView.h>
 #include <lcad/document/Feature.h>
 #include <lcad/document/Machining.h>
 #include <lcad/document/ObjectId.h>
+#include <lcad/document/SavedView.h>
 #include <lcad/kernel/Modeling.h>
 #include <lcad/kernel/Plane.h>
 #include <lcad/kernel/Shape.h>
@@ -204,6 +204,8 @@ struct FeatureTrial {
     std::optional<PlaneState> plane;
     /// For a construction axis: where it would be.
     std::optional<AxisState> axis;
+    /// For a construction point: where it would be.
+    std::optional<kernel::Point> point;
 };
 
 /// What a joint would give if it were added or changed now. See Document::tryJoint().
@@ -345,6 +347,9 @@ public:
     /// Where a construction axis is now. Nothing if it does not exist at this point in the
     /// timeline, or cannot be placed.
     [[nodiscard]] std::optional<AxisState> axisState(ObjectId axis) const;
+    /// Where a construction point is now. Nothing if it does not exist at this point in the
+    /// timeline, or cannot be placed.
+    [[nodiscard]] std::optional<kernel::Point> pointState(ObjectId point) const;
 
     /// What a feature would make of the model as it is now: at the history marker, which is
     /// where addFeature() puts it, or, while a feature is being edited, just before that one.
@@ -827,6 +832,7 @@ private:
     ObjectId m_workingOn;
     std::unordered_map<ObjectId, PlaneState> m_planes;
     std::unordered_map<ObjectId, AxisState> m_axes;
+    std::unordered_map<ObjectId, kernel::Point> m_points;
     std::unordered_set<ObjectId> m_touched;
     bool m_rebuildAll = false;
     int m_suspended = 0;

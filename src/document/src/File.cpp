@@ -613,6 +613,13 @@ nlohmann::ordered_json writeFeature(const Feature& feature) {
         out["axisKind"] = toString(feature.axisKind);
         out["reference2"] = feature.reference2;
     }
+    if (feature.kind == FeatureKind::Point) {
+        out["pointKind"] = toString(feature.pointKind);
+        out["reference"] = feature.reference;
+        out["reference2"] = feature.reference2;
+        out["reference3"] = feature.reference3;
+        out["visible"] = feature.visible;
+    }
     // A revolve about an origin axis or a construction axis; the direction of a face moved;
     // the plane of a draft or a split.
     if (((feature.kind == FeatureKind::Revolve || feature.kind == FeatureKind::SurfaceRevolve) &&
@@ -824,6 +831,18 @@ Feature readFeature(const json& entry, const std::filesystem::path& path) {
         feature.axisKind = *known;
         feature.reference2 = stringMember(entry, "reference2", where, path);
     }
+    if (feature.kind == FeatureKind::Point) {
+        const std::string pointKind = stringMember(entry, "pointKind", where, path);
+        const auto known = pointKindFromString(pointKind);
+        if (!known.has_value()) {
+            damaged(path, where + " is a point of the unknown kind \"" + pointKind + "\"");
+        }
+        feature.pointKind = *known;
+        feature.reference = stringMember(entry, "reference", where, path);
+        feature.reference2 = stringMember(entry, "reference2", where, path);
+        feature.reference3 = stringMember(entry, "reference3", where, path);
+        feature.visible = boolMember(entry, "visible", where, path);
+    }
     if (((feature.kind == FeatureKind::Revolve || feature.kind == FeatureKind::SurfaceRevolve) &&
          entry.contains("reference")) ||
         feature.kind == FeatureKind::MoveFace || feature.kind == FeatureKind::Draft ||
@@ -862,7 +881,8 @@ Feature readFeature(const json& entry, const std::filesystem::path& path) {
         }
         for (const json& s : sections) {
             if (!s.is_object()) {
-                damaged(path, "\"sections\" in " + where + " holds something that is not a section");
+                damaged(path,
+                        "\"sections\" in " + where + " holds something that is not a section");
             }
             LoftSection section;
             if (s.contains("face")) {
@@ -901,7 +921,7 @@ Feature readFeature(const json& entry, const std::filesystem::path& path) {
     if (feature.kind == FeatureKind::Combine || feature.kind == FeatureKind::MoveBody ||
         feature.kind == FeatureKind::Stitch || feature.kind == FeatureKind::OffsetSurface ||
         ((feature.kind == FeatureKind::SplitBody || feature.kind == FeatureKind::SplitFace ||
-         feature.kind == FeatureKind::TrimSurface) &&
+          feature.kind == FeatureKind::TrimSurface) &&
          entry.contains("tools"))) {
         const json& tools = member(entry, "tools", where, path);
         if (!tools.is_array()) {

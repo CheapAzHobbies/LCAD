@@ -305,6 +305,8 @@ QString TimelineStrip::iconName(document::ObjectId item) const {
             return QStringLiteral("hole");
         case FeatureKind::Axis:
             return QStringLiteral("axis");
+        case FeatureKind::Point:
+            return QStringLiteral("construction-point");
         case FeatureKind::OffsetFace:
             return QStringLiteral("offset-face");
         case FeatureKind::MoveFace:

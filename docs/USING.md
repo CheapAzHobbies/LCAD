@@ -382,8 +382,8 @@ sketch on. Choose its **Type** in the panel:
   meet.
 - **Tangent:** touching a round face along a line: click the side of a cylinder, or a sphere.
   It touches at the middle of the face, and the angle turns it about the face's axis from there.
-- **Three Points:** through three corners of a body: click them in the 3D view. A fourth click
-  takes the place of the first.
+- **Three Points:** through three corners of a body, or construction points: click them in the
+  3D view. A fourth click takes the place of the first.
 - **Along Path:** square to the curves of a sketch, which have to join end to end, part of the
   way along them: **Along** is 0 at the path's start and 1 at its end, and **Flip Direction**
   measures from the other end. Its x direction lies in the path's sketch, so a sketch on it
@@ -400,11 +400,28 @@ the plane or change the body, and the sketch and what was made from it move too.
 an origin axis in the panel, or click a straight edge, a round edge or face (the axis of a hole
 or a rod), or a flat face (square to it, through its middle), in the 3D view. With **Type**
 set to **Where Two Planes Meet**, choose two planes, or click two flat faces, and the axis lies
-along the line where they meet; set to **Through Two Points**, click two corners of a body, and
-it runs from the first through the second. Axes are
+along the line where they meet; set to **Through Two Points**, click two corners of a body, or
+construction points, and it runs from the first through the second. Axes are
 listed under **Construction** too and drawn as dashed amber lines. A revolve can turn about one,
 and a pattern go along or around one; when the edge or face it runs along moves, the axis and
 what uses it follow.
+
+**Construction Point** (in the same places) adds a point for planes and axes to go through,
+where a body has no corner. Its **Type**:
+
+- **At a Corner:** click a corner of a body.
+- **At the Center:** click a round edge (the center of a circle, an arc, or an ellipse), a round
+  face (on the axis of a hole or a rod, halfway along it; the center of a ball), or a flat face
+  (its middle).
+- **Where an Edge Crosses a Plane:** click an edge and choose a plane. A straight edge counts as
+  its whole line, so it can meet the plane beyond its ends.
+- **Where Three Planes Meet:** choose three planes. This is what it starts as when nothing is
+  selected: the origin.
+
+Points are listed under **Construction** and drawn as amber dots. While a plane through three
+points or an axis through two is being placed, they show as dots to click, like corners. In a
+sketch, **Project** brings one in as a fixed point. When what a point is placed by moves, the
+point and what goes through it follow.
 
 ## The timeline
 
@@ -622,7 +639,7 @@ coincident with it), then add dimensions until nothing is blue.
 | Fillet | | Click a corner where two lines meet. An arc rounds it, tangent to both lines, and its radius opens to be typed. Its center shows like any arc's, and its radius is a dimension: double-click it to change it. A construction point stays where the corner was, so dimensions to the corner still hold. |
 | Offset | O | Click a curve, which takes the whole outline it belongs to. Then click where the copy should go. |
 | Mirror | | Select what to mirror, choose Mirror, and click the line to mirror in. |
-| Project | P | Click an edge or a corner of a body. It comes into the sketch as reference geometry, in its own color, and does not move. |
+| Project | P | Click an edge or a corner of a body, or a construction point. It comes into the sketch as reference geometry, in its own color, and does not move. |
 | Intersect | | In the list beside Project. Click a body that crosses the sketch's plane: the outline of where it does comes into the sketch as reference geometry, ready to draw on or pull. |
 
 Not there yet: tangent arcs in a chain of lines; patterns in a sketch; moving a dimension's

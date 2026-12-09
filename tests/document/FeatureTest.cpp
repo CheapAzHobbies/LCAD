@@ -2,13 +2,13 @@
 
 #include <lcad/document/Document.h>
 #include <lcad/document/File.h>
+#include <lcad/kernel/Check.h>
 #include <lcad/kernel/Measure.h>
 #include <lcad/kernel/Modeling.h>
 #include <lcad/kernel/Plane.h>
 #include <lcad/kernel/Primitives.h>
 #include <lcad/kernel/Stop.h>
 #include <lcad/kernel/SubShapes.h>
-#include <lcad/kernel/Check.h>
 #include <lcad/sketch/Edit.h>
 
 #include <TempDir.h>
@@ -1188,8 +1188,7 @@ TEST_CASE("One area of outlines that overlap can be pulled", "[document][feature
     const ObjectId all = document.addFeature(pullOf(id, 5.0));
     REQUIRE(document.featureError(all).empty());
     const ObjectId body = document.findFeature(all)->body;
-    CHECK_THAT(lcad::kernel::volume(document.findBody(body)->shape),
-               WithinRel(1100.0 * 5.0, 1e-9));
+    CHECK_THAT(lcad::kernel::volume(document.findBody(body)->shape), WithinRel(1100.0 * 5.0, 1e-9));
     document.removeFeature(all);
 
     // Each area alone.
@@ -1655,8 +1654,7 @@ TEST_CASE("A plane along a path, and a sweep drawn on it", "[document][feature]"
     REQUIRE(document.featureError(plane).empty());
 
     // A circle drawn on it, at the start of the path, swept along it: a rod.
-    const ObjectId round =
-        document.addSketch("Round", document.planeState(plane)->plane, plane);
+    const ObjectId round = document.addSketch("Round", document.planeState(plane)->plane, plane);
     lcad::sketch::Sketch circle;
     circle.addCircle({0.0, 0.0}, 2.0);
     document.setSketchGeometry(round, circle, "Circle");
@@ -1700,8 +1698,8 @@ TEST_CASE("Construction planes and axes go through corners of a body", "[documen
         for (std::size_t i = 0; i < names.size(); ++i) {
             const auto p = lcad::kernel::pointOfVertex(lcad::kernel::subShape(
                 named.shape, lcad::kernel::SubShapeKind::Vertex, static_cast<int>(i)));
-            if (p.has_value() && std::abs(p->x - x) + std::abs(p->y - y) + std::abs(p->z - z) <
-                                     1e-6) {
+            if (p.has_value() &&
+                std::abs(p->x - x) + std::abs(p->y - y) + std::abs(p->z - z) < 1e-6) {
                 return names[i];
             }
         }
@@ -1774,6 +1772,164 @@ TEST_CASE("Construction planes and axes go through corners of a body", "[documen
     diagonal.reference2 = "corner:nothing#0";
     document.changeFeature(axis, diagonal);
     CHECK_THAT(document.featureError(axis), ContainsSubstring("no longer exists"));
+}
+
+TEST_CASE("Construction points: at corners, centers, crossings, and where planes meet",
+          "[document][feature]") {
+    const lcad::test::TempDir folder;
+    Bracket made;
+    drawOutline(made, 60.0, 40.0);
+    Document& document = made.document;
+    made.plate = document.addFeature(pullOf(made.outline, 8.0));
+    const ObjectId body = document.findFeature(made.plate)->body;
+    made.holes = document.addSketch("Holes", lcad::kernel::planeXY());
+    lcad::sketch::Sketch circle;
+    made.circle = circle.addCircle({20.0, 20.0}, 6.0);
+    document.setSketchGeometry(made.holes, circle, "Circle");
+    made.hole = document.addFeature(pullOf(made.holes, 8.0, Operation::Cut, body));
+    REQUIRE(document.featureError(made.hole).empty());
+
+    using lcad::kernel::SubShapeKind;
+    // The name of the first part of the plate of a kind that passes a test.
+    const auto partWhere = [&document, body](SubShapeKind kind, const auto& wanted) {
+        const lcad::kernel::NamedShape named = document.namedBody(body);
+        const std::vector<std::string> names =
+            kind == SubShapeKind::Vertex ? lcad::kernel::vertexNames(named)
+            : kind == SubShapeKind::Edge ? lcad::kernel::edgeNames(named)
+                                         : named.faceNames;
+        for (std::size_t i = 0; i < names.size(); ++i) {
+            if (wanted(lcad::kernel::subShape(named.shape, kind, static_cast<int>(i)))) {
+                return names[i];
+            }
+        }
+        return std::string();
+    };
+    const auto near = [](const lcad::kernel::Point& p, double x, double y, double z) {
+        return std::abs(p.x - x) + std::abs(p.y - y) + std::abs(p.z - z) < 1e-6;
+    };
+    const auto centeredAt = [&](double x, double y, double z) {
+        return [&near, x, y, z](const lcad::kernel::Shape& part) {
+            const auto center = lcad::kernel::centerOf(part);
+            return center.has_value() && near(*center, x, y, z);
+        };
+    };
+    const auto point = [](PointKind kind, ObjectId on, const std::string& a,
+                          const std::string& b = {}, const std::string& c = {}) {
+        Feature placed;
+        placed.kind = FeatureKind::Point;
+        placed.pointKind = kind;
+        placed.body = on;
+        placed.reference = a;
+        placed.reference2 = b;
+        placed.reference3 = c;
+        return placed;
+    };
+    const auto at = [&document](ObjectId id) {
+        INFO(document.featureError(id));
+        REQUIRE(document.pointState(id).has_value());
+        return *document.pointState(id);
+    };
+
+    // At the middle of the hole's top rim, and of its bore.
+    const std::string rim = partWhere(SubShapeKind::Edge, centeredAt(20.0, 20.0, 8.0));
+    REQUIRE_FALSE(rim.empty());
+    const ObjectId top = document.addFeature(point(PointKind::Center, body, rim));
+    CHECK(near(at(top), 20.0, 20.0, 8.0));
+    const std::string bore = partWhere(SubShapeKind::Face, [&](const lcad::kernel::Shape& face) {
+        return !lcad::kernel::planeOfFace(face).has_value() && centeredAt(20.0, 20.0, 4.0)(face);
+    });
+    REQUIRE_FALSE(bore.empty());
+    const ObjectId middle = document.addFeature(point(PointKind::Center, body, bore));
+    CHECK(near(at(middle), 20.0, 20.0, 4.0));
+
+    // Where the plate's front bottom edge crosses a plane 25 from the YZ plane, and where that
+    // plane meets the XZ and XY planes: the same place.
+    Feature offset;
+    offset.kind = FeatureKind::Plane;
+    offset.reference = "YZ";
+    offset.distance = 25.0;
+    const ObjectId plane = document.addFeature(offset);
+    const std::string planeName = "plane:" + std::to_string(plane.value);
+    const std::string front = partWhere(SubShapeKind::Edge, [](const lcad::kernel::Shape& edge) {
+        const auto box = lcad::kernel::boundingBox(edge);
+        return box.has_value() && std::abs(box->max.y) < 1e-6 && std::abs(box->max.z) < 1e-6 &&
+               box->max.x - box->min.x > 50.0;
+    });
+    REQUIRE_FALSE(front.empty());
+    const ObjectId crossing =
+        document.addFeature(point(PointKind::EdgeAndPlane, body, front, planeName));
+    CHECK(near(at(crossing), 25.0, 0.0, 0.0));
+    const ObjectId meeting =
+        document.addFeature(point(PointKind::ThreePlanes, ObjectId{}, "XZ", planeName, "XY"));
+    CHECK(near(at(meeting), 25.0, 0.0, 0.0));
+
+    // At the far top corner.
+    const std::string far = partWhere(SubShapeKind::Vertex, [&](const lcad::kernel::Shape& v) {
+        const auto p = lcad::kernel::pointOfVertex(v);
+        return p.has_value() && near(*p, 60.0, 40.0, 8.0);
+    });
+    const ObjectId corner = document.addFeature(point(PointKind::Corner, body, far));
+    CHECK(near(at(corner), 60.0, 40.0, 8.0));
+
+    // An axis through two of them, and a plane through three.
+    Feature upright;
+    upright.kind = FeatureKind::Axis;
+    upright.axisKind = AxisKind::TwoPoints;
+    upright.reference = "point:" + std::to_string(middle.value);
+    upright.reference2 = "point:" + std::to_string(top.value);
+    const ObjectId axis = document.addFeature(upright);
+    REQUIRE(document.featureError(axis).empty());
+    CHECK_THAT(document.axisState(axis)->axis.direction.z, WithinAbs(1.0, 1e-9));
+    CHECK(near(document.axisState(axis)->axis.origin, 20.0, 20.0, 4.0));
+    Feature slant;
+    slant.kind = FeatureKind::Plane;
+    slant.planeKind = PlaneKind::ThreePoints;
+    slant.reference = "point:" + std::to_string(crossing.value);
+    slant.reference2 = "point:" + std::to_string(corner.value);
+    slant.reference3 = "point:" + std::to_string(top.value);
+    const ObjectId through = document.addFeature(slant);
+    REQUIRE(document.featureError(through).empty());
+    const auto onPlane = [&document, through](const lcad::kernel::Point& p) {
+        const lcad::kernel::Plane& q = document.planeState(through)->plane;
+        return std::abs(q.normal.x * (p.x - q.origin.x) + q.normal.y * (p.y - q.origin.y) +
+                        q.normal.z * (p.z - q.origin.z)) < 1e-9;
+    };
+    CHECK(onPlane({25.0, 0.0, 0.0}));
+    CHECK(onPlane({60.0, 40.0, 8.0}));
+    CHECK(onPlane({20.0, 20.0, 8.0}));
+
+    // The plane they are placed by moves: so do they, and the plane through them.
+    offset.distance = 35.0;
+    document.changeFeature(plane, offset);
+    CHECK(near(at(crossing), 35.0, 0.0, 0.0));
+    CHECK(near(at(meeting), 35.0, 0.0, 0.0));
+    REQUIRE(document.featureError(through).empty());
+    CHECK(onPlane({35.0, 0.0, 0.0}));
+    // A point cannot come before what it is placed by, nor a plane before its points.
+    CHECK_THROWS_WITH(document.moveInTimeline(crossing, 0), ContainsSubstring("uses"));
+    CHECK_THROWS_WITH(document.moveInTimeline(through, 0), ContainsSubstring("uses"));
+
+    // They come back from a file as they were.
+    const auto file = folder.file("points.lcad");
+    saveDocument(document, file);
+    const LoadedDocument loaded = loadDocument(file);
+    CHECK(loaded.warnings.empty());
+    for (const ObjectId id : {top, middle, crossing, meeting, corner, through}) {
+        CHECK(*loaded.document->findFeature(id) == *document.findFeature(id));
+        CHECK(loaded.document->featureError(id).empty());
+    }
+    CHECK(near(*loaded.document->pointState(meeting), 35.0, 0.0, 0.0));
+
+    // What cannot be placed says why.
+    document.changeFeature(meeting, point(PointKind::ThreePlanes, ObjectId{}, "XY", "XY", "XZ"));
+    CHECK_THAT(document.featureError(meeting), ContainsSubstring("parallel"));
+    CHECK_FALSE(document.pointState(meeting).has_value());
+    document.changeFeature(crossing, point(PointKind::EdgeAndPlane, body, front, "XY"));
+    CHECK_THAT(document.featureError(crossing), ContainsSubstring("does not cross"));
+    // And what is placed by it cannot be placed either.
+    CHECK_FALSE(document.featureError(through).empty());
+    document.changeFeature(top, point(PointKind::Center, body, front));
+    CHECK_THAT(document.featureError(top), ContainsSubstring("has no center"));
 }
 
 TEST_CASE("Construction axes: revolves turn about them, patterns go around them",
@@ -2277,8 +2433,9 @@ TEST_CASE("A loft goes through outlines of sketches on planes of their own",
     lcad::sketch::Sketch square;
     const lcad::sketch::RectangleParts r =
         lcad::sketch::addRectangle(square, {-10.0, -10.0}, {10.0, 10.0});
-    const lcad::sketch::ConstraintId width = square.addConstraint(
-        ConstraintKind::Distance, square.find(r.bottom)->start, square.find(r.bottom)->end, 0, 20.0);
+    const lcad::sketch::ConstraintId width =
+        square.addConstraint(ConstraintKind::Distance, square.find(r.bottom)->start,
+                             square.find(r.bottom)->end, 0, 20.0);
     document.setSketchGeometry(base, square, "Draw");
     const ObjectId top = document.addSketch(
         "Top", lcad::kernel::makePlane({0.0, 0.0, 30.0}, {0.0, 0.0, 1.0}, {1.0, 0.0, 0.0}));
@@ -2816,9 +2973,8 @@ TEST_CASE("A face split in two, and half of it drafted", "[document][feature]") 
             const lcad::kernel::Shape face = lcad::kernel::subShape(
                 named.shape, lcad::kernel::SubShapeKind::Face, static_cast<int>(i));
             const auto flat = lcad::kernel::planeOfFace(face);
-            if (flat.has_value() && flat->normal.x * way.x + flat->normal.y * way.y +
-                                            flat->normal.z * way.z >
-                                        0.999) {
+            if (flat.has_value() &&
+                flat->normal.x * way.x + flat->normal.y * way.y + flat->normal.z * way.z > 0.999) {
                 found.emplace_back(lcad::kernel::boundingBox(face)->min.z, named.faceNames[i]);
             }
         }
@@ -2913,20 +3069,23 @@ TEST_CASE("Combine and move bodies", "[document][feature]") {
     cut.operation = Operation::Cut;
     const ObjectId combined = document.addFeature(cut);
     CHECK(document.featureError(combined).empty());
-    CHECK_THAT(lcad::kernel::volume(document.findBody(body)->shape), WithinRel(20.0 * 20.0 * 10.0, 1e-9));
+    CHECK_THAT(lcad::kernel::volume(document.findBody(body)->shape),
+               WithinRel(20.0 * 20.0 * 10.0, 1e-9));
     CHECK(document.findBody(other)->shape.isNull());
     // It follows the tool: a narrower second plate takes less.
     lcad::sketch::Sketch narrower;
     lcad::sketch::addRectangle(narrower, {30.0, 0.0}, {60.0, 20.0});
     document.setSketchGeometry(b, narrower, "Draw");
-    CHECK_THAT(lcad::kernel::volume(document.findBody(body)->shape), WithinRel(30.0 * 20.0 * 10.0, 1e-9));
+    CHECK_THAT(lcad::kernel::volume(document.findBody(body)->shape),
+               WithinRel(30.0 * 20.0 * 10.0, 1e-9));
     document.undo();
     // Kept, the tool stays a body.
     cut = *document.findFeature(combined);
     cut.keepTools = true;
     cut.operation = Operation::Join;
     document.changeFeature(combined, cut);
-    CHECK_THAT(lcad::kernel::volume(document.findBody(body)->shape), WithinRel(60.0 * 20.0 * 10.0, 1e-9));
+    CHECK_THAT(lcad::kernel::volume(document.findBody(body)->shape),
+               WithinRel(60.0 * 20.0 * 10.0, 1e-9));
     CHECK(!document.findBody(other)->shape.isNull());
 
     // Moved 100 along X and turned a quarter about Z.
@@ -3196,8 +3355,7 @@ TEST_CASE("Surfaces lofted and swept from the curves of sketches", "[document][f
     document.changeFeature(lofted, loft);
     REQUIRE(document.featureError(lofted).empty());
     CHECK_THAT(lcad::kernel::surfaceArea(document.findBody(sheet)->shape), WithinRel(400.0, 1e-4));
-    CHECK(sketchesOf(*document.findFeature(lofted)) ==
-          std::vector<ObjectId>{bottom, middle, top});
+    CHECK(sketchesOf(*document.findFeature(lofted)) == std::vector<ObjectId>{bottom, middle, top});
 
     // A line along X swept 30 along Y: a sheet 20 by 30.
     const ObjectId along = document.addSketch("Along", lcad::kernel::planeXY());

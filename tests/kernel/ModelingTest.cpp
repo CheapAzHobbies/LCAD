@@ -121,10 +121,10 @@ TEST_CASE("Corners are named by the faces that meet at them", "[kernel][modeling
     const NamedShape larger = plate(90.0, 30.0, 4.0);
     CHECK(asSet(vertexNames(larger)) == asSet(corners));
     for (const std::string& name : corners) {
-        const auto a = pointOfVertex(subShape(solid.shape, SubShapeKind::Vertex,
-                                              findVertex(solid, name)));
-        const auto b = pointOfVertex(subShape(larger.shape, SubShapeKind::Vertex,
-                                              findVertex(larger, name)));
+        const auto a =
+            pointOfVertex(subShape(solid.shape, SubShapeKind::Vertex, findVertex(solid, name)));
+        const auto b =
+            pointOfVertex(subShape(larger.shape, SubShapeKind::Vertex, findVertex(larger, name)));
         REQUIRE(a.has_value());
         REQUIRE(b.has_value());
         CHECK((a->x > 1.0) == (b->x > 1.0));
@@ -538,14 +538,79 @@ TEST_CASE("Where a body crosses a plane", "[kernel][modeling]") {
     bool round = false;
     for (const Shape& edge : crossingEdges(rod, halfway)) {
         const auto flat = projectOnto(halfway, edge);
-        round = round || (flat.has_value() && (flat->kind == PlaneCurve::Kind::Circle ||
-                                               flat->kind == PlaneCurve::Kind::Arc) &&
-                          std::abs(flat->radius - 4.0) < 1e-9);
+        round = round ||
+                (flat.has_value() &&
+                 (flat->kind == PlaneCurve::Kind::Circle || flat->kind == PlaneCurve::Kind::Arc) &&
+                 std::abs(flat->radius - 4.0) < 1e-9);
     }
     CHECK(round);
     // Above it, nothing.
     const Plane above = makePlane({0.0, 0.0, 50.0}, {0.0, 0.0, 1.0}, {1.0, 0.0, 0.0});
     CHECK(crossingEdges(block.shape, above).empty());
+}
+
+TEST_CASE("Centers of round parts, and where an edge crosses a plane", "[kernel][modeling]") {
+    // A rod of radius 4 standing 10 high on the origin: its rims and its side are centered on
+    // the Z axis.
+    const Shape rod = makeCylinder(4.0, 10.0);
+    bool rim = false;
+    for (int i = 0; i < subShapeCount(rod, SubShapeKind::Edge); ++i) {
+        const auto center = centerOf(subShape(rod, SubShapeKind::Edge, i));
+        if (center.has_value() && std::abs(center->z - 10.0) < 1e-9) {
+            CHECK_THAT(center->x, WithinAbs(0.0, 1e-9));
+            CHECK_THAT(center->y, WithinAbs(0.0, 1e-9));
+            rim = true;
+        }
+    }
+    CHECK(rim);
+    bool side = false;
+    for (int i = 0; i < subShapeCount(rod, SubShapeKind::Face); ++i) {
+        const Shape face = subShape(rod, SubShapeKind::Face, i);
+        const auto axis = axisOf(face);
+        const auto center = centerOf(face);
+        REQUIRE(center.has_value());
+        CHECK_THAT(center->x, WithinAbs(0.0, 1e-9));
+        CHECK_THAT(center->y, WithinAbs(0.0, 1e-9));
+        if (axis.has_value() && !planeOfFace(face).has_value()) {
+            // Halfway up its side.
+            CHECK_THAT(center->z, WithinAbs(5.0, 1e-6));
+            side = true;
+        }
+    }
+    CHECK(side);
+    // A ball's center, wherever it is.
+    const Shape ball = makeSphere(3.0);
+    const auto middle = centerOf(subShape(ball, SubShapeKind::Face, 0));
+    REQUIRE(middle.has_value());
+    CHECK_THAT(std::hypot(middle->x, middle->y, middle->z), WithinAbs(0.0, 1e-9));
+    // A straight edge is not round.
+    CHECK_FALSE(centerOf(makeSegment({0.0, 0.0, 0.0}, {1.0, 0.0, 0.0})).has_value());
+
+    // A line from (0, 0, 0) to (10, 0, 10) crosses z = 5 halfway along, and z = 20 beyond its
+    // end; it does not cross a plane it runs alongside.
+    const Shape slant = makeSegment({0.0, 0.0, 0.0}, {10.0, 0.0, 10.0});
+    const auto at = [](double z) {
+        return makePlane({0.0, 0.0, z}, {0.0, 0.0, 1.0}, {1.0, 0.0, 0.0});
+    };
+    auto crossing = crossingPoint(slant, at(5.0));
+    REQUIRE(crossing.has_value());
+    CHECK_THAT(crossing->x, WithinAbs(5.0, 1e-9));
+    CHECK_THAT(crossing->z, WithinAbs(5.0, 1e-9));
+    crossing = crossingPoint(slant, at(20.0));
+    REQUIRE(crossing.has_value());
+    CHECK_THAT(crossing->x, WithinAbs(20.0, 1e-9));
+    const Plane alongside = makePlane({0.0, 5.0, 0.0}, {0.0, 1.0, 0.0}, {1.0, 0.0, 0.0});
+    CHECK_FALSE(crossingPoint(slant, alongside).has_value());
+    // A circle of radius 4 about the Z axis crosses the plane x = 2 where y is ±sqrt(12).
+    const Shape circle = makeCircleEdge(planeXY(), 0.0, 0.0, 4.0);
+    const Plane x2 = makePlane({2.0, 0.0, 0.0}, {1.0, 0.0, 0.0}, {0.0, 1.0, 0.0});
+    crossing = crossingPoint(circle, x2);
+    REQUIRE(crossing.has_value());
+    CHECK_THAT(crossing->x, WithinAbs(2.0, 1e-9));
+    CHECK_THAT(std::abs(crossing->y), WithinAbs(std::sqrt(12.0), 1e-9));
+    // Nor does a curve reach a plane beyond it.
+    const Plane x9 = makePlane({9.0, 0.0, 0.0}, {1.0, 0.0, 0.0}, {0.0, 1.0, 0.0});
+    CHECK_FALSE(crossingPoint(circle, x9).has_value());
 }
 
 TEST_CASE("Places along a path", "[kernel][modeling]") {
@@ -666,8 +731,7 @@ TEST_CASE("A rib fills from an open line to the body", "[kernel][modeling]") {
     const double before = volume(bracket.shape);
     // On the plane through the middle, y = 10: a line across the inside corner.
     const Plane middle = makePlane({0.0, 10.0, 0.0}, {0.0, 1.0, 0.0}, {1.0, 0.0, 0.0});
-    const std::vector<OutlineCurve> line{
-        {makeSegment({5.0, 10.0, 30.0}, {30.0, 10.0, 5.0}), "1"}};
+    const std::vector<OutlineCurve> line{{makeSegment({5.0, 10.0, 30.0}, {30.0, 10.0, 5.0}), "1"}};
     const NamedShape ribbed = rib(middle, line, bracket, 4.0, false, "3");
     CHECK(countTopology(ribbed.shape).solids == 1);
     // A triangle 25 by 25, 4 thick.
@@ -877,9 +941,8 @@ TEST_CASE("A loft goes through outlines on planes of their own", "[kernel][model
 
     // A circle to a square, through a smaller circle.
     const Plane middle = makePlane({0.0, 0.0, 15.0}, {0.0, 0.0, 1.0}, {1.0, 0.0, 0.0});
-    const NamedShape blend =
-        loft({circle(planeXY(), 0.0, 0.0, 8.0, "a"), circle(middle, 0.0, 0.0, 4.0, "b"), upper},
-             "8");
+    const NamedShape blend = loft(
+        {circle(planeXY(), 0.0, 0.0, 8.0, "a"), circle(middle, 0.0, 0.0, 4.0, "b"), upper}, "8");
     CHECK(countTopology(blend.shape).solids == 1);
     CHECK(volume(blend.shape) > 0.0);
 
@@ -1091,9 +1154,8 @@ TEST_CASE("Surfaces are lofted and swept from open or closed curves", "[kernel][
     CHECK_THROWS_AS(loftSurface({low, ringUp}, "6"), Error);
     CHECK_THROWS_AS(loftSurface({low}, "6"), std::invalid_argument);
     // Two lines that do not meet are not one chain.
-    const std::vector<OutlineCurve> apart{
-        {makeSegment({0.0, 0.0, 20.0}, {5.0, 0.0, 20.0}), "2"},
-        {makeSegment({10.0, 0.0, 20.0}, {20.0, 0.0, 20.0}), "3"}};
+    const std::vector<OutlineCurve> apart{{makeSegment({0.0, 0.0, 20.0}, {5.0, 0.0, 20.0}), "2"},
+                                          {makeSegment({10.0, 0.0, 20.0}, {20.0, 0.0, 20.0}), "3"}};
     CHECK_THROWS_AS(loftSurface({low, apart}, "6"), Error);
 
     // A line swept 20 up a path: a sheet 20 by 20, and a circle: the side of a cylinder.
@@ -1108,7 +1170,7 @@ TEST_CASE("Surfaces are lofted and swept from open or closed curves", "[kernel][
     const std::vector<OutlineCurve> l{{makeSegment({0.0, 0.0, 0.0}, {10.0, 0.0, 0.0}), "1"},
                                       {makeSegment({10.0, 0.0, 0.0}, {10.0, 5.0, 0.0}), "2"}};
     const Shape bent = makeCompound({makeSegment({0.0, 0.0, 0.0}, {0.0, 0.0, 20.0}),
-                                    makeSegment({0.0, 0.0, 20.0}, {0.0, -30.0, 20.0})});
+                                     makeSegment({0.0, 0.0, 20.0}, {0.0, -30.0, 20.0})});
     const NamedShape channel = sweepSurface(l, bent, "9");
     CHECK(countTopology(channel.shape).faces == 4);
     CHECK_THROWS_AS(sweepSurface({}, path, "9"), Error);

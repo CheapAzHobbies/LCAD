@@ -80,9 +80,9 @@ public:
     /// Plane at an angle: a straight edge of a body, by name, picked to turn about.
     void setPickedEdge(document::ObjectId body, const std::string& name,
                        const QString& description);
-    /// Plane through three points, axis through two: a corner of a body, by name, clicked. It
-    /// is added to those picked, the first going once there are enough; corners of another body
-    /// start again.
+    /// Plane through three points, axis through two: a corner of a body, by name, clicked, or a
+    /// construction point ("point:12", with no body). It is added to those picked, the first
+    /// going once there are enough; corners of another body start again.
     void setPickedPoint(document::ObjectId body, const std::string& name,
                         const QString& description);
     /// Whether the feature is placed by corners clicked.
@@ -136,6 +136,9 @@ private:
     void fillTools();
     /// Move Body and Coil: the axes to turn about or wind about.
     void fillTurnAxes();
+    /// Point: the corner, edge, or face picked for it, and the planes it can be placed by.
+    void fillPointPart();
+    void fillPointPlanes();
     /// Shows the boxes that go with the kind of hole.
     void showHoleFields();
     /// Split body: what it is split with, as the choice and the boxes beside it say.

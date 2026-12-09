@@ -164,8 +164,7 @@ struct Region {
 /// The result holds a solid for each piece, which do not share faces: the faces made by the cut
 /// are named `tag`/split/<n> after the tool's n-th face, and the others keep their names.
 /// Throws kernel::Error if the tool does not cut the body in two.
-[[nodiscard]] NamedShape splitBy(const NamedShape& body, const Shape& tool,
-                                 const std::string& tag);
+[[nodiscard]] NamedShape splitBy(const NamedShape& body, const Shape& tool, const std::string& tag);
 
 /// A round pipe along a path: the edges of `path` joined end to end, as for sweep(). Its
 /// outside diameter is `diameter`; with a `wall` thickness short of the radius it is hollow,
@@ -223,8 +222,8 @@ struct Region {
 [[nodiscard]] NamedShape trimSurface(const NamedShape& surface, const Shape& tool, bool otherSide,
                                      const std::string& tag);
 /// The same, cut by a plane: what is on the side its normal points to is kept.
-[[nodiscard]] NamedShape trimSurface(const NamedShape& surface, const Plane& plane,
-                                     bool otherSide, const std::string& tag);
+[[nodiscard]] NamedShape trimSurface(const NamedShape& surface, const Plane& plane, bool otherSide,
+                                     const std::string& tag);
 
 /// A flat face filling a region of a plane, named `tag`/patch/<name of the region>.
 [[nodiscard]] NamedShape patch(const Plane& plane, const Region& region, const std::string& tag);
@@ -252,8 +251,8 @@ struct Region {
 /// from `from` to `to` along the plane's normal. Faces are named `tag`/text/... in the order of
 /// where they are. Throws kernel::Error if no font can be found or the text makes nothing.
 [[nodiscard]] NamedShape textSolid(const Plane& plane, double u, double v, const std::string& text,
-                                   double height, double from, double to,
-                                   const std::string& font, const std::string& tag);
+                                   double height, double from, double to, const std::string& font,
+                                   const std::string& tag);
 
 /// How two solids are combined.
 enum class Combination {
@@ -353,6 +352,17 @@ struct HoleShape {
 /// edge, or of a cylindrical, conical, spherical, or toroidal face; the normal of a flat face,
 /// through its middle. Nothing for anything else, and for a null shape.
 [[nodiscard]] std::optional<Axis> axisOf(const Shape& part);
+
+/// The middle a part of a shape stands for: the center of a circular or elliptical edge, or of
+/// a spherical or toroidal face; the middle of a cylindrical or conical face, on its axis; the
+/// middle of a flat face. Nothing for anything else, and for a null shape.
+[[nodiscard]] std::optional<Point> centerOf(const Shape& part);
+
+/// Where an edge crosses a plane. A straight edge counts as its whole line, so that it may meet
+/// the plane beyond its ends; any other edge only as far as it goes, and where it crosses the
+/// plane more than once, the crossing nearest its start. Nothing where they do not meet, and
+/// where a straight edge lies in the plane or runs alongside it.
+[[nodiscard]] std::optional<Point> crossingPoint(const Shape& edge, const Plane& plane);
 
 // Copies, for mirroring and patterns. Each face of a copy keeps the name of the face it was
 // copied from, with `prefix` and a slash put in front, so that copies are told apart from the

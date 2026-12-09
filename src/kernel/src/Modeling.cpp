@@ -6,6 +6,7 @@
 #include <lcad/kernel/occt/ShapeAccess.h>
 #include <lcad/kernel/occt/Stoppable.h>
 
+#include <BRepAdaptor_CompCurve.hxx>
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepAdaptor_Surface.hxx>
 #include <BRepAlgoAPI_BooleanOperation.hxx>
@@ -15,11 +16,15 @@
 #include <BRepAlgoAPI_Fuse.hxx>
 #include <BRepAlgoAPI_Section.hxx>
 #include <BRepAlgoAPI_Splitter.hxx>
+#include <BRepBndLib.hxx>
 #include <BRepBuilderAPI_Copy.hxx>
+#include <BRepBuilderAPI_MakeEdge.hxx>
 #include <BRepBuilderAPI_MakeFace.hxx>
+#include <BRepBuilderAPI_MakePolygon.hxx>
 #include <BRepBuilderAPI_MakeShape.hxx>
 #include <BRepBuilderAPI_MakeSolid.hxx>
 #include <BRepBuilderAPI_MakeVertex.hxx>
+#include <BRepBuilderAPI_MakeWire.hxx>
 #include <BRepBuilderAPI_Sewing.hxx>
 #include <BRepBuilderAPI_Transform.hxx>
 #include <BRepCheck_Analyzer.hxx>
@@ -27,28 +32,12 @@
 #include <BRepFilletAPI_MakeChamfer.hxx>
 #include <BRepFilletAPI_MakeFillet.hxx>
 #include <BRepGProp.hxx>
+#include <BRepLib.hxx>
+#include <BRepLib_FindSurface.hxx>
 #include <BRepOffsetAPI_DraftAngle.hxx>
 #include <BRepOffsetAPI_MakeOffsetShape.hxx>
 #include <BRepOffsetAPI_MakePipe.hxx>
 #include <BRepOffsetAPI_MakePipeShell.hxx>
-#include <BRepAdaptor_CompCurve.hxx>
-#include <Bnd_Box.hxx>
-#include <BRepBndLib.hxx>
-#include <BRepLib_FindSurface.hxx>
-#include <Extrema_ExtPC.hxx>
-#include <GCPnts_AbscissaPoint.hxx>
-#include <GeomAPI_ProjectPointOnSurf.hxx>
-#include <Geom_Plane.hxx>
-#include <BRepBuilderAPI_MakeEdge.hxx>
-#include <BRepBuilderAPI_MakeWire.hxx>
-#include <BRepBuilderAPI_MakePolygon.hxx>
-#include <BRepLib.hxx>
-#include <BRepTools.hxx>
-#include <BRepTools_WireExplorer.hxx>
-#include <Geom_CylindricalSurface.hxx>
-#include <Geom2d_Line.hxx>
-#include <gp_Circ.hxx>
-#include <gp_Ax3.hxx>
 #include <BRepOffsetAPI_MakeThickSolid.hxx>
 #include <BRepOffsetAPI_ThruSections.hxx>
 #include <BRepOffset_MakeOffset.hxx>
@@ -56,9 +45,20 @@
 #include <BRepPrimAPI_MakeHalfSpace.hxx>
 #include <BRepPrimAPI_MakePrism.hxx>
 #include <BRepPrimAPI_MakeRevol.hxx>
-#include <BRep_Tool.hxx>
+#include <BRepTools.hxx>
+#include <BRepTools_WireExplorer.hxx>
 #include <BRep_Builder.hxx>
+#include <BRep_Tool.hxx>
+#include <Bnd_Box.hxx>
+#include <Extrema_ExtPC.hxx>
+#include <GCPnts_AbscissaPoint.hxx>
 #include <GProp_GProps.hxx>
+#include <Geom2d_Line.hxx>
+#include <GeomAPI_IntCS.hxx>
+#include <GeomAPI_ProjectPointOnSurf.hxx>
+#include <Geom_CylindricalSurface.hxx>
+#include <Geom_Plane.hxx>
+#include <Geom_TrimmedCurve.hxx>
 #include <ShapeAnalysis_FreeBounds.hxx>
 #include <ShapeBuild_ReShape.hxx>
 #include <ShapeFix_Face.hxx>
@@ -81,6 +81,8 @@
 #include <TopoDS_Wire.hxx>
 #include <gp_Ax1.hxx>
 #include <gp_Ax2.hxx>
+#include <gp_Ax3.hxx>
+#include <gp_Circ.hxx>
 #include <gp_Pln.hxx>
 #include <gp_Trsf.hxx>
 
@@ -865,7 +867,8 @@ NamedShape draft(const NamedShape& body, const std::vector<int>& faces, const Pl
         requireValid(maker.Shape(), "draft");
         FaceNamer namer(maker.Shape());
         for (int i = 1; i <= all.Extent(); ++i) {
-            namer.offer(maker.ModifiedShape(all(i)), body.faceNames.at(static_cast<std::size_t>(i - 1)));
+            namer.offer(maker.ModifiedShape(all(i)),
+                        body.faceNames.at(static_cast<std::size_t>(i - 1)));
         }
         return named(maker.Shape(), namer, tag);
     });
@@ -888,8 +891,8 @@ NamedShape split(const NamedShape& body, const Plane& plane, const std::string& 
         std::vector<std::unique_ptr<BRepPrimAPI_MakeHalfSpace>> sides;
         int kept = 0;
         for (const double sign : {1.0, -1.0}) {
-            sides.push_back(std::make_unique<BRepPrimAPI_MakeHalfSpace>(
-                boundary, on.Translated(n * sign)));
+            sides.push_back(
+                std::make_unique<BRepPrimAPI_MakeHalfSpace>(boundary, on.Translated(n * sign)));
             cuts.push_back(std::make_unique<BRepAlgoAPI_Common>(shape, sides.back()->Solid()));
             BRepAlgoAPI_Common& cut = *cuts.back();
             if (!cut.IsDone() || cut.HasErrors()) {
@@ -923,8 +926,8 @@ namespace {
 TopoDS_Wire chainOf(const Shape& path, const char* operation);
 } // namespace
 
-NamedShape rib(const Plane& plane, const std::vector<OutlineCurve>& curves,
-               const NamedShape& body, double thickness, bool flipped, const std::string& tag) {
+NamedShape rib(const Plane& plane, const std::vector<OutlineCurve>& curves, const NamedShape& body,
+               double thickness, bool flipped, const std::string& tag) {
     if (!std::isfinite(thickness) || thickness <= 1e-7) {
         throw std::invalid_argument("rib: the thickness has to be more than zero");
     }
@@ -986,8 +989,7 @@ NamedShape rib(const Plane& plane, const std::vector<OutlineCurve>& curves,
             outline.outer.push_back({makeSegment(point(end), point(endOut)), "rib-end"});
             outline.outer.push_back({makeSegment(point(endOut), point(startOut)), "rib-far"});
             outline.outer.push_back({makeSegment(point(startOut), point(start)), "rib-start"});
-            const NamedShape slab =
-                pull(plane, {outline}, -thickness / 2.0, thickness / 2.0, tag);
+            const NamedShape slab = pull(plane, {outline}, -thickness / 2.0, thickness / 2.0, tag);
             NamedShape outside;
             try {
                 outside = combine(slab, body, Combination::Cut);
@@ -1141,8 +1143,7 @@ NamedShape splitBy(const NamedShape& body, const Shape& tool, const std::string&
         first.inherit(body, splitter);
         const TopTools_IndexedMapOfShape toolFaces = mapOf(cutter, TopAbs_FACE);
         for (int i = 1; i <= toolFaces.Extent(); ++i) {
-            first.offerAll(splitter.Modified(toolFaces(i)),
-                           tag + "/split/" + std::to_string(i));
+            first.offerAll(splitter.Modified(toolFaces(i)), tag + "/split/" + std::to_string(i));
         }
         const std::vector<std::string> names = first.names(tag);
         const TopTools_IndexedMapOfShape resultFaces = mapOf(result, TopAbs_FACE);
@@ -1257,11 +1258,10 @@ NamedShape sweep(const Plane& plane, const std::vector<Region>& regions, const S
         const TopoDS_Wire spine = TopoDS::Wire(wires->Value(1));
         std::vector<NamedShape> solids;
         for (const Region& region : regions) {
-            solids.push_back(sweepRegion(plane, region, nullptr, tag, "sweep",
-                                         [&spine](const TopoDS_Face& face) {
-                                             return std::make_unique<BRepOffsetAPI_MakePipe>(spine,
-                                                                                             face);
-                                         }));
+            solids.push_back(sweepRegion(
+                plane, region, nullptr, tag, "sweep", [&spine](const TopoDS_Face& face) {
+                    return std::make_unique<BRepOffsetAPI_MakePipe>(spine, face);
+                }));
         }
         return joinAll(std::move(solids));
     });
@@ -1300,9 +1300,8 @@ TopoDS_Wire helixOf(const gp_Ax3& frame, double radius, double pitch, double tur
 
 // Sweeps a closed wire along a helix, keeping it square to the axis as it goes round, into a
 // solid named `tag`/side/<side>, `tag`/start/<side>, `tag`/end/<side>.
-NamedShape helicalSweep(const TopoDS_Wire& spine, const TopoDS_Wire& profile,
-                        const gp_Dir& axis, const std::string& tag, const std::string& side,
-                        const char* operation) {
+NamedShape helicalSweep(const TopoDS_Wire& spine, const TopoDS_Wire& profile, const gp_Dir& axis,
+                        const std::string& tag, const std::string& side, const char* operation) {
     BRepOffsetAPI_MakePipeShell maker(spine);
     maker.SetMode(axis);
     maker.Add(profile);
@@ -1349,8 +1348,7 @@ NamedShape pipe(const Shape& path, double diameter, double wall, const std::stri
             throw Error("pipe", "the path has no direction where it starts");
         }
         const gp_Ax2 frame(start, gp_Dir(tangent));
-        const TopoDS_Edge outer =
-            BRepBuilderAPI_MakeEdge(gp_Circ(frame, diameter / 2.0)).Edge();
+        const TopoDS_Edge outer = BRepBuilderAPI_MakeEdge(gp_Circ(frame, diameter / 2.0)).Edge();
         BRepBuilderAPI_MakeFace section(BRepBuilderAPI_MakeWire(outer).Wire(), Standard_True);
         TopoDS_Edge inner;
         if (wall > 0.0) {
@@ -1372,11 +1370,10 @@ NamedShape pipe(const Shape& path, double diameter, double wall, const std::stri
         requireValid(solid, "pipe");
         FaceNamer namer(solid);
         for (TopExp_Explorer it(face, TopAbs_EDGE); it.More(); it.Next()) {
-            const double radius =
-                BRepAdaptor_Curve(TopoDS::Edge(it.Current())).Circle().Radius();
+            const double radius = BRepAdaptor_Curve(TopoDS::Edge(it.Current())).Circle().Radius();
             namer.offerAll(maker.Generated(it.Current()),
-                           tag + (radius > diameter / 2.0 - 1e-9 ? "/side/outside"
-                                                                 : "/side/inside"));
+                           tag +
+                               (radius > diameter / 2.0 - 1e-9 ? "/side/outside" : "/side/inside"));
         }
         namer.offer(maker.FirstShape(), tag + "/start/pipe");
         namer.offer(maker.LastShape(), tag + "/end/pipe");
@@ -1386,9 +1383,9 @@ NamedShape pipe(const Shape& path, double diameter, double wall, const std::stri
 
 NamedShape coil(const Axis& axis, double diameter, double pitch, double turns, double section,
                 const std::string& tag) {
-    const double length = std::sqrt(axis.direction.x * axis.direction.x +
-                                    axis.direction.y * axis.direction.y +
-                                    axis.direction.z * axis.direction.z);
+    const double length =
+        std::sqrt(axis.direction.x * axis.direction.x + axis.direction.y * axis.direction.y +
+                  axis.direction.z * axis.direction.z);
     if (!(length > 1e-12)) {
         throw std::invalid_argument("coil: the axis needs a direction");
     }
@@ -1416,8 +1413,7 @@ NamedShape coil(const Axis& axis, double diameter, double pitch, double turns, d
         along.D1(along.FirstParameter(), start, tangent);
         const TopoDS_Edge round =
             BRepBuilderAPI_MakeEdge(gp_Circ(gp_Ax2(start, gp_Dir(tangent)), section / 2.0)).Edge();
-        return helicalSweep(spine, BRepBuilderAPI_MakeWire(round).Wire(), up, tag, "coil",
-                            "coil");
+        return helicalSweep(spine, BRepBuilderAPI_MakeWire(round).Wire(), up, tag, "coil", "coil");
     });
 }
 
@@ -1462,19 +1458,19 @@ NamedShape thread(const NamedShape& body, int face, double pitch, const std::str
             normal.Reverse();
         }
         const gp_Ax1 line = cylinder.Axis();
-        const gp_Vec out(gp_Pnt(line.Location().XYZ() +
-                                gp_Vec(line.Direction()).Multiplied(
-                                    gp_Vec(line.Location(), on).Dot(gp_Vec(line.Direction())))
-                                    .XYZ()),
-                         on);
+        const gp_Vec out(
+            gp_Pnt(line.Location().XYZ() +
+                   gp_Vec(line.Direction())
+                       .Multiplied(gp_Vec(line.Location(), on).Dot(gp_Vec(line.Direction())))
+                       .XYZ()),
+            on);
         const bool outside = normal.Dot(out) > 0.0;
         // The thread starts where the face does along the axis.
         const gp_Ax3 frame(line.Location().Translated(gp_Vec(line.Direction()) * vMin),
                            line.Direction(), cylinder.Position().XDirection());
         // Whole turns, ending within a turn of the face's far end: a helix that stops partway
         // round can leave the cut unable to close.
-        const TopoDS_Wire spine =
-            helixOf(frame, radius, pitch, std::floor(length / pitch + 1e-9));
+        const TopoDS_Wire spine = helixOf(frame, radius, pitch, std::floor(length / pitch + 1e-9));
         // A 60-degree groove, 0.6134 of the pitch deep (the external depth of ISO metric
         // threads), reaching a little past the surface so that it cuts cleanly.
         const double depth = 0.6134 * pitch;
@@ -1487,7 +1483,8 @@ NamedShape thread(const NamedShape& body, int face, double pitch, const std::str
         const gp_Pnt mouthA = start.Translated(radial * (sign * past) + axial * half);
         const gp_Pnt mouthB = start.Translated(radial * (sign * past) - axial * half);
         const gp_Pnt tip = start.Translated(radial * (-sign * depth));
-        const TopoDS_Wire groove = BRepBuilderAPI_MakePolygon(mouthA, tip, mouthB, Standard_True).Wire();
+        const TopoDS_Wire groove =
+            BRepBuilderAPI_MakePolygon(mouthA, tip, mouthB, Standard_True).Wire();
         const NamedShape cutter =
             helicalSweep(spine, groove, frame.Direction(), tag + "/thread", "groove", "thread");
         // Not combine(): a thread leaves no faces to merge, and looking for them along a long
@@ -2014,7 +2011,8 @@ NamedShape chamfer(const NamedShape& body, const std::vector<int>& edges, double
         TopExp::MapShapesAndAncestors(occt::unwrap(body.shape), TopAbs_EDGE, TopAbs_FACE, faces);
         for (const int edge : edges) {
             const TopoDS_Edge chosen = edgeAt(all, edge, "chamfer");
-            if (distance2 > 1e-7 && faces.Contains(chosen) && !faces.FindFromKey(chosen).IsEmpty()) {
+            if (distance2 > 1e-7 && faces.Contains(chosen) &&
+                !faces.FindFromKey(chosen).IsEmpty()) {
                 // Measured from the first face at the edge, and the other on the other face.
                 maker.Add(distance, distance2, chosen,
                           TopoDS::Face(faces.FindFromKey(chosen).First()));
@@ -2278,6 +2276,105 @@ NamedShape mirrored(const NamedShape& shape, const Plane& plane, const std::stri
     return copied(shape, placement, prefix, "mirror");
 }
 
+std::optional<Point> centerOf(const Shape& part) {
+    if (part.isNull()) {
+        return std::nullopt;
+    }
+    return occt::guarded("find the center of a shape", [&]() -> std::optional<Point> {
+        const TopoDS_Shape& shape = occt::unwrap(part);
+        const auto point = [](const gp_Pnt& at) { return Point{at.X(), at.Y(), at.Z()}; };
+        if (shape.ShapeType() == TopAbs_EDGE) {
+            const BRepAdaptor_Curve curve(TopoDS::Edge(shape));
+            switch (curve.GetType()) {
+            case GeomAbs_Circle:
+                return point(curve.Circle().Location());
+            case GeomAbs_Ellipse:
+                return point(curve.Ellipse().Location());
+            default:
+                return std::nullopt;
+            }
+        }
+        if (shape.ShapeType() != TopAbs_FACE) {
+            return std::nullopt;
+        }
+        const BRepAdaptor_Surface surface(TopoDS::Face(shape));
+        GProp_GProps properties;
+        BRepGProp::SurfaceProperties(shape, properties);
+        const gp_Pnt middle = properties.CentreOfMass();
+        // The middle of the face, dropped onto the axis it turns about.
+        const auto onAxis = [&](const gp_Ax1& axis) {
+            const gp_Vec along(axis.Direction());
+            const double t = gp_Vec(axis.Location(), middle).Dot(along);
+            return point(axis.Location().Translated(along * t));
+        };
+        switch (surface.GetType()) {
+        case GeomAbs_Plane:
+            return point(middle);
+        case GeomAbs_Cylinder:
+            return onAxis(surface.Cylinder().Axis());
+        case GeomAbs_Cone:
+            return onAxis(surface.Cone().Axis());
+        case GeomAbs_Sphere:
+            return point(surface.Sphere().Location());
+        case GeomAbs_Torus:
+            return point(surface.Torus().Location());
+        default:
+            return std::nullopt;
+        }
+    });
+}
+
+std::optional<Point> crossingPoint(const Shape& edge, const Plane& plane) {
+    if (edge.isNull() || occt::unwrap(edge).ShapeType() != TopAbs_EDGE) {
+        return std::nullopt;
+    }
+    return occt::guarded("where an edge crosses a plane", [&]() -> std::optional<Point> {
+        const TopoDS_Edge& e = TopoDS::Edge(occt::unwrap(edge));
+        const BRepAdaptor_Curve curve(e);
+        const gp_Pln pln = toOcct(plane);
+        const gp_Dir normal = pln.Axis().Direction();
+        if (curve.GetType() == GeomAbs_Line) {
+            const gp_Lin line = curve.Line();
+            const double across = line.Direction().Dot(normal);
+            if (std::abs(across) < 1e-12) {
+                return std::nullopt;
+            }
+            const double t = gp_Vec(line.Location(), pln.Location()).Dot(gp_Vec(normal)) / across;
+            const gp_Pnt at = line.Location().Translated(gp_Vec(line.Direction()) * t);
+            return Point{at.X(), at.Y(), at.Z()};
+        }
+        double first = 0.0;
+        double last = 0.0;
+        const Handle(Geom_Curve) base = BRep_Tool::Curve(e, first, last);
+        if (base.IsNull()) {
+            return std::nullopt;
+        }
+        // Where the edge is: this form of Curve() takes the edge's location into account.
+        const Handle(Geom_TrimmedCurve) bounded = new Geom_TrimmedCurve(base, first, last);
+        GeomAPI_IntCS meeting(bounded, new Geom_Plane(pln));
+        if (!meeting.IsDone() || meeting.NbPoints() == 0) {
+            return std::nullopt;
+        }
+        // The one nearest the start of the edge as it runs.
+        const bool reversed = e.Orientation() == TopAbs_REVERSED;
+        int best = 1;
+        double bestParameter = 0.0;
+        for (int i = 1; i <= meeting.NbPoints(); ++i) {
+            double u = 0.0;
+            double v = 0.0;
+            double w = 0.0;
+            meeting.Parameters(i, u, v, w);
+            const double from = reversed ? last - w : w - first;
+            if (i == 1 || from < bestParameter) {
+                best = i;
+                bestParameter = from;
+            }
+        }
+        const gp_Pnt at = meeting.Point(best);
+        return Point{at.X(), at.Y(), at.Z()};
+    });
+}
+
 std::vector<Shape> crossingEdges(const Shape& shape, const Plane& plane) {
     if (shape.isNull()) {
         throw std::invalid_argument("crossing edges: there is no shape");
@@ -2315,7 +2412,7 @@ bool pathClosed(const Shape& path) {
     return occt::guarded("path", [&] {
         const BRepAdaptor_CompCurve curve(chainOf(path, "path"), Standard_True);
         return curve.Value(curve.FirstParameter())
-                   .IsEqual(curve.Value(curve.LastParameter()), outlineTolerance);
+            .IsEqual(curve.Value(curve.LastParameter()), outlineTolerance);
     });
 }
 
@@ -2335,8 +2432,7 @@ PathPlace placeAlongPath(const Shape& path, double fraction, bool reversed) {
         }
         const double along = std::clamp(fraction, 0.0, 1.0) * length;
         const GCPnts_AbscissaPoint there(curve, reversed ? -along : along,
-                                         reversed ? curve.LastParameter()
-                                                  : curve.FirstParameter());
+                                         reversed ? curve.LastParameter() : curve.FirstParameter());
         if (!there.IsDone()) {
             throw Error("place along a path", "the place along the path could not be found");
         }
@@ -2364,8 +2460,8 @@ PathPlace placeAlongPath(const Shape& path, double fraction, bool reversed) {
     });
 }
 
-NamedShape alongPath(const NamedShape& shape, const Shape& path, const Point& near,
-                     bool reversed, double distance, bool turn, const std::string& prefix) {
+NamedShape alongPath(const NamedShape& shape, const Shape& path, const Point& near, bool reversed,
+                     double distance, bool turn, const std::string& prefix) {
     if (path.isNull()) {
         throw std::invalid_argument("along path: there is no path");
     }

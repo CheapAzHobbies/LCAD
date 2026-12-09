@@ -161,13 +161,12 @@ kernel::NamedShape madeBy(const Feature& feature, const Document& document,
                     bodies != nullptr ? bodies->find(section.body) : BodyStates::const_iterator{};
                 if (owner == nullptr || bodies == nullptr || found == bodies->end() ||
                     found->second.shape.isNull()) {
-                    throw FeatureFailure(owner != nullptr
-                                             ? "The body with a face it goes through, " +
-                                                   owner->name +
-                                                   ", does not exist at this point in the "
-                                                   "timeline."
-                                             : std::string("The body with a face it goes "
-                                                           "through is gone."));
+                    throw FeatureFailure(
+                        owner != nullptr ? "The body with a face it goes through, " + owner->name +
+                                               ", does not exist at this point in the "
+                                               "timeline."
+                                         : std::string("The body with a face it goes "
+                                                       "through is gone."));
                 }
                 const int index = kernel::findFace(found->second, section.face);
                 if (index < 0) {
@@ -539,11 +538,10 @@ kernel::NamedShape copiesOf(const Feature& feature, const Document& document,
         // The path starts where it is nearest what is copied.
         const kernel::NamedShape& first = pieces.front().shape;
         const auto box = kernel::boundingBox(first.shape);
-        const kernel::Point near =
-            box.has_value() ? kernel::Point{(box->min.x + box->max.x) / 2.0,
-                                            (box->min.y + box->max.y) / 2.0,
-                                            (box->min.z + box->max.z) / 2.0}
-                            : kernel::Point{};
+        const kernel::Point near = box.has_value() ? kernel::Point{(box->min.x + box->max.x) / 2.0,
+                                                                   (box->min.y + box->max.y) / 2.0,
+                                                                   (box->min.z + box->max.z) / 2.0}
+                                                   : kernel::Point{};
         for (int k = 1; k < feature.count; ++k) {
             copiers.emplace_back([path, near, &feature, distance = step * k](
                                      const kernel::NamedShape& shape, const std::string& prefix) {
@@ -701,8 +699,8 @@ std::vector<kernel::NamedShape> solidsOf(const kernel::NamedShape& result, const
     return solids;
 }
 
-PlaneState referencePlane(const std::string& name, const Feature& feature,
-                          const Document& document, const BodyStates& bodies);
+PlaneState referencePlane(const std::string& name, const Feature& feature, const Document& document,
+                          const BodyStates& bodies);
 
 // The line where two planes meet. Throws if they are parallel.
 kernel::Axis meetingOf(const kernel::Plane& a, const kernel::Plane& b) {
@@ -727,25 +725,42 @@ kernel::Axis meetingOf(const kernel::Plane& a, const kernel::Plane& b) {
             {d.x / length, d.y / length, d.z / length}};
 }
 
-// A corner of the feature's body, by its name.
-kernel::Point cornerNamed(const std::string& name, const Feature& feature,
-                          const Document& document, const BodyStates& bodies) {
+// A corner of the feature's body, by its name; or a construction point ("point:12").
+kernel::Point cornerNamed(const std::string& name, const Feature& feature, const Document& document,
+                          const BodyStates& bodies) {
     if (name.empty()) {
-        throw FeatureFailure("It has fewer points than it needs. Click corners of a body in the "
-                             "3D view.");
+        throw FeatureFailure("It has fewer points than it needs. Click corners of a body, or "
+                             "construction points, in the 3D view.");
+    }
+    if (name.rfind("point:", 0) == 0) {
+        ObjectId id;
+        try {
+            id = ObjectId{std::stoull(name.substr(6))};
+        } catch (const std::exception&) {
+            throw FeatureFailure("A point it goes through is gone.");
+        }
+        const Feature* point = document.findFeature(id);
+        const auto state = document.pointState(id);
+        if (point == nullptr || !state.has_value()) {
+            throw FeatureFailure(point != nullptr ? "The point " + point->name +
+                                                        " does not exist at this point in the "
+                                                        "timeline."
+                                                  : std::string("A point it goes through is "
+                                                                "gone."));
+        }
+        return *state;
     }
     const auto found = bodies.find(feature.body);
     const Body* body = document.findBody(feature.body);
     if (found == bodies.end() || found->second.shape.isNull()) {
-        throw FeatureFailure(body != nullptr
-                                 ? "The body it is placed on, " + body->name +
-                                       ", does not exist at this point in the timeline."
-                                 : std::string("The body it is placed on is gone."));
+        throw FeatureFailure(body != nullptr ? "The body it is placed on, " + body->name +
+                                                   ", does not exist at this point in the timeline."
+                                             : std::string("The body it is placed on is gone."));
     }
     const int index = kernel::findVertex(found->second, name);
     if (index < 0) {
-        throw FeatureFailure("A corner it goes through no longer exists: " +
-                             describeName(document, name) + ".");
+        throw FeatureFailure(
+            "A corner it goes through no longer exists: " + describeName(document, name) + ".");
     }
     return *kernel::pointOfVertex(
         kernel::subShape(found->second.shape, kernel::SubShapeKind::Vertex, index));
@@ -842,8 +857,8 @@ AxisState placeAxis(const Feature& feature, const Document& document, const Body
 
 // A plane a construction plane is placed against: an origin plane, another construction plane
 // ("plane:12"), or a flat face of the feature's body. With where to draw it and how large.
-PlaneState referencePlane(const std::string& name, const Feature& feature,
-                          const Document& document, const BodyStates& bodies) {
+PlaneState referencePlane(const std::string& name, const Feature& feature, const Document& document,
+                          const BodyStates& bodies) {
     PlaneState state;
     if (name == "XY" || name == "XZ" || name == "YZ") {
         state.plane = name == "XY"   ? kernel::planeXY()
@@ -899,17 +914,17 @@ PlaneState referencePlane(const std::string& name, const Feature& feature,
     const auto found = bodies.find(feature.body);
     const Body* body = document.findBody(feature.body);
     if (found == bodies.end() || found->second.shape.isNull()) {
-        throw FeatureFailure(body != nullptr
-                                 ? "The body it is placed on, " + body->name +
-                                       ", does not exist at this point in the timeline."
-                                 : std::string("The body it is placed on is gone."));
+        throw FeatureFailure(body != nullptr ? "The body it is placed on, " + body->name +
+                                                   ", does not exist at this point in the timeline."
+                                             : std::string("The body it is placed on is gone."));
     }
     const int index = kernel::findFace(found->second, name);
     if (index < 0) {
-        throw FeatureFailure("The face it is placed on no longer exists: " +
-                             describeName(document, name) + ".");
+        throw FeatureFailure(
+            "The face it is placed on no longer exists: " + describeName(document, name) + ".");
     }
-    const kernel::Shape face = kernel::subShape(found->second.shape, kernel::SubShapeKind::Face, index);
+    const kernel::Shape face =
+        kernel::subShape(found->second.shape, kernel::SubShapeKind::Face, index);
     const auto plane = kernel::planeOfFace(face);
     if (!plane.has_value()) {
         throw FeatureFailure("The face it is placed on, " + describeName(document, name) +
@@ -957,7 +972,8 @@ kernel::Point moved(const kernel::Point& p, const kernel::Vector& by) {
 kernel::Vector inPlane(const kernel::Vector& normal, const kernel::Vector& toward) {
     kernel::Vector x = plus(toward, scaled(normal, -dot(toward, normal)));
     if (dot(x, x) < 1e-18) {
-        x = std::abs(normal.x) < 0.9 ? kernel::Vector{1.0, 0.0, 0.0} : kernel::Vector{0.0, 1.0, 0.0};
+        x = std::abs(normal.x) < 0.9 ? kernel::Vector{1.0, 0.0, 0.0}
+                                     : kernel::Vector{0.0, 1.0, 0.0};
         x = plus(x, scaled(normal, -dot(x, normal)));
     }
     return unitOf(x);
@@ -976,10 +992,9 @@ PlaneState tangentPlane(const Feature& feature, const Document& document,
     const auto found = bodies.find(feature.body);
     const Body* body = document.findBody(feature.body);
     if (found == bodies.end() || found->second.shape.isNull()) {
-        throw FeatureFailure(body != nullptr
-                                 ? "The body it is placed on, " + body->name +
-                                       ", does not exist at this point in the timeline."
-                                 : std::string("The body it touches is gone."));
+        throw FeatureFailure(body != nullptr ? "The body it is placed on, " + body->name +
+                                                   ", does not exist at this point in the timeline."
+                                             : std::string("The body it touches is gone."));
     }
     const int index = kernel::findFace(found->second, feature.reference);
     if (index < 0) {
@@ -1050,8 +1065,8 @@ PlaneState placePlane(const Feature& feature, const Document& document, const Bo
         PlaneState state;
         state.plane = kernel::makePlane(a, unitOf(normal), unitOf(ab));
         state.center = {(a.x + b.x + c.x) / 3.0, (a.y + b.y + c.y) / 3.0, (a.z + b.z + c.z) / 3.0};
-        const double widest = std::sqrt(std::max({dot(ab, ab), dot(ac, ac),
-                                                  dot(between(b, c), between(b, c))}));
+        const double widest =
+            std::sqrt(std::max({dot(ab, ab), dot(ac, ac), dot(between(b, c), between(b, c))}));
         state.size = std::max(20.0, 1.5 * widest);
         return state;
     }
@@ -1174,6 +1189,78 @@ PlaneState placePlane(const Feature& feature, const Document& document, const Bo
     return state;
 }
 
+kernel::Point placePoint(const Feature& feature, const Document& document,
+                         const BodyStates& bodies) {
+    // An edge or a face of the feature's body, by its name.
+    const auto partNamed = [&](const std::string& name, bool facesToo) {
+        if (name.empty()) {
+            throw FeatureFailure(facesToo ? "It has no edge or face to be placed at. Click one "
+                                            "in the 3D view."
+                                          : "It has no edge to be placed on. Click one in the "
+                                            "3D view.");
+        }
+        const kernel::NamedShape& body = targetOf(feature, document, bodies);
+        if (const int edge = kernel::findEdge(body, name); edge >= 0) {
+            return kernel::subShape(body.shape, kernel::SubShapeKind::Edge, edge);
+        }
+        if (facesToo) {
+            if (const int face = kernel::findFace(body, name); face >= 0) {
+                return kernel::subShape(body.shape, kernel::SubShapeKind::Face, face);
+            }
+        }
+        throw FeatureFailure("The " + std::string(facesToo ? "edge or face" : "edge") +
+                             " it is placed on no longer exists: " + describeName(document, name) +
+                             ".");
+    };
+    switch (feature.pointKind) {
+    case PointKind::Corner:
+        return cornerNamed(feature.reference, feature, document, bodies);
+    case PointKind::Center: {
+        const auto center = kernel::centerOf(partNamed(feature.reference, true));
+        if (!center.has_value()) {
+            throw FeatureFailure(describeName(document, feature.reference) +
+                                 " has no center: choose a round edge, or a round or flat "
+                                 "face.");
+        }
+        return *center;
+    }
+    case PointKind::EdgeAndPlane: {
+        const kernel::Shape edge = partNamed(feature.reference, false);
+        const PlaneState plane = referencePlane(feature.reference2, feature, document, bodies);
+        const auto at = kernel::crossingPoint(edge, plane.plane);
+        if (!at.has_value()) {
+            throw FeatureFailure("Its edge does not cross its plane: it runs alongside it, or "
+                                 "stops short of it.");
+        }
+        return *at;
+    }
+    case PointKind::ThreePlanes: {
+        const PlaneState a = referencePlane(feature.reference, feature, document, bodies);
+        const PlaneState b = referencePlane(feature.reference2, feature, document, bodies);
+        const PlaneState c = referencePlane(feature.reference3, feature, document, bodies);
+        kernel::Axis line;
+        try {
+            line = meetingOf(a.plane, b.plane);
+        } catch (const FeatureFailure&) {
+            throw FeatureFailure("Its first two planes are parallel, so they do not meet.");
+        }
+        const kernel::Vector& n = c.plane.normal;
+        const kernel::Vector& d = line.direction;
+        const double across = n.x * d.x + n.y * d.y + n.z * d.z;
+        if (std::abs(across) < 1e-9) {
+            throw FeatureFailure("Its third plane runs alongside where the other two meet, so "
+                                 "the three do not meet in one point.");
+        }
+        const kernel::Point& o = line.origin;
+        const double t = (n.x * (c.plane.origin.x - o.x) + n.y * (c.plane.origin.y - o.y) +
+                          n.z * (c.plane.origin.z - o.z)) /
+                         across;
+        return {o.x + d.x * t, o.y + d.y * t, o.z + d.z * t};
+    }
+    }
+    throw FeatureFailure("It is a point of an unknown kind.");
+}
+
 kernel::Plane placeSketch(const SketchItem& sketch, const Document& document,
                           const BodyStates& bodies,
                           const std::unordered_map<ObjectId, PlaneState>& planes) {
@@ -1219,15 +1306,14 @@ std::string describeName(const Document& document, const std::string& name) {
     // A corner is named by the faces that meet there: "corner:a|b|c#0".
     if (name.rfind("corner:", 0) == 0) {
         const std::size_t hash = name.rfind('#');
-        const std::string faces = name.substr(7, hash == std::string::npos ? std::string::npos
-                                                                            : hash - 7);
+        const std::string faces =
+            name.substr(7, hash == std::string::npos ? std::string::npos : hash - 7);
         std::vector<std::string> described;
         std::size_t start = 0;
         while (start <= faces.size()) {
             const std::size_t bar = faces.find('|', start);
-            const std::string face = faces.substr(start, bar == std::string::npos
-                                                             ? std::string::npos
-                                                             : bar - start);
+            const std::string face =
+                faces.substr(start, bar == std::string::npos ? std::string::npos : bar - start);
             if (!face.empty()) {
                 described.push_back(describeFace(document, face));
             }
@@ -1328,6 +1414,8 @@ kernel::NamedShape evaluate(const Feature& feature, const Document& document,
             throw FeatureFailure("A construction plane makes no solid.");
         case FeatureKind::Axis:
             throw FeatureFailure("A construction axis makes no solid.");
+        case FeatureKind::Point:
+            throw FeatureFailure("A construction point makes no solid.");
         case FeatureKind::Hole:
             return drilled(feature, document, targetOf(feature, document, bodies));
         case FeatureKind::Fillet:
@@ -1400,8 +1488,8 @@ kernel::NamedShape evaluate(const Feature& feature, const Document& document,
             for (const std::string& name : feature.faces) {
                 const int face = kernel::findFace(body, name);
                 if (face < 0) {
-                    throw FeatureFailure("A face it tilts no longer exists: " +
-                                         describeName(document, name) + ".");
+                    throw FeatureFailure(
+                        "A face it tilts no longer exists: " + describeName(document, name) + ".");
                 }
                 faces.push_back(face);
             }
@@ -1442,8 +1530,8 @@ kernel::NamedShape evaluate(const Feature& feature, const Document& document,
             for (const std::string& name : feature.faces) {
                 const int index = kernel::findFace(body, name);
                 if (index < 0) {
-                    throw FeatureFailure("A face it splits no longer exists: " +
-                                         describeName(document, name) + ".");
+                    throw FeatureFailure(
+                        "A face it splits no longer exists: " + describeName(document, name) + ".");
                 }
                 faces.push_back(index);
             }
@@ -1451,9 +1539,8 @@ kernel::NamedShape evaluate(const Feature& feature, const Document& document,
                 throw FeatureFailure("It has no faces to split.");
             }
             const Cutter cutter = cutterOf(feature, body, document, bodies, tag);
-            return cutter.plane.has_value()
-                       ? kernel::splitFaces(body, faces, *cutter.plane, tag)
-                       : kernel::splitFaces(body, faces, cutter.shape, tag);
+            return cutter.plane.has_value() ? kernel::splitFaces(body, faces, *cutter.plane, tag)
+                                            : kernel::splitFaces(body, faces, cutter.shape, tag);
         }
         case FeatureKind::Combine: {
             kernel::NamedShape body = targetOf(feature, document, bodies);
@@ -1486,8 +1573,8 @@ kernel::NamedShape evaluate(const Feature& feature, const Document& document,
         case FeatureKind::MoveBody: {
             const kernel::NamedShape* source = nullptr;
             if (feature.copy) {
-                const auto found = feature.tools.empty() ? bodies.end()
-                                                         : bodies.find(feature.tools.front());
+                const auto found =
+                    feature.tools.empty() ? bodies.end() : bodies.find(feature.tools.front());
                 if (found == bodies.end() || found->second.shape.isNull()) {
                     throw FeatureFailure("The body it copies does not exist at this point in the "
                                          "timeline.");
@@ -1506,16 +1593,16 @@ kernel::NamedShape evaluate(const Feature& feature, const Document& document,
             kernel::NamedShape sized = *source;
             if (std::abs(feature.scale - 1.0) > 1e-12) {
                 const auto box = kernel::boundingBox(source->shape);
-                const kernel::Point middle =
-                    box.has_value() ? kernel::Point{(box->min.x + box->max.x) / 2.0,
-                                                    (box->min.y + box->max.y) / 2.0,
-                                                    (box->min.z + box->max.z) / 2.0}
-                                    : kernel::Point{};
+                const kernel::Point middle = box.has_value()
+                                                 ? kernel::Point{(box->min.x + box->max.x) / 2.0,
+                                                                 (box->min.y + box->max.y) / 2.0,
+                                                                 (box->min.z + box->max.z) / 2.0}
+                                                 : kernel::Point{};
                 sized.shape = kernel::scaled(source->shape, middle, feature.scale);
             }
             source = &sized;
-            kernel::Placement where = kernel::translation({feature.moveX, feature.moveY,
-                                                           feature.moveZ});
+            kernel::Placement where =
+                kernel::translation({feature.moveX, feature.moveY, feature.moveZ});
             if (!feature.reference.empty() && std::abs(feature.angle) > 1e-12) {
                 const kernel::Axis about = axisNamed(feature.reference, *source, document);
                 // Moved first, then turned about the axis where it stands.
@@ -1629,8 +1716,8 @@ kernel::NamedShape evaluate(const Feature& feature, const Document& document,
             } else {
                 const sketch::Entity* axis = sketch->geometry.find(feature.axis);
                 if (axis == nullptr || axis->kind != sketch::EntityKind::Line) {
-                    throw FeatureFailure("The line it turns about is no longer in " +
-                                         sketch->name + ".");
+                    throw FeatureFailure("The line it turns about is no longer in " + sketch->name +
+                                         ".");
                 }
                 const sketch::Point2 a = sketch->geometry.position(axis->start);
                 const sketch::Point2 b = sketch->geometry.position(axis->end);

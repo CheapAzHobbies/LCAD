@@ -40,12 +40,15 @@ function(lcad_add_gui_test name)
         add_test(NAME ${name}_2x
             COMMAND "${LCAD_XVFB_RUN}" --auto-servernum "--server-args=-screen 0 3400x2200x24"
                     $<TARGET_FILE:${name}>)
+        # A program runs every test of a part of the window in turn, which takes longer than
+        # the two minutes other tests are given; the more so at twice the scale, and beside
+        # others.
         set_tests_properties(${name}_2x PROPERTIES
-            LABELS gui ENVIRONMENT "${environment};QT_SCALE_FACTOR=2")
+            LABELS gui ENVIRONMENT "${environment};QT_SCALE_FACTOR=2" TIMEOUT 360)
     else()
         add_test(NAME ${name} COMMAND ${name})
     endif()
-    set_tests_properties(${name} PROPERTIES LABELS gui ENVIRONMENT "${environment}")
+    set_tests_properties(${name} PROPERTIES LABELS gui ENVIRONMENT "${environment}" TIMEOUT 360)
 endfunction()
 
 lcad_add_gui_test(lcad_viewport_tests ViewportTest.cpp)
