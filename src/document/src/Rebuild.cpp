@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <functional>
 #include <optional>
 
@@ -491,6 +492,63 @@ kernel::NamedShape copiesOf(const Feature& feature, const Document& document,
             copiers.emplace_back([axis, angle = step * k](const kernel::NamedShape& shape,
                                                           const std::string& prefix) {
                 return kernel::turned(shape, axis, angle, prefix);
+            });
+        }
+        break;
+    }
+    case FeatureKind::PathPattern: {
+        if (feature.count < 2) {
+            throw FeatureFailure("With only one, there is nothing to repeat.");
+        }
+        if (feature.count > 1000) {
+            throw FeatureFailure("It would make more than 1000 copies.");
+        }
+        const SketchItem* sketch = document.findSketch(feature.pathSketch);
+        if (sketch == nullptr) {
+            throw FeatureFailure("The sketch of its path is gone.");
+        }
+        const kernel::Shape path = sketchShape(*sketch, SketchPart::Ordinary);
+        if (path.isNull()) {
+            throw FeatureFailure("Its path, " + sketch->name + ", has no curves.");
+        }
+        double length = 0.0;
+        bool closed = false;
+        try {
+            length = kernel::pathLength(path);
+            closed = kernel::pathClosed(path);
+        } catch (const kernel::Error&) {
+            throw FeatureFailure("The curves of its path, " + sketch->name +
+                                 ", do not join end to end into one chain.");
+        }
+        double step = feature.spacing;
+        if (feature.fillPath) {
+            // Over all of an open path, ends included; evenly all the way round a closed one.
+            step = length / (closed ? feature.count : feature.count - 1);
+        } else {
+            if (!std::isfinite(step) || step <= 1e-9) {
+                throw FeatureFailure("Its spacing has to be more than zero.");
+            }
+            if (!closed && step * (feature.count - 1) > length + 1e-6) {
+                char buffer[160];
+                std::snprintf(buffer, sizeof buffer,
+                              "The copies run past the end of its path, which is %.4g mm long.",
+                              length);
+                throw FeatureFailure(buffer);
+            }
+        }
+        // The path starts where it is nearest what is copied.
+        const kernel::NamedShape& first = pieces.front().shape;
+        const auto box = kernel::boundingBox(first.shape);
+        const kernel::Point near =
+            box.has_value() ? kernel::Point{(box->min.x + box->max.x) / 2.0,
+                                            (box->min.y + box->max.y) / 2.0,
+                                            (box->min.z + box->max.z) / 2.0}
+                            : kernel::Point{};
+        for (int k = 1; k < feature.count; ++k) {
+            copiers.emplace_back([path, near, &feature, distance = step * k](
+                                     const kernel::NamedShape& shape, const std::string& prefix) {
+                return kernel::alongPath(shape, path, near, feature.flipped, distance,
+                                         feature.turnWithPath, prefix);
             });
         }
         break;
@@ -1099,6 +1157,7 @@ kernel::NamedShape evaluate(const Feature& feature, const Document& document,
         case FeatureKind::Mirror:
         case FeatureKind::RectangularPattern:
         case FeatureKind::CircularPattern:
+        case FeatureKind::PathPattern:
             return copiesOf(feature, document, targetOf(feature, document, bodies), bodies);
         case FeatureKind::Plane:
             throw FeatureFailure("A construction plane makes no solid.");

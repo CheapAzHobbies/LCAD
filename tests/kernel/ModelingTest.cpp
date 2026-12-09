@@ -491,6 +491,64 @@ TEST_CASE("Copies keep their faces' names, behind a prefix", "[kernel][modeling]
                     std::invalid_argument);
 }
 
+TEST_CASE("Copies go along a path, moved or turned as it turns", "[kernel][modeling]") {
+    // A 2 by 8 block, its long side along Y, at (30, 0): on a circle of radius 30 about the
+    // origin, along the circle's way there.
+    const Region bar{rectangle(planeXY(), 29.0, -4.0, 2.0, 8.0), {}};
+    const NamedShape original = pull(planeXY(), {bar}, 0.0, 3.0, "9");
+    const Point near{30.0, 0.0, 1.5};
+    const Shape round = makeCircleEdge(planeXY(), 0.0, 0.0, 30.0);
+    CHECK_THAT(pathLength(round), WithinRel(2.0 * pi * 30.0, 1e-9));
+    CHECK(pathClosed(round));
+    const double quarter = pi * 30.0 / 2.0;
+
+    // A quarter of the way round, counter-clockwise: at (0, 30).
+    const NamedShape moved = alongPath(original, round, near, false, quarter, false, "9/1");
+    auto box = boundingBox(moved.shape);
+    REQUIRE(box.has_value());
+    CHECK_THAT(box->min.x, WithinAbs(-1.0, 1e-6));
+    CHECK_THAT(box->max.x, WithinAbs(1.0, 1e-6));
+    CHECK_THAT(box->min.y, WithinAbs(26.0, 1e-6));
+    CHECK_THAT(box->max.y, WithinAbs(34.0, 1e-6));
+    CHECK(findFace(moved, "9/1/9/start/1") >= 0);
+
+    // Turned with the path, it lies along the circle there: long along X.
+    const NamedShape turnedWith = alongPath(original, round, near, false, quarter, true, "9/2");
+    box = boundingBox(turnedWith.shape);
+    REQUIRE(box.has_value());
+    CHECK_THAT(box->min.x, WithinAbs(-4.0, 1e-6));
+    CHECK_THAT(box->max.x, WithinAbs(4.0, 1e-6));
+    CHECK_THAT(box->min.y, WithinAbs(29.0, 1e-6));
+    CHECK_THAT(box->max.y, WithinAbs(31.0, 1e-6));
+    CHECK_THAT(volume(turnedWith.shape), WithinRel(48.0, 1e-9));
+
+    // The other way round: at (0, -30). Past a whole lap, it goes on round.
+    box = boundingBox(alongPath(original, round, near, true, quarter, false, "9/3").shape);
+    REQUIRE(box.has_value());
+    CHECK_THAT(box->max.y, WithinAbs(-26.0, 1e-6));
+    box = boundingBox(
+        alongPath(original, round, near, false, quarter + 2.0 * pi * 30.0, false, "9/4").shape);
+    REQUIRE(box.has_value());
+    CHECK_THAT(box->min.y, WithinAbs(26.0, 1e-6));
+
+    // An open path starts at its end nearer the original, whichever way it was drawn.
+    const Shape line = makeSegment({100.0, 0.0, 0.0}, {30.0, 0.0, 0.0});
+    CHECK_FALSE(pathClosed(line));
+    CHECK_THAT(pathLength(line), WithinRel(70.0, 1e-9));
+    box = boundingBox(alongPath(original, line, near, false, 20.0, false, "9/5").shape);
+    REQUIRE(box.has_value());
+    CHECK_THAT(box->min.x, WithinAbs(49.0, 1e-6));
+    // Reversed, it starts at the far end: moved as far as from there to 20 along.
+    box = boundingBox(alongPath(original, line, near, true, 20.0, false, "9/6").shape);
+    REQUIRE(box.has_value());
+    CHECK_THAT(box->min.x, WithinAbs(29.0 - 20.0, 1e-6));
+
+    // Curves that do not join make no path.
+    const Shape apart = makeCompound({line, makeSegment({0.0, 50.0, 0.0}, {0.0, 60.0, 0.0})});
+    CHECK_THROWS_AS(pathLength(apart), Error);
+    CHECK_THROWS_AS(alongPath(original, apart, near, false, 5.0, false, "9"), Error);
+}
+
 TEST_CASE("Edges and faces stand for axes", "[kernel][modeling]") {
     // A cylinder of radius 5 and height 10 standing at (20, 0, 0).
     const Shape rod = translated(makeCylinder(5.0, 10.0), 20.0, 0.0, 0.0);

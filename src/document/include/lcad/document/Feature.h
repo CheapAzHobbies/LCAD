@@ -90,6 +90,9 @@ enum class FeatureKind {
     /// `text` in letters `size` tall, starting at (`textU`, `textV`) of `sketch`'s plane, pulled
     /// `distance` along its normal: a body of its own, or embossed or engraved by `operation`.
     Text,
+    /// Repeats features, or the whole body, along the curves of `pathSketch`: `count` in all,
+    /// `spacing` apart along it, or spread over all of it with `fillPath`.
+    PathPattern,
 };
 
 [[nodiscard]] const char* toString(FeatureKind kind);
@@ -243,6 +246,10 @@ struct Feature {
     std::string reference2;
     /// How many there are in all, the original included: along `reference`, around the axis.
     int count = 2;
+    /// Path pattern: spread evenly over the whole path, rather than `spacing` apart.
+    bool fillPath = false;
+    /// Path pattern: each copy turned as the path turns, rather than only moved.
+    bool turnWithPath = false;
     /// Rectangular pattern: how many along `reference2`.
     int count2 = 1;
     /// Rectangular pattern: the distance from one to the next, in millimeters, along each
@@ -307,7 +314,8 @@ struct Feature {
     /// Countersink: the angle of its cone, in degrees.
     double countersinkAngle = 90.0;
     /// Drilled along the sketch's normal rather than against it: from the sketch's front, the
-    /// side it is looked at from, toward its back is the usual way.
+    /// side it is looked at from, toward its back is the usual way. Path pattern: from the
+    /// path's other end, or the other way round a closed path.
     bool flipped = false;
     /// The points of the sketch to drill at, any points, such as the centers of circles. Empty
     /// means what holePoints() goes by.

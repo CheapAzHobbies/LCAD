@@ -97,6 +97,13 @@ a whole body: select the feature in the timeline first, or check it in the panel
 direction, or axis is one through the origin, a construction plane or axis, or an edge or face
 you click in the 3D view.
 
+**Pattern on Path** (beside them) copies the same way along the curves of a sketch, which have to
+join end to end, open or closed: choose the sketch under **Path**. The copies are spread over the
+whole path, or, with **Spread over the whole path** unchecked, set **Spacing** apart along it. An
+open path starts at its end nearer what is copied, and a closed one at its point nearest it;
+**Flip Direction** starts from the other end, or goes the other way round. With **Turn with the
+path**, each copy is turned as the path turns, so that a slot along a curve stays along it.
+
 ## Surfaces
 
 A surface is a body of faces that need not enclose anything: a sheet. Surfaces are made under

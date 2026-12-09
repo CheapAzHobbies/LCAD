@@ -98,7 +98,7 @@ large project of its own. Both come after the gaps in mechanical modeling below.
 | Move, copy bodies | Have | Since 2026-11-12, by distances and a turn about an axis. |
 | Scale bodies | Have | In Move/Copy Body, about the body's middle. |
 | Mirror, rectangular and circular patterns | Have | |
-| Pattern along a path | No | |
+| Pattern along a path | Have | Since 2026-12-09: spread over the path or set apart, moved or turned with it. |
 
 ## 4. Surfaces, freeform, mesh, sheet metal
 

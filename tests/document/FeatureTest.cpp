@@ -728,6 +728,88 @@ TEST_CASE("A feature can be tried on the model without changing it", "[document]
     CHECK(heard > 0);
 }
 
+TEST_CASE("A pattern on a path repeats features along the curves of a sketch",
+          "[document][feature]") {
+    Bracket made;
+    drawOutline(made, 100.0, 40.0);
+    Document& document = made.document;
+    made.plate = document.addFeature(pullOf(made.outline, 5.0));
+    const ObjectId body = document.findFeature(made.plate)->body;
+    made.holes = document.addSketch("Holes", lcad::kernel::planeXY());
+    lcad::sketch::Sketch s;
+    made.circle = s.addCircle({10.0, 20.0}, 3.0);
+    document.setSketchGeometry(made.holes, s, "Circle");
+    made.hole = document.addFeature(pullOf(made.holes, 5.0, Operation::Cut, body));
+    const double hole = pi * 9.0 * 5.0;
+    const double solid = 100.0 * 40.0 * 5.0;
+    REQUIRE_THAT(made.volume(), WithinRel(solid - hole, 1e-6));
+
+    // A path from the far end back to the hole: it starts at the end nearer the hole.
+    const ObjectId way = document.addSketch("Way", lcad::kernel::planeXY());
+    lcad::sketch::Sketch line;
+    line.addLine({90.0, 20.0}, {10.0, 20.0});
+    document.setSketchGeometry(way, line, "Line");
+
+    Feature along;
+    along.kind = FeatureKind::PathPattern;
+    along.body = body;
+    along.sources = {made.hole};
+    along.pathSketch = way;
+    along.count = 5;
+    along.fillPath = true;
+    const ObjectId pattern = document.addFeature(along);
+    CHECK(document.findFeature(pattern)->name == "Path Pattern 1");
+    REQUIRE(document.featureError(pattern).empty());
+    // At 10, 30, 50, 70, and 90.
+    CHECK_THAT(made.volume(), WithinRel(solid - 5.0 * hole, 1e-6));
+
+    // Set apart instead: three, 15 apart, fit; five, 25 apart, do not.
+    Feature apart = *document.findFeature(pattern);
+    apart.fillPath = false;
+    apart.count = 3;
+    apart.spacing = 15.0;
+    document.changeFeature(pattern, apart);
+    CHECK(document.featureError(pattern).empty());
+    CHECK_THAT(made.volume(), WithinRel(solid - 3.0 * hole, 1e-6));
+    apart.count = 5;
+    apart.spacing = 25.0;
+    document.changeFeature(pattern, apart);
+    CHECK_THAT(document.featureError(pattern), ContainsSubstring("past the end of its path"));
+    document.undo();
+    document.undo();
+
+    // It follows its path: a shorter one brings the spread copies closer, still five.
+    lcad::sketch::Sketch moved;
+    moved.addLine({50.0, 20.0}, {10.0, 20.0});
+    document.setSketchGeometry(way, moved, "Line");
+    CHECK(document.featureError(pattern).empty());
+    // At 10, 20, 30, 40, and 50: holes 6 across, 10 apart, do not overlap.
+    CHECK_THAT(made.volume(), WithinRel(solid - 5.0 * hole, 1e-6));
+    document.undo();
+
+    // Saved and opened again, it is the same pattern.
+    const lcad::test::TempDir directory;
+    const auto path = directory.file("path-pattern.lcad");
+    saveDocument(document, path);
+    const LoadedDocument loaded = loadDocument(path);
+    CHECK(loaded.warnings.empty());
+    const Feature* reread = loaded.document->findFeature(pattern);
+    REQUIRE(reread != nullptr);
+    CHECK(*reread == *document.findFeature(pattern));
+    CHECK(loaded.document->featureError(pattern).empty());
+
+    // Curves that do not join end to end make no path.
+    const ObjectId broken = document.addSketch("Broken", lcad::kernel::planeXY());
+    lcad::sketch::Sketch two;
+    two.addLine({10.0, 20.0}, {30.0, 20.0});
+    two.addLine({50.0, 20.0}, {70.0, 20.0});
+    document.setSketchGeometry(broken, two, "Lines");
+    Feature lost = *document.findFeature(pattern);
+    lost.pathSketch = broken;
+    document.changeFeature(pattern, lost);
+    CHECK_THAT(document.featureError(pattern), ContainsSubstring("do not join end to end"));
+}
+
 TEST_CASE("Patterns and mirrors repeat features and follow them", "[document][feature]") {
     Bracket made;
     drawOutline(made, 60.0, 40.0);

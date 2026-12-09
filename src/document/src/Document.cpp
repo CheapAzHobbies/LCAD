@@ -74,7 +74,7 @@ bool usesSketch(const Feature& feature) {
 // first that is not.
 template <typename Find>
 bool hasSketches(const Feature& feature, Find&& find, ObjectId& missing) {
-    if (feature.kind == FeatureKind::Pipe) {
+    if (feature.kind == FeatureKind::Pipe || feature.kind == FeatureKind::PathPattern) {
         missing = feature.pathSketch;
         return find(feature.pathSketch) != nullptr;
     }

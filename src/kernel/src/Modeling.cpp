@@ -29,6 +29,10 @@
 #include <BRepOffsetAPI_MakePipe.hxx>
 #include <BRepOffsetAPI_MakePipeShell.hxx>
 #include <BRepAdaptor_CompCurve.hxx>
+#include <BRepLib_FindSurface.hxx>
+#include <Extrema_ExtPC.hxx>
+#include <GCPnts_AbscissaPoint.hxx>
+#include <Geom_Plane.hxx>
 #include <BRepBuilderAPI_MakeEdge.hxx>
 #include <BRepBuilderAPI_MakeWire.hxx>
 #include <BRepBuilderAPI_MakePolygon.hxx>
@@ -1715,6 +1719,126 @@ NamedShape mirrored(const NamedShape& shape, const Plane& plane, const std::stri
     placement.SetMirror(gp_Ax2(gp_Pnt(plane.origin.x, plane.origin.y, plane.origin.z),
                                gp_Dir(plane.normal.x, plane.normal.y, plane.normal.z)));
     return copied(shape, placement, prefix, "mirror");
+}
+
+double pathLength(const Shape& path) {
+    if (path.isNull()) {
+        throw std::invalid_argument("path length: there is no path");
+    }
+    return occt::guarded("path length", [&] {
+        const BRepAdaptor_CompCurve curve(chainOf(path, "path length"), Standard_True);
+        return GCPnts_AbscissaPoint::Length(curve);
+    });
+}
+
+bool pathClosed(const Shape& path) {
+    if (path.isNull()) {
+        throw std::invalid_argument("path: there is no path");
+    }
+    return occt::guarded("path", [&] {
+        const BRepAdaptor_CompCurve curve(chainOf(path, "path"), Standard_True);
+        return curve.Value(curve.FirstParameter())
+                   .IsEqual(curve.Value(curve.LastParameter()), outlineTolerance);
+    });
+}
+
+NamedShape alongPath(const NamedShape& shape, const Shape& path, const Point& near,
+                     bool reversed, double distance, bool turn, const std::string& prefix) {
+    if (path.isNull()) {
+        throw std::invalid_argument("along path: there is no path");
+    }
+    if (!std::isfinite(distance)) {
+        throw std::invalid_argument("along path: the distance is not finite");
+    }
+    const gp_Trsf placement = occt::guarded("pattern along a path", [&] {
+        const TopoDS_Wire wire = chainOf(path, "pattern along a path");
+        const BRepAdaptor_CompCurve curve(wire, Standard_True);
+        const double first = curve.FirstParameter();
+        const double last = curve.LastParameter();
+        const double length = GCPnts_AbscissaPoint::Length(curve);
+        if (length < 1e-9) {
+            throw Error("pattern along a path", "the path has no length");
+        }
+        const gp_Pnt target(near.x, near.y, near.z);
+        const bool closed = curve.Value(first).IsEqual(curve.Value(last), outlineTolerance);
+        // Where it starts, as a parameter, and where the copy goes, as one.
+        double start = first;
+        double end = first;
+        if (closed) {
+            Extrema_ExtPC nearest(target, curve);
+            if (nearest.IsDone() && nearest.NbExt() > 0) {
+                int best = 1;
+                for (int i = 2; i <= nearest.NbExt(); ++i) {
+                    if (nearest.SquareDistance(i) < nearest.SquareDistance(best)) {
+                        best = i;
+                    }
+                }
+                start = nearest.Point(best).Parameter();
+            }
+            // Round and round: measured from the chain's own start, within one lap.
+            const double before = GCPnts_AbscissaPoint::Length(curve, first, start);
+            double along = std::fmod(before + (reversed ? -distance : distance), length);
+            if (along < 0.0) {
+                along += length;
+            }
+            const GCPnts_AbscissaPoint there(curve, along, first);
+            if (!there.IsDone()) {
+                throw Error("pattern along a path", "a place along the path could not be found");
+            }
+            end = there.Parameter();
+        } else {
+            const bool lastNearer = curve.Value(last).SquareDistance(target) <
+                                    curve.Value(first).SquareDistance(target);
+            const bool fromLast = lastNearer != reversed;
+            start = fromLast ? last : first;
+            const GCPnts_AbscissaPoint there(curve, fromLast ? -distance : distance, start);
+            if (!there.IsDone()) {
+                throw Error("pattern along a path", "a place along the path could not be found");
+            }
+            end = there.Parameter();
+        }
+        gp_Pnt from;
+        gp_Vec fromTangent;
+        gp_Pnt to;
+        gp_Vec toTangent;
+        curve.D1(start, from, fromTangent);
+        curve.D1(end, to, toTangent);
+        gp_Trsf result;
+        result.SetTranslation(gp_Vec(from, to));
+        if (!turn || fromTangent.Magnitude() < 1e-12 || toTangent.Magnitude() < 1e-12) {
+            return result;
+        }
+        const gp_Dir a(fromTangent);
+        const gp_Dir b(toTangent);
+        // About the normal of the path's plane where it has one, so that a half turn goes the
+        // way the path does; and otherwise about what is square to both directions.
+        gp_Dir about;
+        double angle = 0.0;
+        BRepLib_FindSurface flat(wire, outlineTolerance, Standard_True);
+        const Handle(Geom_Plane) plane =
+            flat.Found() ? Handle(Geom_Plane)::DownCast(flat.Surface()) : Handle(Geom_Plane)();
+        if (!plane.IsNull()) {
+            about = plane->Position().Direction();
+            angle = std::atan2(a.Crossed(b).Dot(about), a.Dot(b));
+        } else {
+            const gp_Vec cross = gp_Vec(a).Crossed(gp_Vec(b));
+            if (cross.Magnitude() < 1e-9) {
+                if (a.Dot(b) > 0.0) {
+                    return result;
+                }
+                const gp_Vec other = std::abs(a.X()) < 0.9 ? gp_Vec(1, 0, 0) : gp_Vec(0, 1, 0);
+                about = gp_Dir(gp_Vec(a).Crossed(other));
+                angle = M_PI;
+            } else {
+                about = gp_Dir(cross);
+                angle = std::atan2(cross.Magnitude(), a.Dot(b));
+            }
+        }
+        gp_Trsf rotation;
+        rotation.SetRotation(gp_Ax1(from, about), angle);
+        return result * rotation;
+    });
+    return copied(shape, placement, prefix, "pattern along a path");
 }
 
 namespace {

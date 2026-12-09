@@ -556,6 +556,26 @@ const QHash<QString, Drawing>& drawings() {
              i.ellipse(12, 19.5, 2.6, 2.6);
              i.ellipse(4.5, 12, 2.6, 2.6);
          }},
+        {QStringLiteral("pattern-path"),
+         [](const Ink& i) {
+             // The original, tinted, and its copies along a curve.
+             i.p.save();
+             QPen dashed = i.p.pen();
+             dashed.setStyle(Qt::DotLine);
+             i.p.setPen(dashed);
+             QPainterPath curve;
+             curve.moveTo(3, 19);
+             curve.cubicTo(8, 2, 16, 22, 21, 5);
+             i.p.drawPath(curve);
+             i.p.restore();
+             QPainterPath first;
+             first.addEllipse(QPointF(4, 17), 2.4, 2.4);
+             i.p.fillPath(first, i.accent);
+             i.ellipse(4, 17, 2.4, 2.4);
+             i.ellipse(9.5, 10.5, 2.4, 2.4);
+             i.ellipse(14.5, 13.5, 2.4, 2.4);
+             i.ellipse(20, 7, 2.4, 2.4);
+         }},
         // View
         {QStringLiteral("fit"),
          [](const Ink& i) {

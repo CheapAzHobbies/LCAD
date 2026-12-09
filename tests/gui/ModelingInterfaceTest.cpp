@@ -115,6 +115,7 @@ private slots:
     void textIsWrittenRaisedAndEngraved();
     void featuresAreSavedAndOpenedAgain();
     void patternsAndMirrorsRepeatFeatures();
+    void aPatternGoesAlongAPath();
     void measureGivesDistancesAndAngles();
     void sketchesFollowConstructionPlanesAndFaces();
     void holesAreDrilledAtSketchPoints();
@@ -1379,6 +1380,78 @@ void ModelingInterfaceTest::featuresAreSavedAndOpenedAgain() {
     for (const ObjectId id : window.document()->timeline()) {
         QVERIFY(!window.timeline()->itemRect(id).isEmpty());
     }
+}
+
+void ModelingInterfaceTest::aPatternGoesAlongAPath() {
+    MainWindow window;
+    show(window);
+    drawPlate(window, 60.0, 40.0);
+    const ObjectId plate = pullPlate(window);
+    QTRY_VERIFY(panel(window) == nullptr);
+    const ObjectId holes = drawHole(window, 10.0, 10.0, 3.0);
+    window.browser()->setSelection({}, {holes});
+    QVERIFY(trigger(window, "solid.pull"));
+    typeInto(panel(window), "distance", 8.0);
+    QTest::mouseClick(okButton(panel(window)), Qt::LeftButton);
+    QTRY_VERIFY(panel(window) == nullptr);
+    const ObjectId hole = window.document()->features().back().id;
+    const double solid = 60.0 * 40.0 * 8.0;
+    const double one = pi * 9.0 * 8.0;
+    // A path from the hole to (50, 10), then up to (50, 30).
+    const ObjectId way = window.document()->addSketch("Way", lcad::kernel::planeXY());
+    lcad::sketch::Sketch bent = window.document()->findSketch(way)->geometry;
+    bent.addLine({10.0, 10.0}, {50.0, 10.0});
+    bent.addLine({50.0, 10.0}, {50.0, 30.0});
+    window.document()->setSketchGeometry(way, bent, "Lines");
+
+    clickTimeline(window, hole);
+    QVERIFY(action(window, "solid.patternPath") != nullptr);
+    QVERIFY(action(window, "solid.patternPath")->isEnabled());
+    QVERIFY(trigger(window, "solid.patternPath"));
+    FeaturePanel* along = panel(window);
+    QVERIFY(along != nullptr);
+    QCOMPARE(along->kind(), lcad::document::FeatureKind::PathPattern);
+    QCOMPARE(along->feature().sources, (std::vector<ObjectId>{hole}));
+    // The sketch with no closed outline is taken as the path.
+    QCOMPARE(along->feature().pathSketch, way);
+    QVERIFY(along->feature().fillPath);
+    QVERIFY(!along->findChild<QDoubleSpinBox*>(QStringLiteral("spacing"))->isVisible());
+    QVERIFY(along->findChild<QComboBox*>(QStringLiteral("reference")) == nullptr);
+    // Four spread over the 60 of the path: 20 apart.
+    QCOMPARE(along->feature().count, 4);
+    QTRY_VERIFY2(along->errorText().isEmpty(), qPrintable(along->errorText()));
+    QVERIFY(okButton(along)->isEnabled());
+    QTest::mouseClick(okButton(along), Qt::LeftButton);
+    QTRY_VERIFY(panel(window) == nullptr);
+    const ObjectId pattern = window.document()->features().back().id;
+    QCOMPARE(window.document()->findFeature(pattern)->kind,
+             lcad::document::FeatureKind::PathPattern);
+    QVERIFY(window.document()->featureError(pattern).empty());
+    QVERIFY(nearly(volumeOf(window, plate), solid - 4.0 * one));
+    // Its path has done its work and is put away.
+    QVERIFY(!window.document()->findSketch(way)->visible);
+
+    // Edited: three, 25 apart, the last round the corner at (50, 20).
+    clickTimeline(window, pattern, true);
+    along = panel(window);
+    QVERIFY(along != nullptr);
+    auto* fill = along->findChild<QCheckBox*>(QStringLiteral("fillPath"));
+    QVERIFY(fill != nullptr && fill->isChecked());
+    fill->setChecked(false);
+    QVERIFY(along->findChild<QDoubleSpinBox*>(QStringLiteral("spacing"))->isVisible());
+    along->findChild<QSpinBox*>(QStringLiteral("count"))->setValue(3);
+    along->findChild<QDoubleSpinBox*>(QStringLiteral("spacing"))->setValue(25.0);
+    QCOMPARE(along->feature().count, 3);
+    QCOMPARE(along->feature().spacing, 25.0);
+    QTRY_VERIFY2(along->errorText().isEmpty(), qPrintable(along->errorText()));
+    QTest::mouseClick(okButton(along), Qt::LeftButton);
+    QTRY_VERIFY(panel(window) == nullptr);
+    QVERIFY(window.document()->featureError(pattern).empty());
+    QVERIFY(nearly(volumeOf(window, plate), solid - 3.0 * one));
+    window.viewport()->setStandardView(StandardView::Top);
+    window.viewport()->fitAll();
+    render(window);
+    keepFrame(window.grab().toImage(), "modeling-path-pattern");
 }
 
 void ModelingInterfaceTest::patternsAndMirrorsRepeatFeatures() {

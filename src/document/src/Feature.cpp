@@ -21,6 +21,7 @@ constexpr KindName kindNames[] = {
     {FeatureKind::Mirror, "Mirror"},
     {FeatureKind::RectangularPattern, "Rectangular Pattern"},
     {FeatureKind::CircularPattern, "Circular Pattern"},
+    {FeatureKind::PathPattern, "Path Pattern"},
     {FeatureKind::Plane, "Plane"},
     {FeatureKind::Hole, "Hole"},
     {FeatureKind::Axis, "Axis"},

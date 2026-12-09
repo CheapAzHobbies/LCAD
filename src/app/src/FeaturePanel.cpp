@@ -43,7 +43,12 @@ enum Extent { OneSide = 0, Symmetric = 1, TwoSides = 2, ToFace = 3, ThroughAll =
 
 bool copies(FeatureKind kind) {
     return kind == FeatureKind::Mirror || kind == FeatureKind::RectangularPattern ||
-           kind == FeatureKind::CircularPattern;
+           kind == FeatureKind::CircularPattern || kind == FeatureKind::PathPattern;
+}
+
+// Copies placed by a direction, a plane, or an axis: all but a pattern on a path.
+bool placesCopies(FeatureKind kind) {
+    return copies(kind) && kind != FeatureKind::PathPattern;
 }
 
 } // namespace
@@ -66,6 +71,8 @@ QString featureKindName(FeatureKind kind) {
         return FeaturePanel::tr("Rectangular Pattern");
     case FeatureKind::CircularPattern:
         return FeaturePanel::tr("Circular Pattern");
+    case FeatureKind::PathPattern:
+        return FeaturePanel::tr("Pattern on Path");
     case FeatureKind::Plane:
         return FeaturePanel::tr("Plane");
     case FeatureKind::Hole:
@@ -272,7 +279,7 @@ FeaturePanel::FeaturePanel(FeatureKind kind, const document::Document* document,
         m_form->addRow(tr("Body"), m_body);
         fillBodies();
     }
-    if (copies(kind) || kind == FeatureKind::Plane || kind == FeatureKind::Axis ||
+    if (placesCopies(kind) || kind == FeatureKind::Plane || kind == FeatureKind::Axis ||
         kind == FeatureKind::MoveFace || kind == FeatureKind::Draft ||
         kind == FeatureKind::SplitBody) {
         m_reference = new QComboBox(this);
@@ -573,6 +580,41 @@ FeaturePanel::FeaturePanel(FeatureKind kind, const document::Document* document,
         m_angle->setToolTip(tr("The angle they are spread over. At 360° they go evenly all "
                                "the way round."));
         break;
+    case FeatureKind::PathPattern: {
+        m_path = new QComboBox(this);
+        m_path->setObjectName(QStringLiteral("path"));
+        m_path->setToolTip(tr("The sketch whose curves the copies go along. They have to join "
+                              "end to end, open or closed."));
+        connect(m_path, &QComboBox::activated, this, [this] { readFields(); });
+        m_form->addRow(tr("Path"), m_path);
+        fillPaths();
+        m_count = addCount(QStringLiteral("count"), tr("Count"), 4);
+        auto* fill = new QCheckBox(tr("Spread over the whole path"), this);
+        fill->setObjectName(QStringLiteral("fillPath"));
+        fill->setToolTip(tr("From one end of the path to the other, or evenly all the way round "
+                            "a closed one, rather than a set distance apart."));
+        connect(fill, &QCheckBox::toggled, this, [this] { readFields(); });
+        m_form->addRow(QString(), fill);
+        m_spacing = addField(QStringLiteral("spacing"), tr("Spacing"), 0.0, largestInput,
+                             tr(" mm"));
+        m_spacing->setValue(20.0);
+        m_spacing->setToolTip(tr("How far apart they are, measured along the path."));
+        auto* turn = new QCheckBox(tr("Turn with the path"), this);
+        turn->setObjectName(QStringLiteral("turnWithPath"));
+        turn->setToolTip(tr("Turn each copy as the path turns, rather than only moving it."));
+        connect(turn, &QCheckBox::toggled, this, [this] { readFields(); });
+        m_form->addRow(QString(), turn);
+        auto* flip = new QPushButton(tr("Flip Direction"), this);
+        flip->setObjectName(QStringLiteral("flipPath"));
+        flip->setToolTip(tr("Start from the path's other end, or go the other way round a "
+                            "closed path."));
+        connect(flip, &QPushButton::clicked, this, [this] {
+            m_feature.flipped = !m_feature.flipped;
+            readFields();
+        });
+        m_form->addRow(QString(), flip);
+        break;
+    }
     case FeatureKind::Hole:
         m_holeKind = new QComboBox(this);
         m_holeKind->setObjectName(QStringLiteral("holeKind"));
@@ -1407,7 +1449,15 @@ void FeaturePanel::setFeature(const document::Feature& feature) {
         }
         if (m_spacing != nullptr) {
             m_spacing->setValue(feature.spacing);
+        }
+        if (m_spacing2 != nullptr) {
             m_spacing2->setValue(feature.spacing2);
+        }
+        if (auto* fill = findChild<QCheckBox*>(QStringLiteral("fillPath"))) {
+            fill->setChecked(feature.fillPath);
+        }
+        if (auto* turn = findChild<QCheckBox*>(QStringLiteral("turnWithPath"))) {
+            turn->setChecked(feature.turnWithPath);
         }
     }
     fillAxes();
@@ -1588,6 +1638,8 @@ bool FeaturePanel::hasInput() const {
     case FeatureKind::RectangularPattern:
     case FeatureKind::CircularPattern:
         return m_feature.body.isValid() && !m_feature.reference.empty();
+    case FeatureKind::PathPattern:
+        return m_feature.body.isValid() && m_feature.pathSketch.isValid();
     case FeatureKind::Plane:
         return !m_feature.reference.empty() &&
                (m_feature.planeKind == document::PlaneKind::Offset ||
@@ -1711,7 +1763,9 @@ void FeaturePanel::readFields() {
                     document::ObjectId{m_sources->item(i)->data(Qt::UserRole).toULongLong()});
             }
         }
-        m_feature.reference = m_reference->currentData().toString().toStdString();
+        if (m_reference != nullptr) {
+            m_feature.reference = m_reference->currentData().toString().toStdString();
+        }
         if (m_reference2 != nullptr) {
             m_feature.reference2 = m_reference2->currentData().toString().toStdString();
             const bool second = !m_feature.reference2.empty();
@@ -1728,7 +1782,17 @@ void FeaturePanel::readFields() {
         }
         if (m_spacing != nullptr) {
             m_feature.spacing = m_spacing->value();
+        }
+        if (m_spacing2 != nullptr) {
             m_feature.spacing2 = m_spacing2->value();
+        }
+        if (auto* fill = findChild<QCheckBox*>(QStringLiteral("fillPath"))) {
+            m_feature.fillPath = fill->isChecked();
+            m_spacing->setVisible(!m_feature.fillPath);
+            m_form->labelForField(m_spacing)->setVisible(!m_feature.fillPath);
+        }
+        if (auto* turn = findChild<QCheckBox*>(QStringLiteral("turnWithPath"))) {
+            m_feature.turnWithPath = turn->isChecked();
         }
     }
     if (m_feature.kind == FeatureKind::Hole) {
@@ -2038,7 +2102,8 @@ void FeaturePanel::updatePicked() {
     }
     case FeatureKind::Mirror:
     case FeatureKind::RectangularPattern:
-    case FeatureKind::CircularPattern: {
+    case FeatureKind::CircularPattern:
+    case FeatureKind::PathPattern: {
         const document::Body* body = m_document->findBody(m_feature.body);
         if (body == nullptr) {
             text = tr("There is no body to copy from.");

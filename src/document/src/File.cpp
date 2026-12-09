@@ -655,8 +655,14 @@ nlohmann::ordered_json writeFeature(const Feature& feature) {
             out["sections"].push_back(std::move(s));
         }
     }
-    if (feature.kind == FeatureKind::Sweep || feature.kind == FeatureKind::Pipe) {
+    if (feature.kind == FeatureKind::Sweep || feature.kind == FeatureKind::Pipe ||
+        feature.kind == FeatureKind::PathPattern) {
         out["pathSketch"] = feature.pathSketch.value;
+    }
+    if (feature.kind == FeatureKind::PathPattern) {
+        out["fillPath"] = feature.fillPath;
+        out["turnWithPath"] = feature.turnWithPath;
+        out["flipped"] = feature.flipped;
     }
     if (feature.kind == FeatureKind::Combine || feature.kind == FeatureKind::MoveBody ||
         feature.kind == FeatureKind::Stitch || feature.kind == FeatureKind::OffsetSurface) {
@@ -697,7 +703,7 @@ nlohmann::ordered_json writeFeature(const Feature& feature) {
         out["section"] = feature.section;
     }
     if (feature.kind == FeatureKind::Mirror || feature.kind == FeatureKind::RectangularPattern ||
-        feature.kind == FeatureKind::CircularPattern) {
+        feature.kind == FeatureKind::CircularPattern || feature.kind == FeatureKind::PathPattern) {
         out["sources"] = ordered_json::array();
         for (const ObjectId source : feature.sources) {
             out["sources"].push_back(source.value);
@@ -850,8 +856,14 @@ Feature readFeature(const json& entry, const std::filesystem::path& path) {
             feature.sections.push_back(std::move(section));
         }
     }
-    if (feature.kind == FeatureKind::Sweep || feature.kind == FeatureKind::Pipe) {
+    if (feature.kind == FeatureKind::Sweep || feature.kind == FeatureKind::Pipe ||
+        feature.kind == FeatureKind::PathPattern) {
         feature.pathSketch = ObjectId{idMember(entry, "pathSketch", where, path)};
+    }
+    if (feature.kind == FeatureKind::PathPattern) {
+        feature.fillPath = boolMember(entry, "fillPath", where, path);
+        feature.turnWithPath = boolMember(entry, "turnWithPath", where, path);
+        feature.flipped = boolMember(entry, "flipped", where, path);
     }
     if (feature.kind == FeatureKind::Combine || feature.kind == FeatureKind::MoveBody ||
         feature.kind == FeatureKind::Stitch || feature.kind == FeatureKind::OffsetSurface) {

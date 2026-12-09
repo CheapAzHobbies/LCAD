@@ -309,4 +309,19 @@ struct HoleShape {
 [[nodiscard]] NamedShape mirrored(const NamedShape& shape, const Plane& plane,
                                   const std::string& prefix);
 
+/// The length of a path, in millimeters: the edges of `path` joined end to end, as for sweep().
+/// Throws kernel::Error if they do not join into one chain.
+[[nodiscard]] double pathLength(const Shape& path);
+/// Whether the edges of `path`, joined end to end, close on themselves.
+[[nodiscard]] bool pathClosed(const Shape& path);
+/// A copy of `shape` moved `distance` along a path, the edges of `path` joined end to end: by
+/// as far as the place that far along is from where the path starts. An open path starts at
+/// its end nearer `near`, or the other end if `reversed`; a closed one at its point nearest
+/// `near`, going one way round or, if `reversed`, the other. With `turn`, the copy is also
+/// turned as the path turns between the two places. A distance past the end of a closed path
+/// goes on round it. Throws kernel::Error if the edges do not join into one chain.
+[[nodiscard]] NamedShape alongPath(const NamedShape& shape, const Shape& path, const Point& near,
+                                   bool reversed, double distance, bool turn,
+                                   const std::string& prefix);
+
 } // namespace lcad::kernel

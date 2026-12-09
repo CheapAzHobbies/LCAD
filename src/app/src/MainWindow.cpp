@@ -1069,6 +1069,15 @@ void MainWindow::defineCommands() {
         c.isEnabled = hasBody;
         m_commands->add(std::move(c));
 
+        c = make("solid.patternPath", tr("Pattern on &Path"), create,
+                 tr("Repeat features, or a whole body, along the curves of a sketch"));
+        c.iconName = QStringLiteral("pattern-path");
+        c.aliases = {tr("pattern"), tr("path pattern"), tr("curve pattern"), tr("along path"),
+                     tr("repeat")};
+        c.run = [this](bool) { startFeature(FeatureKind::PathPattern); };
+        c.isEnabled = hasBody;
+        m_commands->add(std::move(c));
+
         c = make("solid.hole", tr("&Hole"), create,
                  tr("Drill holes into a body at the points of a sketch: simple, counterbored, or "
                     "countersunk"));
@@ -2096,7 +2105,8 @@ void MainWindow::createTopBar() {
                           action("surface.offset")});
     QMenu* pattern = create->addMenu(tr("&Pattern"));
     pattern->setObjectName(QStringLiteral("menu.pattern"));
-    pattern->addActions({action("solid.patternRectangular"), action("solid.patternCircular")});
+    pattern->addActions({action("solid.patternRectangular"), action("solid.patternCircular"),
+                         action("solid.patternPath")});
     create->addAction(action("solid.mirror"));
     create->addSeparator();
     create->addActions({action("construct.offsetPlane"), action("construct.axis")});
@@ -2372,7 +2382,7 @@ void MainWindow::createToolbar() {
     patterns->setToolButtonStyle(Qt::ToolButtonIconOnly);
     auto* patternMenu = new QMenu(patterns);
     patternMenu->addActions({action("solid.patternRectangular"), action("solid.patternCircular"),
-                             action("solid.mirror")});
+                             action("solid.patternPath"), action("solid.mirror")});
     patterns->setMenu(patternMenu);
     patterns->setIcon(icon(QStringLiteral("pattern-rectangular")));
     m_patternButton = patterns;
@@ -3796,7 +3806,8 @@ bool usesProfiles(document::FeatureKind kind) {
 bool copiesFeatures(document::FeatureKind kind) {
     return kind == document::FeatureKind::Mirror ||
            kind == document::FeatureKind::RectangularPattern ||
-           kind == document::FeatureKind::CircularPattern;
+           kind == document::FeatureKind::CircularPattern ||
+           kind == document::FeatureKind::PathPattern;
 }
 
 // Features whose input is faces of one body, clicked in the 3D view.
@@ -3860,8 +3871,13 @@ void MainWindow::startFeature(document::FeatureKind kind) {
         }
         seed.reference = kind == document::FeatureKind::Mirror            ? "YZ"
                          : kind == document::FeatureKind::CircularPattern ? "Z"
+                         : kind == document::FeatureKind::PathPattern     ? ""
                                                                           : "X";
-        seed.count = kind == document::FeatureKind::CircularPattern ? 4 : 3;
+        seed.count = kind == document::FeatureKind::RectangularPattern ? 3 : 4;
+        if (kind == document::FeatureKind::PathPattern) {
+            // Spread over the path to begin with, which fits whatever its length.
+            seed.fillPath = true;
+        }
         seed.count2 = 2;
         seed.spacing = 20.0;
         seed.spacing2 = 20.0;
@@ -4568,9 +4584,10 @@ void MainWindow::acceptFeature() {
             // The sketch has done its work, and its lines would only clutter the solid.
             if (usesProfiles(feature.kind) || feature.kind == document::FeatureKind::Hole ||
                 feature.kind == document::FeatureKind::Pipe ||
+                feature.kind == document::FeatureKind::PathPattern ||
                 feature.kind == document::FeatureKind::SurfacePull ||
                 feature.kind == document::FeatureKind::SurfaceRevolve) {
-                // A loft's sections and a sweep's or a pipe's path too.
+                // A loft's sections and the path of a sweep, a pipe, or a pattern too.
                 for (const document::ObjectId sketch : document::sketchesOf(feature)) {
                     document()->setSketchVisible(sketch, false);
                 }
