@@ -38,6 +38,7 @@
 #include <BRepLib.hxx>
 #include <BRepLib_FindSurface.hxx>
 #include <BRepOffsetAPI_DraftAngle.hxx>
+#include <BRepOffsetAPI_MakeFilling.hxx>
 #include <BRepOffsetAPI_MakeOffsetShape.hxx>
 #include <BRepOffsetAPI_MakePipe.hxx>
 #include <BRepOffsetAPI_MakePipeShell.hxx>
@@ -79,6 +80,7 @@
 #include <TopLoc_Location.hxx>
 #include <TopTools_HSequenceOfShape.hxx>
 #include <TopTools_IndexedDataMapOfShapeListOfShape.hxx>
+#include <TopTools_IndexedDataMapOfShapeShape.hxx>
 #include <TopTools_IndexedMapOfShape.hxx>
 #include <TopTools_ListOfShape.hxx>
 #include <TopTools_MapOfShape.hxx>
@@ -2170,6 +2172,33 @@ NamedShape patch(const Plane& plane, const Region& region, const std::string& ta
     });
 }
 
+namespace {
+
+// What has been sewn, as a solid if it is one shell closed all round with an inside; nothing
+// otherwise.
+std::optional<TopoDS_Shape> closedSolid(const TopoDS_Shape& sewn) {
+    std::vector<TopoDS_Shell> shells;
+    for (TopExp_Explorer it(sewn, TopAbs_SHELL); it.More(); it.Next()) {
+        shells.push_back(TopoDS::Shell(it.Current()));
+    }
+    if (shells.size() != 1 || !BRep_Tool::IsClosed(shells.front())) {
+        return std::nullopt;
+    }
+    BRepBuilderAPI_MakeSolid solid(shells.front());
+    if (!solid.IsDone()) {
+        return std::nullopt;
+    }
+    ShapeFix_Solid fix(solid.Solid());
+    fix.Perform();
+    const TopoDS_Shape closed = fix.Solid();
+    if (!hasSolid(closed) || solidVolume(closed) <= 0.0) {
+        return std::nullopt;
+    }
+    return closed;
+}
+
+} // namespace
+
 NamedShape stitch(const std::vector<NamedShape>& pieces, double tolerance, const std::string& tag) {
     if (pieces.empty()) {
         throw std::invalid_argument("stitch: there is nothing to sew");
@@ -2190,27 +2219,20 @@ NamedShape stitch(const std::vector<NamedShape>& pieces, double tolerance, const
         sewing.Perform();
         const TopoDS_Shape result = sewing.SewedShape();
         // One shell, closed all round: a solid.
-        std::vector<TopoDS_Shell> shells;
-        for (TopExp_Explorer it(result, TopAbs_SHELL); it.More(); it.Next()) {
-            shells.push_back(TopoDS::Shell(it.Current()));
-        }
-        if (shells.size() == 1 && BRep_Tool::IsClosed(shells.front())) {
-            BRepBuilderAPI_MakeSolid solid(shells.front());
-            if (solid.IsDone()) {
-                ShapeFix_Solid fix(solid.Solid());
-                fix.Perform();
-                const TopoDS_Shape closed = fix.Solid();
-                if (hasSolid(closed) && solidVolume(closed) > 0.0) {
-                    // The same faces, in a solid: their names carry over by where they are.
-                    FaceNamer namer(closed);
-                    for (const auto& [face, name] : faces) {
-                        const TopoDS_Shape sewn =
-                            sewing.IsModified(face) ? sewing.Modified(face) : face;
-                        namer.offerUnnamedAt(centerOf(sewn), name);
-                    }
-                    return named(closed, namer, tag);
+        if (const std::optional<TopoDS_Shape> closed = closedSolid(result)) {
+            // The same faces, in a solid: their names carry over, by where they are if a face
+            // is not itself any more.
+            FaceNamer namer(*closed);
+            const TopTools_IndexedMapOfShape inSolid = mapOf(*closed, TopAbs_FACE);
+            for (const auto& [face, name] : faces) {
+                const TopoDS_Shape sewn = sewing.IsModified(face) ? sewing.Modified(face) : face;
+                if (inSolid.Contains(sewn)) {
+                    namer.offer(sewn, name);
+                } else {
+                    namer.offerUnnamedAt(pointOnFace(TopoDS::Face(sewn)), name);
                 }
             }
+            return named(*closed, namer, tag);
         }
         FaceNamer namer(result);
         for (const auto& [face, name] : faces) {
@@ -2535,6 +2557,140 @@ NamedShape extendSurface(const NamedShape& surface, const std::vector<int>& edge
         });
         if (result.IsNull() || !BRepCheck_Analyzer(result).IsValid()) {
             throw Error("extend", "the surface cannot be carried on that far");
+        }
+        return named(result, namer, tag);
+    });
+}
+
+NamedShape fillSurface(const NamedShape& surface, const std::vector<int>& edges, bool tangent,
+                       const std::string& tag) {
+    if (surface.shape.isNull()) {
+        throw std::invalid_argument("fillSurface: there is no surface");
+    }
+    return occt::guarded("fill", [&] {
+        const TopoDS_Shape& sheet = occt::unwrap(surface.shape);
+        if (TopExp_Explorer(sheet, TopAbs_SOLID).More()) {
+            throw Error("fill", "it is a solid, which has no gaps to fill");
+        }
+        if (edges.empty()) {
+            throw Error("fill", "there are no edges to fill between");
+        }
+        const TopTools_IndexedMapOfShape allEdges = mapOf(sheet, TopAbs_EDGE);
+        TopTools_IndexedDataMapOfShapeListOfShape facesOfEdge;
+        TopExp::MapShapesAndAncestors(sheet, TopAbs_EDGE, TopAbs_FACE, facesOfEdge);
+        // The face each edge is on, to be smooth with.
+        TopTools_IndexedDataMapOfShapeShape faceOf;
+        Handle(TopTools_HSequenceOfShape) border = new TopTools_HSequenceOfShape();
+        for (const int index : edges) {
+            if (index < 0 || index >= allEdges.Extent()) {
+                throw std::invalid_argument("fillSurface: there is no such edge");
+            }
+            const TopoDS_Edge edge = TopoDS::Edge(allEdges(index + 1));
+            if (faceOf.Contains(edge)) {
+                continue;
+            }
+            const int at = facesOfEdge.FindIndex(edge);
+            TopTools_IndexedMapOfShape around;
+            if (at > 0) {
+                for (TopTools_ListOfShape::Iterator it(facesOfEdge(at)); it.More(); it.Next()) {
+                    around.Add(it.Value());
+                }
+            }
+            if (around.Extent() != 1 || BRep_Tool::IsClosed(edge, TopoDS::Face(around(1))) ||
+                BRep_Tool::Degenerated(edge)) {
+                throw Error("fill", "an edge it fills to is not on the border of the surface");
+            }
+            faceOf.Add(edge, around(1));
+            border->Append(edge);
+        }
+
+        // The edges, joined end to end into rings; each has to close.
+        Handle(TopTools_HSequenceOfShape) rings;
+        ShapeAnalysis_FreeBounds::ConnectEdgesToWires(border, outlineTolerance, Standard_True,
+                                                      rings);
+        if (rings.IsNull() || rings->IsEmpty()) {
+            throw Error("fill", "the edges could not be followed");
+        }
+        std::vector<TopoDS_Face> fills;
+        for (int i = 1; i <= rings->Length(); ++i) {
+            const TopoDS_Wire ring = TopoDS::Wire(rings->Value(i));
+            TopoDS_Vertex first;
+            TopoDS_Vertex last;
+            TopExp::Vertices(ring, first, last);
+            if (first.IsNull() || last.IsNull() || !first.IsSame(last)) {
+                throw Error("fill", "the edges picked do not go all the way round a gap");
+            }
+            // In one plane, and not to be smooth with the faces round it: a flat face.
+            if (!tangent) {
+                BRepBuilderAPI_MakeFace flat(ring, Standard_True);
+                if (flat.IsDone()) {
+                    fills.push_back(flat.Face());
+                    continue;
+                }
+            }
+            BRepOffsetAPI_MakeFilling filling;
+            for (TopExp_Explorer it(ring, TopAbs_EDGE); it.More(); it.Next()) {
+                const TopoDS_Edge edge = TopoDS::Edge(it.Current());
+                const int at = faceOf.FindIndex(edge);
+                if (tangent && at > 0) {
+                    filling.Add(edge, TopoDS::Face(faceOf(at)), GeomAbs_G1);
+                } else {
+                    filling.Add(edge, GeomAbs_C0);
+                }
+            }
+            filling.Build();
+            if (!filling.IsDone() || filling.Shape().IsNull()) {
+                throw Error("fill", "the gap could not be filled");
+            }
+            for (TopExp_Explorer it(filling.Shape(), TopAbs_FACE); it.More(); it.Next()) {
+                fills.push_back(TopoDS::Face(it.Current()));
+                break;
+            }
+        }
+
+        // Sewn on; closed all round, a solid.
+        BRepBuilderAPI_Sewing sewing(1e-4);
+        const TopTools_IndexedMapOfShape faces = mapOf(sheet, TopAbs_FACE);
+        for (int i = 1; i <= faces.Extent(); ++i) {
+            sewing.Add(faces(i));
+        }
+        for (const TopoDS_Face& fill : fills) {
+            sewing.Add(fill);
+        }
+        sewing.Perform();
+        const TopoDS_Shape sewn = sewing.SewedShape();
+        const auto sewnOf = [&sewing](const TopoDS_Shape& face) {
+            return sewing.IsModified(face) ? sewing.Modified(face) : face;
+        };
+        // The fills in order of where they are, so their names do not depend on how the edges
+        // were found.
+        std::vector<TopoDS_Shape> made;
+        for (const TopoDS_Face& fill : fills) {
+            made.push_back(sewnOf(fill));
+        }
+        std::sort(made.begin(), made.end(), [](const TopoDS_Shape& a, const TopoDS_Shape& b) {
+            return placeKey(centerOf(a)) < placeKey(centerOf(b));
+        });
+        const std::optional<TopoDS_Shape> closed = closedSolid(sewn);
+        const TopoDS_Shape result = closed.has_value() ? *closed : sewn;
+        FaceNamer namer(result);
+        const TopTools_IndexedMapOfShape resultFaces = mapOf(result, TopAbs_FACE);
+        // Each face is most likely still itself in the solid; if not, the face where it was.
+        const auto offer = [&](const TopoDS_Shape& face, const std::string& name) {
+            if (resultFaces.Contains(face)) {
+                namer.offer(face, name);
+            } else {
+                namer.offerUnnamedAt(pointOnFace(TopoDS::Face(face)), name);
+            }
+        };
+        for (int i = 1; i <= faces.Extent(); ++i) {
+            offer(sewnOf(faces(i)), surface.faceNames.at(static_cast<std::size_t>(i - 1)));
+        }
+        for (std::size_t i = 0; i < made.size(); ++i) {
+            offer(made[i], tag + "/fill/" + std::to_string(i + 1));
+        }
+        if (!BRepCheck_Analyzer(result).IsValid()) {
+            throw Error("fill", "the gap could not be filled");
         }
         return named(result, namer, tag);
     });

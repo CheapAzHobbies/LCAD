@@ -123,6 +123,11 @@ A surface is a body of faces that need not enclose anything: a sheet. Surfaces a
   sketch, the path, which have to join end to end: choose the two sketches under **Curves** and
   **Path**.
 - **Patch** fills closed areas of a sketch, clicked in the 3D view, with flat faces.
+- **Fill** fills a gap that edges of a surface's border go round, such as the open end of a
+  tube: click the edges, Shift-clicking for more; several gaps can be filled at once. A gap in
+  one plane is filled flat; one that is not gets a face through its edges. Check **Smooth with
+  the faces round it** for a face that meets them without a crease, such as a dome on a bowl.
+  If the fills close the surface all round, it becomes a solid.
 - **Stitch** sews surfaces to a surface where their edges meet, closing gaps up to the size
   typed. Where they close all round, the result is a solid; otherwise it stays a surface. The
   surfaces sewn on are used up.

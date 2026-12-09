@@ -301,6 +301,8 @@ QString TimelineStrip::iconName(document::ObjectId item) const {
             return QStringLiteral("replace-face");
         case FeatureKind::ExtendSurface:
             return QStringLiteral("extend-surface");
+        case FeatureKind::FillSurface:
+            return QStringLiteral("fill-surface");
         case FeatureKind::TrimSurface:
             return QStringLiteral("trim-surface");
         case FeatureKind::Plane:

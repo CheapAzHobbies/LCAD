@@ -131,6 +131,8 @@ QString featureKindName(FeatureKind kind) {
         return FeaturePanel::tr("Replace Face");
     case FeatureKind::ExtendSurface:
         return FeaturePanel::tr("Extend Surface");
+    case FeatureKind::FillSurface:
+        return FeaturePanel::tr("Fill");
     case FeatureKind::TrimSurface:
         return FeaturePanel::tr("Trim Surface");
     case FeatureKind::Combine:
@@ -588,6 +590,15 @@ FeaturePanel::FeaturePanel(FeatureKind kind, const document::Document* document,
         m_distance->setValue(10.0);
         m_distance->setToolTip(tr("How far the surface goes on past each edge, square to it."));
         break;
+    case FeatureKind::FillSurface: {
+        auto* smooth = new QCheckBox(tr("Smooth with the faces round it"), this);
+        smooth->setObjectName(QStringLiteral("tangentFill"));
+        smooth->setToolTip(tr("Fill each gap with a face that meets the faces round it without "
+                              "a crease. Otherwise a gap in one plane is filled flat."));
+        connect(smooth, &QCheckBox::toggled, this, [this] { readFields(); });
+        m_form->addRow(QString(), smooth);
+        break;
+    }
     case FeatureKind::Chamfer: {
         m_size = addField(QStringLiteral("size"), tr("Distance"), 0.0, largestInput, tr(" mm"));
         m_size->setValue(1.0);
@@ -1695,6 +1706,9 @@ void FeaturePanel::setFeature(const document::Feature& feature) {
     if (feature.kind == FeatureKind::ExtendSurface) {
         m_distance->setValue(feature.distance);
     }
+    if (auto* smooth = findChild<QCheckBox*>(QStringLiteral("tangentFill"))) {
+        smooth->setChecked(feature.tangent);
+    }
     if (feature.kind == FeatureKind::OffsetFace || feature.kind == FeatureKind::MoveFace) {
         // An existing feature's direction is what the user chose.
         m_directionChosen = feature.kind == FeatureKind::MoveFace;
@@ -2079,6 +2093,7 @@ bool FeaturePanel::hasInput() const {
     case FeatureKind::Fillet:
     case FeatureKind::Chamfer:
     case FeatureKind::ExtendSurface:
+    case FeatureKind::FillSurface:
         return m_feature.body.isValid() && !m_feature.edges.empty();
     case FeatureKind::Shell:
     case FeatureKind::Repair:
@@ -2431,6 +2446,9 @@ void FeaturePanel::readFields() {
     }
     if (m_feature.kind == FeatureKind::Web || m_feature.kind == FeatureKind::ExtendSurface) {
         m_feature.distance = m_distance->value();
+    }
+    if (auto* smooth = findChild<QCheckBox*>(QStringLiteral("tangentFill"))) {
+        m_feature.tangent = smooth->isChecked();
     }
     if (auto* through = findChild<QListWidget*>(QStringLiteral("loftSketches"))) {
         // The sketches gone through, in order; the others, to add.
@@ -2803,6 +2821,21 @@ void FeaturePanel::updatePicked() {
                                : tr("%1 edges of %2 extended.").arg(count))
                        .arg(QString::fromStdString(body->name)) +
                    QLatin1Char(' ') + tr("Shift-click picks more, or lets one go.");
+        }
+        break;
+    }
+    case FeatureKind::FillSurface: {
+        const document::Body* body = m_document->findBody(m_feature.body);
+        if (body == nullptr || m_feature.edges.empty()) {
+            text = tr("Click the edges of a surface's border that go round a gap, such as the rim "
+                      "of an open end. Shift-click picks more. Closed all round, it becomes a "
+                      "solid.");
+        } else {
+            const std::size_t count = m_feature.edges.size();
+            text =
+                (count == 1 ? tr("1 edge of %1 picked.") : tr("%1 edges of %2 picked.").arg(count))
+                    .arg(QString::fromStdString(body->name)) +
+                QLatin1Char(' ') + tr("Shift-click picks more, or lets one go.");
         }
         break;
     }

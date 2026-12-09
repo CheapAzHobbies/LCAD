@@ -766,6 +766,95 @@ TEST_CASE("Surfaces are extended past edges of their border", "[kernel][modeling
     CHECK_THROWS_AS(extendSurface(wall, {top}, 0.0, "9"), std::invalid_argument);
 }
 
+TEST_CASE("Gaps in surfaces are filled, flat or smooth", "[kernel][modeling]") {
+    // The edges of a surface whose bounding boxes pass `test`.
+    const auto edgesWhere = [](const NamedShape& surface, auto&& test) {
+        std::vector<int> found;
+        for (int i = 0; i < countTopology(surface.shape).edges; ++i) {
+            const auto box = boundingBox(subShape(surface.shape, SubShapeKind::Edge, i));
+            if (box.has_value() && test(*box)) {
+                found.push_back(i);
+            }
+        }
+        return found;
+    };
+    // A tube 10 round and 20 high, open at both ends.
+    const NamedShape tube =
+        pullSurface(planeXY(), {{makeCircleEdge(planeXY(), 0.0, 0.0, 10.0), "1"}}, 0.0, 20.0, "7");
+    const std::vector<int> top =
+        edgesWhere(tube, [](const BoundingBox& b) { return b.min.z > 19.999; });
+    const std::vector<int> bottom =
+        edgesWhere(tube, [](const BoundingBox& b) { return b.max.z < 1e-6; });
+    REQUIRE(top.size() == 1);
+    REQUIRE(bottom.size() == 1);
+
+    // Its top filled flat: still open at the bottom.
+    const NamedShape lid = fillSurface(tube, top, false, "9");
+    CHECK(countTopology(lid.shape).solids == 0);
+    CHECK(countTopology(lid.shape).faces == 2);
+    CHECK_THAT(surfaceArea(lid.shape), WithinRel(pi * 100.0 + 2.0 * pi * 10.0 * 20.0, 1e-6));
+    CHECK(findFace(lid, "7/side/1") >= 0);
+    CHECK(findFace(lid, "9/fill/1") >= 0);
+
+    // Both ends at once: a solid, the ends named from the bottom up.
+    std::vector<int> ends = top;
+    ends.push_back(bottom.front());
+    const NamedShape can = fillSurface(tube, ends, false, "9");
+    CHECK(countTopology(can.shape).solids == 1);
+    CHECK_THAT(volume(can.shape), WithinRel(pi * 100.0 * 20.0, 1e-6));
+    CHECK(findFace(can, "7/side/1") >= 0);
+    const int first = findFace(can, "9/fill/1");
+    REQUIRE(first >= 0);
+    CHECK(boundingBox(subShape(can.shape, SubShapeKind::Face, first))->max.z < 1e-6);
+    CHECK(findFace(can, "9/fill/2") >= 0);
+
+    // A band of a ball 10 round, from 45 degrees below its middle to 45 above. Smooth with it,
+    // the top is a dome rising on toward the ball's top; flat, it stays at the rim.
+    const double r = 10.0 * std::sqrt(0.5);
+    const NamedShape band = revolveSurface({{makeArcEdge(planeXZ(), 0.0, 0.0, r, -r, r, r), "1"}},
+                                           Axis{{0.0, 0.0, 0.0}, {0.0, 0.0, 1.0}}, 2.0 * pi, "6");
+    const std::vector<int> brim =
+        edgesWhere(band, [r](const BoundingBox& b) { return b.min.z > r - 1e-6; });
+    REQUIRE(brim.size() == 1);
+    CHECK_THAT(boundingBox(fillSurface(band, brim, false, "9").shape)->max.z, WithinAbs(r, 1e-6));
+    const NamedShape dome = fillSurface(band, brim, true, "9");
+    CHECK(countTopology(dome.shape).faces == 2);
+    CHECK(boundingBox(dome.shape)->max.z > r + 1.0);
+    CHECK(boundingBox(dome.shape)->max.z < 11.0);
+
+    // A thinner tube cut off by a ball beside its axis: the edge left is not in one plane, so
+    // it is filled with a face through it, and with the bottom flat, it closes.
+    const NamedShape thin =
+        pullSurface(planeXY(), {{makeCircleEdge(planeXY(), 0.0, 0.0, 5.0), "1"}}, 0.0, 20.0, "7");
+    const NamedShape cut =
+        trimSurface(thin, translated(makeSphere(10.0), 3.0, 0.0, 20.0), false, "8");
+    const std::vector<int> rim =
+        edgesWhere(cut, [](const BoundingBox& b) { return b.min.z > 5.0; });
+    const std::vector<int> foot =
+        edgesWhere(cut, [](const BoundingBox& b) { return b.max.z < 1e-6; });
+    REQUIRE_FALSE(rim.empty());
+    REQUIRE(foot.size() == 1);
+    // The cut runs from 10.2 high, nearest the ball's middle, to 14 at the far side.
+    std::vector<int> all = rim;
+    all.push_back(foot.front());
+    const NamedShape closed = fillSurface(cut, all, false, "9");
+    CHECK(countTopology(closed.shape).solids == 1);
+    CHECK(volume(closed.shape) > pi * 25.0 * 10.2);
+    CHECK(volume(closed.shape) < pi * 25.0 * 14.0);
+    CHECK(findFace(closed, "9/fill/1") >= 0);
+    CHECK(findFace(closed, "9/fill/2") >= 0);
+
+    // An edge that does not close a gap, an edge that is not on the border, and a solid.
+    const auto at = [](double x, double y) { return toWorld(planeXY(), x, y); };
+    const NamedShape wall =
+        pullSurface(planeXY(), {{makeSegment(at(0, 0), at(40, 0)), "1"}}, 0.0, 10.0, "5");
+    const std::vector<int> wallTop =
+        edgesWhere(wall, [](const BoundingBox& b) { return b.min.z > 9.999; });
+    CHECK_THROWS_AS(fillSurface(wall, wallTop, false, "9"), Error);
+    const NamedShape box = nameFaces(makeBox(10.0, 10.0, 10.0), "2");
+    CHECK_THROWS_AS(fillSurface(box, {0}, false, "9"), Error);
+}
+
 TEST_CASE("Faces are replaced by a plane or a surface", "[kernel][modeling]") {
     // A block 40 by 20 by 10, and its top.
     const NamedShape block = plate(40.0, 20.0, 10.0);

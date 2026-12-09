@@ -115,7 +115,7 @@ large project of its own. Both come after the gaps in mechanical modeling below.
 | Surface loft, surface sweep | Have | Since 2026-12-09, from open or closed curves of sketches. |
 | Trim surfaces | Have | Since 2026-12-09: by a plane, a sketch, or a surface, keeping either side. |
 | Extend surfaces | Have | Since 2026-12-09: past edges of the border, the way the surface goes there. |
-| Boundary surfaces | No | |
+| Boundary surfaces | Have | Since 2026-12-09: Fill, flat, through the edges, or smooth with the faces round them. |
 | Subdivision (freeform) modeling | No | See the top of this page. |
 | Mesh import (STL, OBJ, 3MF) to solids | Part | Pull request #15, not merged. |
 | Mesh export (STL, 3MF, OBJ) | Have | |
@@ -200,8 +200,8 @@ large project of its own. Both come after the gaps in mechanical modeling below.
 5. **Solids, second round:** thread, coil, pipe, combine as a command, and moving bodies. Done.
 6. **Inspection:** a section view in the 3D view. Done.
 7. **Surfaces:** surface pull, patch, stitch, and thicken. Done. Offsetting, lofting, and
-   sweeping, done; trimming and extending, done; boundary surfaces next.
+   sweeping, done; trimming, extending, and filling between edges, done.
 8. **Against Fusion 360, 2026-12-09:** a loft to a face, pattern along a path, split by a
    sketch or a surface, planes and axes through corners, a plane along a path, rib, split face,
-   surface loft and sweep, trimming and extending surfaces, construction points, sketch
-   intersect, web, and replace face. Done.
+   surface loft and sweep, trimming, extending, and filling surfaces, construction points,
+   sketch intersect, web, and replace face. Done.

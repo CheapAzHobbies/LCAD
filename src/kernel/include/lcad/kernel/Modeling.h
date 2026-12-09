@@ -279,6 +279,15 @@ struct Region {
 [[nodiscard]] NamedShape extendSurface(const NamedShape& surface, const std::vector<int>& edges,
                                        double distance, const std::string& tag);
 
+/// Fills the gaps a surface's border goes round: `edges` of the border, joined end to end into
+/// rings, each closing. A ring in one plane is filled flat, unless `tangent`; otherwise, and
+/// then, with a face through it, smooth with the faces round it if `tangent`. The fills are sewn
+/// on, and if that closes the surface all round, the result is a solid. The faces keep their
+/// names; the fills are named `tag`/fill/<n>, in order of where they are. Throws kernel::Error
+/// for a solid, an edge that is not on the border, or edges that do not close.
+[[nodiscard]] NamedShape fillSurface(const NamedShape& surface, const std::vector<int>& edges,
+                                     bool tangent, const std::string& tag);
+
 /// Text as a solid: the letters of `text`, `height` tall, in the font named (or another if the
 /// system has none by that name), starting at (u, v) of the plane along its X direction, pulled
 /// from `from` to `to` along the plane's normal. Faces are named `tag`/text/... in the order of

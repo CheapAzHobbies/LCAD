@@ -31,6 +31,7 @@ constexpr KindName kindNames[] = {
     {FeatureKind::Web, "Web"},
     {FeatureKind::ReplaceFace, "Replace Face"},
     {FeatureKind::ExtendSurface, "Extend Surface"},
+    {FeatureKind::FillSurface, "Fill"},
     {FeatureKind::Plane, "Plane"},
     {FeatureKind::Hole, "Hole"},
     {FeatureKind::Axis, "Axis"},

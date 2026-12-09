@@ -1461,6 +1461,23 @@ kernel::NamedShape evaluate(const Feature& feature, const Document& document,
             }
             return kernel::extendSurface(body, edges, feature.distance, tag);
         }
+        case FeatureKind::FillSurface: {
+            const kernel::NamedShape& body = targetOf(feature, document, bodies);
+            if (feature.edges.empty()) {
+                throw FeatureFailure("It has no edges to fill between.");
+            }
+            const std::vector<std::string> names = kernel::edgeNames(body);
+            std::vector<int> edges;
+            for (const std::string& name : feature.edges) {
+                const auto found = std::find(names.begin(), names.end(), name);
+                if (found == names.end()) {
+                    throw FeatureFailure("An edge it fills to no longer exists: " +
+                                         describeName(document, name) + ".");
+                }
+                edges.push_back(static_cast<int>(found - names.begin()));
+            }
+            return kernel::fillSurface(body, edges, feature.tangent, tag);
+        }
         case FeatureKind::OffsetFace:
         case FeatureKind::MoveFace:
         case FeatureKind::DeleteFace: {

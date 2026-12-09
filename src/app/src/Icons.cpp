@@ -384,6 +384,18 @@ const QHash<QString, Drawing>& drawings() {
              i.line(9, 4, 21, 4);
              i.poly({{18.5, 1.5}, {21, 4}, {18.5, 6.5}}, false);
          }},
+        {QStringLiteral("fill-surface"),
+         [](const Ink& i) {
+             // An open tube, its top rim filled with a tinted cap that bulges a little.
+             i.line(5, 9, 5, 20);
+             i.line(19, 9, 19, 20);
+             i.arc(12, 20, 7, 2.5, 180, 180);
+             QPainterPath cap(QPointF(5, 9));
+             cap.cubicTo(QPointF(5, 3), QPointF(19, 3), QPointF(19, 9));
+             cap.cubicTo(QPointF(19, 11.5), QPointF(5, 11.5), QPointF(5, 9));
+             i.p.fillPath(cap, i.accent);
+             i.p.drawPath(cap);
+         }},
         {QStringLiteral("split-face"),
          [](const Ink& i) {
              // A block whole, one face divided along a line, its upper part tinted.

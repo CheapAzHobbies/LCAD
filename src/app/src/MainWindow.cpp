@@ -1053,6 +1053,16 @@ void MainWindow::defineCommands() {
         c.isEnabled = hasBody;
         m_commands->add(std::move(c));
 
+        c = make("surface.fill", tr("&Fill"), create,
+                 tr("Fill a gap a surface's edges go round, flat or smooth; closed all round, it "
+                    "becomes a solid"));
+        c.iconName = QStringLiteral("fill-surface");
+        c.aliases = {tr("boundary fill"), tr("boundary surface"), tr("fill gap"),
+                     tr("close surface"), tr("cap end")};
+        c.run = [this](bool) { startFeature(FeatureKind::FillSurface); };
+        c.isEnabled = hasBody;
+        m_commands->add(std::move(c));
+
         c = make("surface.patch", tr("P&atch"), create,
                  tr("Fill closed areas of a sketch with flat faces, as a surface"));
         c.iconName = QStringLiteral("patch");
@@ -2205,9 +2215,10 @@ void MainWindow::createTopBar() {
     QMenu* surfaces = create->addMenu(tr("S&urface"));
     surfaces->setObjectName(QStringLiteral("menu.surface"));
     surfaces->addActions({action("surface.pull"), action("surface.revolve"), action("surface.loft"),
-                          action("surface.sweep"), action("surface.patch"), action("surface.trim"),
-                          action("surface.extend"), action("surface.stitch"),
-                          action("surface.thicken"), action("surface.offset")});
+                          action("surface.sweep"), action("surface.patch"), action("surface.fill"),
+                          action("surface.trim"), action("surface.extend"),
+                          action("surface.stitch"), action("surface.thicken"),
+                          action("surface.offset")});
     QMenu* pattern = create->addMenu(tr("&Pattern"));
     pattern->setObjectName(QStringLiteral("menu.pattern"));
     pattern->addActions({action("solid.patternRectangular"), action("solid.patternCircular"),

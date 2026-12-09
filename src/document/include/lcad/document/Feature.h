@@ -124,6 +124,9 @@ enum class FeatureKind {
     /// The surface `body` carried on `distance` past `edges` of its border, square to each and
     /// along the surface as it is there.
     ExtendSurface,
+    /// The gaps `edges` of the surface `body`'s border go round filled, flat where a gap is in
+    /// one plane, or smooth with the faces round it if `tangent`. If that closes it, a solid.
+    FillSurface,
 };
 
 [[nodiscard]] const char* toString(FeatureKind kind);
@@ -378,6 +381,8 @@ struct Feature {
     /// side it is looked at from, toward its back is the usual way. Path pattern: from the
     /// path's other end, or the other way round a closed path.
     bool flipped = false;
+    /// Fill: smooth with the faces round each gap, rather than flat where it can be.
+    bool tangent = false;
     /// The points of the sketch to drill at, any points, such as the centers of circles. Empty
     /// means what holePoints() goes by.
     std::vector<sketch::EntityId> points;

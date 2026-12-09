@@ -3601,6 +3601,69 @@ TEST_CASE("A surface extended past an edge, and the edge gone", "[document][feat
     CHECK_THAT(document.featureError(extended), ContainsSubstring("no longer exists"));
 }
 
+TEST_CASE("A tube's ends filled, flat and then smooth", "[document][feature]") {
+    Document document;
+    // A tube 10 round and 20 high, open at both ends.
+    const ObjectId base = document.addSketch("Base", lcad::kernel::planeXY());
+    lcad::sketch::Sketch s;
+    s.addCircle({0.0, 0.0}, 10.0);
+    document.setSketchGeometry(base, s, "Circle");
+    Feature pull;
+    pull.kind = FeatureKind::SurfacePull;
+    pull.sketch = base;
+    pull.distance = 20.0;
+    const ObjectId tube = document.findFeature(document.addFeature(pull))->body;
+    // The names of its rims.
+    std::vector<std::string> rims;
+    {
+        const lcad::kernel::NamedShape named = document.namedBody(tube);
+        const std::vector<std::string> names = lcad::kernel::edgeNames(named);
+        for (std::size_t i = 0; i < names.size(); ++i) {
+            const auto box = lcad::kernel::boundingBox(lcad::kernel::subShape(
+                named.shape, lcad::kernel::SubShapeKind::Edge, static_cast<int>(i)));
+            if (box.has_value() && box->max.z - box->min.z < 1e-6) {
+                rims.push_back(names[i]);
+            }
+        }
+    }
+    REQUIRE(rims.size() == 2);
+
+    // Both filled flat: a solid can.
+    Feature fill;
+    fill.kind = FeatureKind::FillSurface;
+    fill.body = tube;
+    fill.edges = rims;
+    const ObjectId filled = document.addFeature(fill);
+    REQUIRE(document.featureError(filled).empty());
+    CHECK(lcad::kernel::countTopology(document.findBody(tube)->shape).solids == 1);
+    CHECK_THAT(lcad::kernel::volume(document.findBody(tube)->shape),
+               WithinRel(pi * 100.0 * 20.0, 1e-6));
+
+    // One rim only: still open. Then smooth with the tube, which is saved with it.
+    fill.edges = {rims.front()};
+    document.changeFeature(filled, fill);
+    REQUIRE(document.featureError(filled).empty());
+    CHECK(lcad::kernel::countTopology(document.findBody(tube)->shape).solids == 0);
+    fill.tangent = true;
+    document.changeFeature(filled, fill);
+
+    const lcad::test::TempDir directory;
+    const auto file = directory.file("fill.lcad");
+    saveDocument(document, file);
+    const LoadedDocument loaded = loadDocument(file);
+    CHECK(loaded.warnings.empty());
+    const Feature* again = loaded.document->findFeature(filled);
+    REQUIRE(again != nullptr);
+    CHECK(again->kind == FeatureKind::FillSurface);
+    CHECK(again->tangent);
+    CHECK(again->edges == fill.edges);
+
+    // An edge that is gone.
+    fill.edges = {"no such edge"};
+    document.changeFeature(filled, fill);
+    CHECK_THAT(document.featureError(filled), ContainsSubstring("no longer exists"));
+}
+
 TEST_CASE("A surface trimmed by a plane and by a sketch", "[document][feature]") {
     Document document;
     // A wall 20 long and 10 high along X, a plane 5 along from the YZ plane, and a line across

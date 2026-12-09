@@ -127,6 +127,7 @@ private slots:
     void aFaceIsReplacedByAPlane();
     void aSurfaceIsTrimmed();
     void aSurfaceIsExtended();
+    void aTubeIsFilledAtBothEnds();
     void measureGivesDistancesAndAngles();
     void sketchesFollowConstructionPlanesAndFaces();
     void holesAreDrilledAtSketchPoints();
@@ -2094,6 +2095,72 @@ void ModelingInterfaceTest::aSurfaceIsExtended() {
     QVERIFY(nearly(extend->feature().distance, 6.0));
     QVERIFY(trigger(window, "edit.cancel"));
     QTRY_VERIFY(panel(window) == nullptr);
+}
+
+void ModelingInterfaceTest::aTubeIsFilledAtBothEnds() {
+    MainWindow window;
+    show(window);
+    lcad::document::Document& document = *window.document();
+    // A tube 10 round and 20 high, open at both ends.
+    const ObjectId base = document.addSketch("Base", lcad::kernel::planeXY());
+    lcad::sketch::Sketch s = document.findSketch(base)->geometry;
+    s.addCircle({0.0, 0.0}, 10.0);
+    document.setSketchGeometry(base, s, "Circle");
+    lcad::document::Feature pull;
+    pull.kind = lcad::document::FeatureKind::SurfacePull;
+    pull.sketch = base;
+    pull.distance = 20.0;
+    const ObjectId tube = document.findFeature(document.addFeature(pull))->body;
+    document.setSketchVisible(base, false);
+    // Its two rims.
+    std::vector<SelectedItem> rims;
+    {
+        const lcad::kernel::Shape shape = document.findBody(tube)->shape;
+        for (int i = 0; i < lcad::kernel::countTopology(shape).edges; ++i) {
+            const auto box = lcad::kernel::boundingBox(
+                lcad::kernel::subShape(shape, lcad::kernel::SubShapeKind::Edge, i));
+            if (box.has_value() && box->max.z - box->min.z < 1e-6) {
+                rims.push_back({tube, SelectedItem::Kind::Edge, i});
+            }
+        }
+    }
+    QCOMPARE(rims.size(), std::size_t{2});
+    window.viewport()->setStandardView(StandardView::Home);
+    window.viewport()->fitAll();
+    render(window);
+
+    // Both rims selected, both ends filled flat: a solid.
+    window.viewport()->setSelection(rims);
+    QVERIFY(trigger(window, "surface.fill"));
+    FeaturePanel* fill = panel(window);
+    QVERIFY(fill != nullptr);
+    QCOMPARE(fill->feature().body, tube);
+    QCOMPARE(fill->feature().edges.size(), std::size_t{2});
+    auto* smooth = fill->findChild<QCheckBox*>(QStringLiteral("tangentFill"));
+    QVERIFY(smooth != nullptr && !smooth->isChecked());
+    QTRY_VERIFY2(fill->errorText().isEmpty(), qPrintable(fill->errorText()));
+    QTest::mouseClick(okButton(fill), Qt::LeftButton);
+    QTRY_VERIFY(panel(window) == nullptr);
+    const ObjectId filled = document.features().back().id;
+    QCOMPARE(document.findFeature(filled)->kind, lcad::document::FeatureKind::FillSurface);
+    QVERIFY(document.featureError(filled).empty());
+    QCOMPARE(lcad::kernel::countTopology(document.findBody(tube)->shape).solids, 1);
+    QVERIFY(nearly(lcad::kernel::volume(document.findBody(tube)->shape), pi * 100.0 * 20.0, 1e-4));
+    render(window);
+    keepFrame(window.grab().toImage(), "modeling-fill-surface");
+
+    // Edited again, smooth is what was saved: off; ticked, it is kept.
+    clickTimeline(window, filled, true);
+    fill = panel(window);
+    QVERIFY(fill != nullptr);
+    QCOMPARE(fill->feature().edges, document.findFeature(filled)->edges);
+    smooth = fill->findChild<QCheckBox*>(QStringLiteral("tangentFill"));
+    QVERIFY(smooth != nullptr && !smooth->isChecked());
+    smooth->setChecked(true);
+    QVERIFY(fill->feature().tangent);
+    QTest::mouseClick(okButton(fill), Qt::LeftButton);
+    QTRY_VERIFY(panel(window) == nullptr);
+    QVERIFY(document.findFeature(filled)->tangent);
 }
 
 void ModelingInterfaceTest::planesAndAxesGoThroughCorners() {
