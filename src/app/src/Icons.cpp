@@ -1228,6 +1228,21 @@ const QHash<QString, Drawing>& drawings() {
              i.ellipse(14, 10, 6.5, 6.5);
              i.poly({{3.5, 20.5}, {3.5, 10}, {14, 10}}, false);
          }},
+        {QStringLiteral("auxiliary"),
+         [](const Ink& i) {
+             // A part with a slanted face, and an arrow looking square at that face.
+             i.poly({{3.5, 20.5}, {3.5, 10}, {9, 10}, {15, 16}, {15, 20.5}});
+             i.line(21, 4, 16.5, 8.5);
+             i.fill({{14.5, 10.5}, {17.7, 9.4}, {15.6, 7.3}});
+         }},
+        {QStringLiteral("break"),
+         [](const Ink& i) {
+             // A long part broken off in its middle: two zigzags with a gap between.
+             i.poly({{10, 8}, {3.5, 8}, {3.5, 16}, {10, 16}}, false);
+             i.poly({{14, 8}, {20.5, 8}, {20.5, 16}, {14, 16}}, false);
+             i.poly({{10, 5}, {10, 10.5}, {8.5, 11.5}, {11.5, 12.5}, {10, 13.5}, {10, 19}}, false);
+             i.poly({{14, 5}, {14, 10.5}, {12.5, 11.5}, {15.5, 12.5}, {14, 13.5}, {14, 19}}, false);
+         }},
         {QStringLiteral("note"),
          [](const Ink& i) {
              // Lines of text.

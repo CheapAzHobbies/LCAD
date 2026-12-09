@@ -161,7 +161,7 @@ large project of its own. Both come after the gaps in mechanical modeling below.
 | Base, projected, isometric, section, detail views | Have | |
 | Dimensions, center marks, title block | Have | |
 | PDF and DXF | Have | |
-| Auxiliary and broken views | No | |
+| Auxiliary and broken views | Have | Since 2026-12-09: an auxiliary view square to an edge of a view, turned in line with it; breaks across or up a view, with true dimensions across them. |
 | GD&T, surface finish, weld symbols | No | |
 | Parts list | Have | Since 2026-11-27, above the title block. |
 | Balloons | Have | Since 2026-11-27. Numbered by hand, from the next free number. |
@@ -205,4 +205,4 @@ large project of its own. Both come after the gaps in mechanical modeling below.
    sketch or a surface, planes and axes through corners, a plane along a path, rib, split face,
    surface loft and sweep, trimming, extending, and filling surfaces, construction points,
    sketch intersect, web, replace face, draft, curvature, and thickness analysis, folders in the
-   timeline, configurations, and exploded views. Done.
+   timeline, configurations, exploded views, and auxiliary and broken drawing views. Done.

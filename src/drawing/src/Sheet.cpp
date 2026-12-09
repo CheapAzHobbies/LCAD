@@ -10,6 +10,7 @@
 #include <array>
 #include <charconv>
 #include <cmath>
+#include <iterator>
 #include <optional>
 #include <sstream>
 #include <utility>
@@ -25,6 +26,7 @@ using document::DrawingView;
 using document::ExplodeDirection;
 using document::ObjectId;
 using document::SheetSize;
+using document::ViewBreak;
 using document::ViewKind;
 using kernel::EdgeSummary;
 using kernel::FlatRegion;
@@ -56,6 +58,11 @@ Vector crossOf(const Vector& a, const Vector& b) {
 
 Vector negated(const Vector& v) {
     return {-v.x, -v.y, -v.z};
+}
+
+// a * ka + b * kb.
+Vector combined(const Vector& a, double ka, const Vector& b, double kb) {
+    return {a.x * ka + b.x * kb, a.y * ka + b.y * kb, a.z * ka + b.z * kb};
 }
 
 double dotOf(const Vector& a, const Vector& b) {
@@ -124,9 +131,30 @@ Vector sectionNormal(const ViewFrame& parent, const DrawingView& view) {
     return view.sectionFlipped ? negated(side) : side;
 }
 
-// Where a view looks from. A section is seen square to its cutting line; a detail as its parent.
+// Whether a view is taken from another one.
+bool hasParent(const DrawingView& view) {
+    return view.kind == ViewKind::Section || view.kind == ViewKind::Detail ||
+           view.kind == ViewKind::Auxiliary;
+}
+
+// How an auxiliary view looks, from its parent's frame. Its viewer stands across the parent the
+// way its angle says, and looks square to the edge that runs across that way; the view is turned
+// on the sheet so that the edge runs in it as it does in the parent, which keeps what lies along
+// the edge in line between the two, as drawings have it. At 90 degrees it is the view from above
+// the parent, at 180 from its left, and so on round.
+ViewFrame auxiliaryFrame(const ViewFrame& parent, double degrees) {
+    const double angle = degrees * pi / 180.0;
+    const double c = std::cos(angle);
+    const double s = std::sin(angle);
+    const Vector toward = crossOf(parent.right, parent.up);
+    const Vector edge = combined(parent.right, s, parent.up, -c);
+    return {combined(edge, s, toward, -c), combined(edge, -c, toward, -s)};
+}
+
+// Where a view looks from. A section is seen square to its cutting line; a detail as its parent;
+// an auxiliary view from beside its parent.
 std::optional<ViewFrame> frameOf(const Drawing& drawing, const DrawingView& view, int depth = 0) {
-    if (view.kind != ViewKind::Section && view.kind != ViewKind::Detail) {
+    if (!hasParent(view)) {
         return frameOfKind(view.kind);
     }
     const DrawingView* parent = findView(drawing, view.parent);
@@ -136,6 +164,9 @@ std::optional<ViewFrame> frameOf(const Drawing& drawing, const DrawingView& view
     const auto from = frameOf(drawing, *parent, depth + 1);
     if (!from.has_value() || view.kind == ViewKind::Detail) {
         return from;
+    }
+    if (view.kind == ViewKind::Auxiliary) {
+        return auxiliaryFrame(*from, view.auxiliaryAngle);
     }
     const Vector normal = sectionNormal(*from, view);
     if (view.sectionVertical) {
@@ -185,14 +216,166 @@ struct ViewLines {
     [[nodiscard]] Point2D middle() const { return {(left + right) / 2.0, (bottom + top) / 2.0}; }
 };
 
+// How far a break pulls in what lies at `along`, one way of a view, on the sheet: what is past
+// a break moves back by what it leaves out, less its gap, and what is in it is squeezed into the
+// gap. All of it then moves forward by half of what the breaks leave out, which keeps the middle
+// of the view where it was.
+double breakShift(const std::vector<ViewBreak>& breaks, bool vertical, double along, double scale) {
+    double total = 0.0;
+    double before = 0.0;
+    for (const ViewBreak& cut : breaks) {
+        if (cut.vertical != vertical || !(cut.from < cut.to)) {
+            continue;
+        }
+        const double removed = std::max((cut.to - cut.from) * scale - breakGap, 0.0);
+        total += removed;
+        before += removed * std::clamp((along - cut.from) / (cut.to - cut.from), 0.0, 1.0);
+    }
+    return total / 2.0 - before;
+}
+
+// The parts of a line that lie outside what a break leaves out.
+std::vector<std::vector<Point2D>> outsideOf(const std::vector<Point2D>& points,
+                                            const ViewBreak& cut) {
+    const auto along = [&cut](const Point2D& p) { return cut.vertical ? p.x : p.y; };
+    std::vector<std::vector<Point2D>> pieces;
+    std::vector<Point2D> piece;
+    const auto close = [&] {
+        if (piece.size() > 1) {
+            pieces.push_back(std::move(piece));
+        }
+        piece.clear();
+    };
+    for (std::size_t i = 0; i + 1 < points.size(); ++i) {
+        const Point2D& a = points[i];
+        const Point2D& b = points[i + 1];
+        const double from = along(a);
+        const double to = along(b);
+        std::vector<double> at{0.0};
+        for (const double edge : {cut.from, cut.to}) {
+            if ((from - edge) * (to - edge) < 0.0) {
+                at.push_back((edge - from) / (to - from));
+            }
+        }
+        std::sort(at.begin() + 1, at.end());
+        at.push_back(1.0);
+        for (std::size_t j = 0; j + 1 < at.size(); ++j) {
+            const Point2D p = a + (b - a) * at[j];
+            const Point2D q = a + (b - a) * at[j + 1];
+            const double middle = along((p + q) * 0.5);
+            if (middle > cut.from && middle < cut.to) {
+                close();
+                continue;
+            }
+            if (piece.empty()) {
+                piece.push_back(p);
+            }
+            piece.push_back(q);
+        }
+    }
+    close();
+    return pieces;
+}
+
 // From a view's own coordinates to the sheet.
 struct Mapping {
     Point2D origin;
     double scale = 1.0;
     Point2D at;
+    // Tidied: see tidiedBreaks().
+    std::vector<ViewBreak> breaks;
 
-    [[nodiscard]] Point2D operator()(const Point2D& p) const { return at + (p - origin) * scale; }
+    [[nodiscard]] Point2D operator()(const Point2D& p) const {
+        Point2D onSheet = at + (p - origin) * scale;
+        if (!breaks.empty()) {
+            onSheet.x += breakShift(breaks, true, p.x, scale);
+            onSheet.y += breakShift(breaks, false, p.y, scale);
+        }
+        return onSheet;
+    }
+
+    // The point of the view that lies at a place on the sheet.
+    [[nodiscard]] Point2D back(const Point2D& onSheet) const {
+        Point2D guess = origin + (onSheet - at) * (1.0 / scale);
+        if (breaks.empty()) {
+            return guess;
+        }
+        // Each way on its own: the sheet moves on as the view does, so halving finds it.
+        const auto solve = [&](bool vertical, double first, double wanted) {
+            double reach = 1.0;
+            for (const ViewBreak& cut : breaks) {
+                reach += cut.to - cut.from;
+            }
+            double low = first - reach;
+            double high = first + reach;
+            for (int i = 0; i < 80; ++i) {
+                const double middle = (low + high) / 2.0;
+                const Point2D p = vertical ? Point2D{middle, 0.0} : Point2D{0.0, middle};
+                const Point2D placed = (*this)(p);
+                if ((vertical ? placed.x : placed.y) < wanted) {
+                    low = middle;
+                } else {
+                    high = middle;
+                }
+            }
+            return (low + high) / 2.0;
+        };
+        guess.x = solve(true, guess.x, onSheet.x);
+        guess.y = solve(false, guess.y, onSheet.y);
+        return guess;
+    }
+
+    // Whether a point of the view is drawn: whether no break leaves it out.
+    [[nodiscard]] bool shows(const Point2D& p) const {
+        return std::none_of(breaks.begin(), breaks.end(), [&p](const ViewBreak& cut) {
+            const double along = cut.vertical ? p.x : p.y;
+            return along > cut.from + 1e-9 && along < cut.to - 1e-9;
+        });
+    }
+
+    // The parts of a line of the view that are drawn.
+    [[nodiscard]] std::vector<std::vector<Point2D>>
+    pieces(const std::vector<Point2D>& points) const {
+        std::vector<std::vector<Point2D>> kept{points};
+        if (points.size() < 2) {
+            if (points.empty() || !shows(points.front())) {
+                kept.clear();
+            }
+            return kept;
+        }
+        for (const ViewBreak& cut : breaks) {
+            std::vector<std::vector<Point2D>> next;
+            for (const auto& piece : kept) {
+                for (auto& part : outsideOf(piece, cut)) {
+                    next.push_back(std::move(part));
+                }
+            }
+            kept = std::move(next);
+        }
+        return kept;
+    }
 };
+
+// A break line: thin, with a zigzag in its middle, as a long part is drawn broken off.
+void addBreakLine(Sheet& sheet, const Point2D& from, const Point2D& to) {
+    const Point2D d = to - from;
+    const double length = std::hypot(d.x, d.y);
+    if (length < 1e-9) {
+        return;
+    }
+    const Point2D u = d * (1.0 / length);
+    const Point2D n{-u.y, u.x};
+    const Point2D middle = (from + to) * 0.5;
+    Stroke stroke;
+    stroke.pen = Pen::Thin;
+    stroke.points = {from,
+                     middle - u * 2.5,
+                     middle - u * 0.8 + n * 1.6,
+                     middle + u * 0.8 - n * 1.6,
+                     middle + u * 2.5,
+                     to};
+    sheet.strokes.push_back(std::move(stroke));
+}
 
 // One body as it appears in the document.
 struct Part {
@@ -528,6 +711,33 @@ std::string lengthText(double millimeters) {
     return compactNumber(millimeters, 2);
 }
 
+std::vector<ViewBreak> tidiedBreaks(const std::vector<ViewBreak>& breaks) {
+    std::vector<ViewBreak> sorted;
+    std::copy_if(breaks.begin(), breaks.end(), std::back_inserter(sorted),
+                 [](const ViewBreak& cut) { return cut.from < cut.to; });
+    std::sort(sorted.begin(), sorted.end(), [](const ViewBreak& a, const ViewBreak& b) {
+        return std::pair(a.vertical, a.from) < std::pair(b.vertical, b.from);
+    });
+    std::vector<ViewBreak> tidied;
+    for (const ViewBreak& cut : sorted) {
+        if (!tidied.empty() && tidied.back().vertical == cut.vertical &&
+            cut.from <= tidied.back().to) {
+            tidied.back().to = std::max(tidied.back().to, cut.to);
+            continue;
+        }
+        tidied.push_back(cut);
+    }
+    return tidied;
+}
+
+Point2D ViewBox::toSheet(const Point2D& inView) const {
+    return Mapping{origin, scale, {x, y}, breaks}(inView);
+}
+
+Point2D ViewBox::toView(const Point2D& onSheet) const {
+    return Mapping{origin, scale, {x, y}, breaks}.back(onSheet);
+}
+
 struct SheetBuilder::Impl {
     explicit Impl(const document::Document& shown) : document(shown) {}
 
@@ -555,15 +765,13 @@ struct SheetBuilder::Impl {
 
     [[nodiscard]] Model& model() { return models[explode]; }
 
-    // How far apart a view shows the parts: a section or a detail as its parent does.
+    // How far apart a view shows the parts: one taken from another as that one does.
     static Explode explodeOf(const Drawing& drawing, const DrawingView& view) {
         const DrawingView* shown = &view;
-        for (int depth = 0; depth < 3 && shown != nullptr &&
-                            (shown->kind == ViewKind::Section || shown->kind == ViewKind::Detail);
-             ++depth) {
+        for (int depth = 0; depth < 9 && shown != nullptr && hasParent(*shown); ++depth) {
             shown = findView(drawing, shown->parent);
         }
-        if (shown == nullptr) {
+        if (shown == nullptr || hasParent(*shown)) {
             return {0.0, ExplodeDirection::Outward};
         }
         return {shown->explode, shown->explodeDirection};
@@ -707,6 +915,27 @@ struct SheetBuilder::Impl {
                 }
                 continue;
             }
+            if (!mapping.breaks.empty()) {
+                const auto pieces = mapping.pieces(curve.points);
+                const bool whole =
+                    pieces.size() == 1 && pieces.front().size() == curve.points.size();
+                // An arc stays one only if no break comes between it and its center.
+                const bool round =
+                    whole && curve.isArc && mapping.shows(curve.center) &&
+                    lengthOf((mapping(curve.points.front()) - mapping(curve.center)) -
+                             (curve.points.front() - curve.center) * mapping.scale) < 1e-6;
+                if (!round) {
+                    for (const auto& piece : pieces) {
+                        Stroke stroke;
+                        stroke.pen = pen;
+                        for (const Point2D& p : piece) {
+                            stroke.points.push_back(mapping(p));
+                        }
+                        sheet.strokes.push_back(std::move(stroke));
+                    }
+                    continue;
+                }
+            }
             Stroke stroke;
             stroke.pen = pen;
             for (const Point2D& p : curve.points) {
@@ -728,19 +957,30 @@ struct SheetBuilder::Impl {
         const bool detail = view.kind == ViewKind::Detail;
         const Point2D center = mapping({view.detailX, view.detailY});
         const double radius = view.detailRadius * mapping.scale;
+        // The hatching is worked out on the view as if it were whole, and then broken as the
+        // lines are.
+        Mapping whole = mapping;
+        whole.breaks.clear();
         for (const FlatRegion& region : regions) {
             std::vector<std::vector<Point2D>> loops;
             loops.emplace_back();
             for (const Point2D& p : region.outer) {
-                loops.back().push_back(mapping(p));
+                loops.back().push_back(whole(p));
             }
             for (const auto& hole : region.holes) {
                 loops.emplace_back();
                 for (const Point2D& p : hole) {
-                    loops.back().push_back(mapping(p));
+                    loops.back().push_back(whole(p));
                 }
             }
             for (const auto& [from, to] : hatchLines(loops, hatchSpacing)) {
+                if (!mapping.breaks.empty()) {
+                    for (const auto& piece : mapping.pieces({whole.back(from), whole.back(to)})) {
+                        sheet.strokes.push_back(
+                            lineOf(Pen::Hatch, mapping(piece.front()), mapping(piece.back())));
+                    }
+                    continue;
+                }
                 if (!detail) {
                     sheet.strokes.push_back(lineOf(Pen::Hatch, from, to));
                     continue;
@@ -762,6 +1002,9 @@ struct SheetBuilder::Impl {
             }
             if (view.kind == ViewKind::Detail &&
                 lengthOf(curve.center - Point2D{view.detailX, view.detailY}) > view.detailRadius) {
+                continue;
+            }
+            if (!mapping.shows(curve.center)) {
                 continue;
             }
             const Point2D center = mapping(curve.center);
@@ -794,11 +1037,11 @@ struct SheetBuilder::Impl {
                     return false;
                 }
             }
+            const Point2D flat = kernel::projected(placed.frame, p);
             if (view.kind == ViewKind::Detail) {
-                const Point2D flat = kernel::projected(placed.frame, p);
                 return lengthOf(flat - Point2D{view.detailX, view.detailY}) <= view.detailRadius;
             }
-            return true;
+            return placed.mapping.shows(flat);
         };
         for (const Part& part : modelParts()) {
             for (const EdgeSummary& edge : part.edges) {
@@ -895,6 +1138,22 @@ struct SheetBuilder::Impl {
         }
     }
 
+    // An arrow beside the parent of an auxiliary view, the way the view looks, with its letter.
+    static void addViewingArrow(Sheet& sheet, const ViewBox& parent, const DrawingView& view) {
+        const double angle = view.auxiliaryAngle * pi / 180.0;
+        const Point2D way{std::cos(angle), std::sin(angle)};
+        const Point2D middle{(parent.left + parent.right) / 2.0,
+                             (parent.bottom + parent.top) / 2.0};
+        const double reach = std::abs(way.x) * (parent.right - parent.left) / 2.0 +
+                             std::abs(way.y) * (parent.top - parent.bottom) / 2.0;
+        const Point2D tip = middle + way * (reach + 4.0);
+        const Point2D tail = tip + way * 10.0;
+        sheet.strokes.push_back(lineOf(Pen::Dimension, tail, tip));
+        addArrow(sheet, tip, way * -1.0);
+        addLabel(sheet, view.label, tail + way * 4.0 + Point2D{0.0, -2.5}, 5.0,
+                 Label::Align::Center, true);
+    }
+
     Sheet build(const Drawing& drawing) {
         Sheet sheet;
         const SheetDimensions size = sheetDimensions(drawing.size);
@@ -907,17 +1166,21 @@ struct SheetBuilder::Impl {
 
         std::map<ObjectId, Placed> placedViews;
         std::map<ObjectId, ViewBox> boxes;
-        // Parents first: a section or a detail draws on its parent.
-        std::vector<const DrawingView*> ordered;
+        // Parents first: a view taken from another draws on it.
+        std::vector<std::pair<int, const DrawingView*>> byDepth;
         for (const DrawingView& view : drawing.views) {
-            if (view.kind != ViewKind::Section && view.kind != ViewKind::Detail) {
-                ordered.push_back(&view);
+            int depth = 0;
+            for (const DrawingView* up = &view; up != nullptr && hasParent(*up) && depth < 9;
+                 up = findView(drawing, up->parent)) {
+                ++depth;
             }
+            byDepth.emplace_back(depth, &view);
         }
-        for (const DrawingView& view : drawing.views) {
-            if (view.kind == ViewKind::Section || view.kind == ViewKind::Detail) {
-                ordered.push_back(&view);
-            }
+        std::stable_sort(byDepth.begin(), byDepth.end(),
+                         [](const auto& a, const auto& b) { return a.first < b.first; });
+        std::vector<const DrawingView*> ordered;
+        for (const auto& [depth, view] : byDepth) {
+            ordered.push_back(view);
         }
 
         for (const DrawingView* viewPointer : ordered) {
@@ -967,6 +1230,10 @@ struct SheetBuilder::Impl {
             placed.mapping.origin = view.kind == ViewKind::Detail
                                         ? Point2D{view.detailX, view.detailY}
                                         : lines->middle();
+            // A detail shows a little of its parent, whole.
+            if (view.kind != ViewKind::Detail) {
+                placed.mapping.breaks = tidiedBreaks(view.breaks);
+            }
             const Mapping& map = placed.mapping;
 
             addCurves(sheet, lines->projection.visible, Pen::Visible, map, view);
@@ -989,6 +1256,7 @@ struct SheetBuilder::Impl {
             box.x = view.x;
             box.y = view.y;
             box.scale = view.scale;
+            box.breaks = map.breaks;
             if (view.kind == ViewKind::Detail) {
                 const double radius = view.detailRadius * view.scale;
                 box.left = view.x - radius;
@@ -1004,6 +1272,18 @@ struct SheetBuilder::Impl {
                 box.right = high.x;
                 box.top = high.y;
             }
+            for (const ViewBreak& cut : map.breaks) {
+                const double past = 3.0;
+                for (const double edge : {cut.from, cut.to}) {
+                    if (cut.vertical) {
+                        const double x = map({edge, 0.0}).x;
+                        addBreakLine(sheet, {x, box.bottom - past}, {x, box.top + past});
+                    } else {
+                        const double y = map({0.0, edge}).y;
+                        addBreakLine(sheet, {box.left - past, y}, {box.right + past, y});
+                    }
+                }
+            }
 
             if (view.kind == ViewKind::Section) {
                 addLabel(sheet, "SECTION " + view.label + "-" + view.label,
@@ -1011,6 +1291,13 @@ struct SheetBuilder::Impl {
                 const auto parentPlaced = placedViews.find(view.parent);
                 if (parentPlaced != placedViews.end()) {
                     addSection(sheet, parentPlaced->second, view, boxes[view.parent]);
+                }
+            } else if (view.kind == ViewKind::Auxiliary) {
+                addLabel(sheet, "VIEW " + view.label, {view.x, box.bottom - 8.0}, 4.0,
+                         Label::Align::Center, true);
+                const auto parentBox = boxes.find(view.parent);
+                if (parentBox != boxes.end()) {
+                    addViewingArrow(sheet, parentBox->second, view);
                 }
             } else if (view.kind == ViewKind::Detail) {
                 addLabel(sheet, "DETAIL " + view.label + " (" + scaleText(view.scale) + ")",

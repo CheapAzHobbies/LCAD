@@ -92,6 +92,11 @@ private:
     QComboBox* m_explode = nullptr;
     QDoubleSpinBox* m_explodeAmount = nullptr;
     QWidget* m_explodeRow = nullptr;
+    /// For an auxiliary view: the way it looks from, in degrees.
+    QDoubleSpinBox* m_auxiliaryAngle = nullptr;
+    /// For a broken view: how many breaks it has, and a button that takes them out.
+    QWidget* m_breaksRow = nullptr;
+    QLabel* m_breaksText = nullptr;
     QGroupBox* m_dimensionBox;
     QLineEdit* m_suffix;
     QDoubleSpinBox* m_offset;

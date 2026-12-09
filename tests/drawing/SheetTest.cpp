@@ -547,6 +547,212 @@ TEST_CASE("An exploded view draws the parts of an assembly apart", "[drawing]") 
     CHECK_THAT(heightOf(builder.build(drawing)), WithinAbs(20.0, 1e-6));
 }
 
+TEST_CASE("An auxiliary view looks from beside its parent, square to a slanted face", "[drawing]") {
+    Document document;
+    addPlate(document);
+    Drawing drawing = frontView(document);
+    const auto auxiliary = [&](double angle) {
+        DrawingView view;
+        view.id = document.newId();
+        view.kind = ViewKind::Auxiliary;
+        view.label = "A";
+        view.parent = drawing.views[0].id;
+        view.auxiliaryAngle = angle;
+        view.scale = 1.0;
+        view.x = 300.0;
+        view.y = 150.0;
+        return view;
+    };
+
+    // Straight up and straight left of the front, it is the view from above and from the left.
+    SheetBuilder builder(document);
+    for (const auto& [angle, kind] :
+         {std::pair(90.0, ViewKind::Top), std::pair(180.0, ViewKind::Left),
+          std::pair(0.0, ViewKind::Right), std::pair(270.0, ViewKind::Bottom)}) {
+        Drawing pair = drawing;
+        pair.views.push_back(auxiliary(angle));
+        DrawingView standard = pair.views[0];
+        standard.id = document.newId();
+        standard.kind = kind;
+        standard.y = 50.0;
+        pair.views.push_back(standard);
+        const Sheet sheet = builder.build(pair);
+        REQUIRE(sheet.views.size() == 3);
+        const ViewBox& seen =
+            sheet.views[1].view == pair.views[1].id ? sheet.views[1] : sheet.views[2];
+        const ViewBox& expected =
+            sheet.views[1].view == pair.views[1].id ? sheet.views[2] : sheet.views[1];
+        CHECK_THAT(seen.right - seen.left, WithinAbs(expected.right - expected.left, 1e-6));
+        CHECK_THAT(seen.top - seen.bottom, WithinAbs(expected.top - expected.bottom, 1e-6));
+        CHECK_THAT(
+            lengthWith(sheet, Pen::Visible),
+            WithinAbs(2.0 * lengthWith(builder.build(frontView(document, kind)), Pen::Visible) +
+                          lengthWith(builder.build(drawing), Pen::Visible),
+                      1e-3));
+        CHECK(hasLabel(sheet, "VIEW A"));
+        // An arrow beside the front, with the letter, the way the view looks.
+        CHECK(std::count_if(sheet.labels.begin(), sheet.labels.end(),
+                            [](const Label& label) { return label.text == "A"; }) == 1);
+    }
+
+    // A block turned so that its top slopes up at 30 degrees to the right, in the front view:
+    // seen square to that top, the top is as large as it is, 30 by 20.
+    Document turned;
+    const kernel::Shape block =
+        kernel::placed(kernel::makeBox(30.0, 20.0, 10.0),
+                       kernel::rotation({{0.0, 0.0, 0.0}, {0.0, 1.0, 0.0}}, -pi / 6.0));
+    turned.addBody("Block", block);
+    Drawing slanted = frontView(turned);
+    DrawingView view;
+    view.id = turned.newId();
+    view.kind = ViewKind::Auxiliary;
+    view.label = "B";
+    view.parent = slanted.views[0].id;
+    view.auxiliaryAngle = 120.0;
+    view.scale = 1.0;
+    view.x = 300.0;
+    view.y = 150.0;
+    view.showHidden = false;
+    slanted.views.push_back(view);
+    SheetBuilder turnedBuilder(turned);
+    const Sheet sheet = turnedBuilder.build(slanted);
+    REQUIRE(sheet.views.size() == 2);
+    const ViewBox& box = sheet.views[1];
+    double inView = 0.0;
+    std::vector<double> lengths;
+    for (const Stroke& stroke : sheet.strokes) {
+        if (stroke.pen == Pen::Visible && stroke.points.front().x > 250.0) {
+            inView += lengthOf(stroke);
+            lengths.push_back(lengthOf(stroke));
+        }
+    }
+    CHECK_THAT(inView, WithinAbs(100.0, 1e-3));
+    // Turned with the face's edge, as the front shows it: a 30 by 20 rectangle at 30 degrees.
+    CHECK_THAT(box.right - box.left, WithinAbs(30.0 * std::cos(pi / 6.0) + 20.0 * 0.5, 1e-6));
+    CHECK_THAT(box.top - box.bottom, WithinAbs(30.0 * 0.5 + 20.0 * std::cos(pi / 6.0), 1e-6));
+
+    // A view taken from it follows: a section of the auxiliary view cuts the block.
+    DrawingView section;
+    section.id = turned.newId();
+    section.kind = ViewKind::Section;
+    section.label = "C";
+    section.parent = view.id;
+    section.sectionVertical = true;
+    section.sectionPosition = box.toView({(box.left + box.right) / 2.0, 0.0}).x;
+    section.scale = 1.0;
+    section.x = 300.0;
+    section.y = 60.0;
+    slanted.views.insert(slanted.views.begin(), section);
+    const Sheet withSection = turnedBuilder.build(slanted);
+    CHECK(withSection.problems.empty());
+    CHECK(countStrokes(withSection, Pen::Hatch) > 3);
+
+    // Without its parent, it says so.
+    slanted.views.erase(slanted.views.begin() + 1);
+    CHECK_FALSE(turnedBuilder.build(slanted).problems.empty());
+}
+
+TEST_CASE("A broken view draws a long part shorter, and its dimensions say the whole length",
+          "[drawing]") {
+    CHECK(tidiedBreaks(
+              {{true, 50.0, 100.0}, {false, 0.0, 1.0}, {true, 90.0, 150.0}, {true, 5.0, 5.0}}) ==
+          std::vector<ViewBreak>{{false, 0.0, 1.0}, {true, 50.0, 150.0}});
+
+    Document document;
+    document.addBody("Bar", kernel::makeBox(200.0, 20.0, 10.0));
+    Drawing drawing = frontView(document);
+    const ObjectId front = drawing.views[0].id;
+    SheetBuilder builder(document);
+    const Sheet whole = builder.build(drawing);
+    REQUIRE(whole.views.size() == 1);
+    const SnapPoint left = snapAt(whole, front, 50.0, 145.0);
+    const SnapPoint right = snapAt(whole, front, 250.0, 145.0);
+    DrawingDimension length;
+    length.id = document.newId();
+    length.view = front;
+    length.kind = DimensionKind::Horizontal;
+    length.first = left.point;
+    length.second = right.point;
+    length.offset = -10.0;
+    drawing.dimensions.push_back(length);
+
+    // From 50 to 150 of its 200 is left out: 100 at 1:1, less the gap the break takes.
+    drawing.views[0].breaks = {{true, 50.0, 150.0}};
+    const Sheet sheet = builder.build(drawing);
+    CHECK(sheet.problems.empty());
+    REQUIRE(sheet.views.size() == 1);
+    const ViewBox& box = sheet.views[0];
+    CHECK_THAT(box.right - box.left, WithinAbs(200.0 - 100.0 + breakGap, 1e-6));
+    CHECK_THAT((box.left + box.right) / 2.0, WithinAbs(150.0, 1e-6));
+    CHECK_THAT(box.top - box.bottom, WithinAbs(10.0, 1e-6));
+    // Two break lines, at the edges of the gap, past the top and the bottom of the bar.
+    const double gapFrom = box.left + 50.0;
+    const double gapTo = gapFrom + breakGap;
+    std::vector<const Stroke*> breakLines;
+    for (const Stroke& stroke : sheet.strokes) {
+        if (stroke.pen == Pen::Thin) {
+            breakLines.push_back(&stroke);
+        }
+    }
+    REQUIRE(breakLines.size() == 2);
+    CHECK_THAT(breakLines[0]->points.front().x, WithinAbs(gapFrom, 1e-6));
+    CHECK_THAT(breakLines[1]->points.front().x, WithinAbs(gapTo, 1e-6));
+    CHECK(breakLines[0]->points.front().y < box.bottom);
+    CHECK(breakLines[0]->points.back().y > box.top);
+    // Nothing of the bar is drawn in the gap, and the bar's long edges are in two pieces each.
+    for (const Stroke& stroke : sheet.strokes) {
+        if (stroke.pen == Pen::Visible) {
+            for (const Point2D& p : stroke.points) {
+                CHECK((p.x <= gapFrom + 1e-6 || p.x >= gapTo - 1e-6));
+            }
+        }
+    }
+    CHECK_THAT(lengthWith(sheet, Pen::Visible),
+               WithinAbs(2.0 * 200.0 + 2.0 * 10.0 - 2.0 * 100.0, 1e-6));
+    // The overall length still says 200, across the break.
+    REQUIRE(sheet.dimensions.size() == 1);
+    CHECK_THAT(sheet.dimensions[0].value, WithinAbs(200.0, 1e-6));
+    CHECK(sheet.dimensions[0].text == "200");
+    // No point to dimension to in what is left out: the middles of the long edges are gone.
+    for (const SnapPoint& point : sheet.snapPoints) {
+        CHECK((point.at.x <= gapFrom + 1e-6 || point.at.x >= gapTo - 1e-6));
+    }
+
+    // The sheet and the view map each other through the break both ways.
+    const Point2D past = box.toSheet({180.0, 5.0});
+    CHECK_THAT(past.x, WithinAbs(box.left + 180.0 - 100.0 + breakGap, 1e-6));
+    const Point2D back = box.toView(past);
+    CHECK_THAT(back.x, WithinAbs(180.0, 1e-6));
+    CHECK_THAT(back.y, WithinAbs(5.0, 1e-6));
+    const Point2D inGap = box.toView({(gapFrom + gapTo) / 2.0, past.y});
+    CHECK(inGap.x > 50.0);
+    CHECK(inGap.x < 150.0);
+
+    // A section of the broken view, through the part that is kept, is drawn whole.
+    DrawingView section;
+    section.id = document.newId();
+    section.kind = ViewKind::Section;
+    section.label = "A";
+    section.parent = front;
+    section.sectionVertical = true;
+    section.sectionPosition = 170.0;
+    section.scale = 1.0;
+    section.x = 350.0;
+    section.y = 150.0;
+    drawing.views.push_back(section);
+    const Sheet cut = builder.build(drawing);
+    CHECK(cut.problems.empty());
+    REQUIRE(cut.views.size() == 2);
+    CHECK_THAT(cut.views[1].right - cut.views[1].left, WithinAbs(20.0, 1e-6));
+    // Its cutting line is where 170 is on the broken parent.
+    bool found = false;
+    for (const Stroke& stroke : cut.strokes) {
+        found = found || (stroke.pen == Pen::Center &&
+                          std::abs(stroke.points.front().x - box.toSheet({170.0, 0.0}).x) < 1e-6);
+    }
+    CHECK(found);
+}
+
 TEST_CASE("Standard views fit the sheet, and go where the standard puts them", "[drawing]") {
     for (const DrawingStandard standard : {DrawingStandard::Iso, DrawingStandard::Ansi}) {
         Document document;

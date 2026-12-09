@@ -298,14 +298,28 @@ void MainWindow::defineDrawingCommands() {
         c.aliases = {tr("zoom"), tr("enlarge")};
         m_commands->add(std::move(c));
 
+        c = toolCommand("drawing.auxiliary", tr("A&uxiliary View"),
+                        tr("Look at a slanted face square on: click its edge in a view, then the "
+                           "side the new view goes on"),
+                        "auxiliary", DrawingWorkspace::Tool::Auxiliary);
+        c.aliases = {tr("auxiliary"), tr("projected view"), tr("true shape"), tr("inclined")};
+        m_commands->add(std::move(c));
+
+        c = toolCommand("drawing.break", tr("B&reak View"),
+                        tr("Draw a long part shorter: click where what is left out starts and "
+                           "ends"),
+                        "break", DrawingWorkspace::Tool::Break);
+        c.aliases = {tr("break"), tr("broken view"), tr("shorten"), tr("long part")};
+        m_commands->add(std::move(c));
+
         c = toolCommand("drawing.note", tr("N&ote"), tr("Put text on the sheet"), "note",
                         DrawingWorkspace::Tool::Note);
         c.aliases = {tr("text"), tr("label")};
         m_commands->add(std::move(c));
 
         c = toolCommand("drawing.balloon", tr("&Balloon"),
-                        tr("Number a part to match the parts list, with a leader to it"),
-                        "balloon", DrawingWorkspace::Tool::Balloon);
+                        tr("Number a part to match the parts list, with a leader to it"), "balloon",
+                        DrawingWorkspace::Tool::Balloon);
         c.aliases = {tr("item number"), tr("callout"), tr("bubble")};
         m_commands->add(std::move(c));
 
@@ -368,8 +382,9 @@ void MainWindow::createDrawingToolbar() {
     views->setMenu(m_menuBar->findChild<QMenu*>(QStringLiteral("menu.addView")));
     toolbar->addWidget(views);
     toolbar->addSeparator();
-    for (const char* id : {"drawing.sectionUp", "drawing.sectionAcross", "drawing.detail",
-                           "sketch.dimension", "drawing.note", "drawing.balloon"}) {
+    for (const char* id :
+         {"drawing.sectionUp", "drawing.sectionAcross", "drawing.detail", "drawing.auxiliary",
+          "drawing.break", "sketch.dimension", "drawing.note", "drawing.balloon"}) {
         toolbar->addAction(action(id));
     }
     toolbar->addSeparator();

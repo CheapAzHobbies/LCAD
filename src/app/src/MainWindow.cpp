@@ -2503,8 +2503,9 @@ void MainWindow::createTopBar() {
           "drawing.view.left", "drawing.view.right", "drawing.view.isometric"}) {
         addView->addAction(action(id));
     }
-    sheet->addActions(
-        {action("drawing.sectionUp"), action("drawing.sectionAcross"), action("drawing.detail")});
+    sheet->addActions({action("drawing.sectionUp"), action("drawing.sectionAcross"),
+                       action("drawing.detail"), action("drawing.auxiliary"),
+                       action("drawing.break")});
     sheet->addSeparator();
     sheet->addActions(
         {action("sketch.dimension"), action("drawing.note"), action("drawing.balloon")});

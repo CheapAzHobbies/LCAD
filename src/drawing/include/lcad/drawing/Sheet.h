@@ -86,12 +86,22 @@ struct ViewBox {
     double x = 0.0;
     double y = 0.0;
     double scale = 1.0;
+    /// What is left out of it, in order, none overlapping. See document::ViewBreak.
+    std::vector<document::ViewBreak> breaks;
 
-    /// A place on the sheet as a point of the view.
-    [[nodiscard]] Point2D toView(const Point2D& onSheet) const {
-        return {origin.x + (onSheet.x - x) / scale, origin.y + (onSheet.y - y) / scale};
-    }
+    /// A point of the view as it lies on the sheet.
+    [[nodiscard]] Point2D toSheet(const Point2D& inView) const;
+    /// A place on the sheet as a point of the view. In the gap of a break, it is somewhere in
+    /// what is left out there.
+    [[nodiscard]] Point2D toView(const Point2D& onSheet) const;
 };
+
+/// How much room a break takes on the sheet, between its two lines, in millimeters.
+inline constexpr double breakGap = 6.0;
+
+/// A view's breaks as they are drawn: those of one way in order, and those that overlap made one.
+[[nodiscard]] std::vector<document::ViewBreak>
+tidiedBreaks(const std::vector<document::ViewBreak>& breaks);
 
 /// A point of the model that a dimension can hang on, as it lies on the sheet.
 struct SnapPoint {

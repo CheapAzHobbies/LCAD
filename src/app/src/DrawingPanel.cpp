@@ -12,11 +12,13 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
+#include <QPushButton>
 #include <QSignalBlocker>
 #include <QVBoxLayout>
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 
 namespace lcad::app {
 
@@ -57,6 +59,8 @@ QString viewKindName(ViewKind kind) {
         return DrawingPanel::tr("Section");
     case ViewKind::Detail:
         return DrawingPanel::tr("Detail");
+    case ViewKind::Auxiliary:
+        return DrawingPanel::tr("Auxiliary view");
     }
     return {};
 }
@@ -163,6 +167,26 @@ DrawingPanel::DrawingPanel(QWidget* parent)
     explodeLayout->addWidget(m_explode, 1);
     explodeLayout->addWidget(m_explodeAmount);
     viewForm->addRow(tr("Parts"), m_explodeRow);
+    m_auxiliaryAngle = new QDoubleSpinBox(m_viewBox);
+    m_auxiliaryAngle->setObjectName(QStringLiteral("viewAuxiliaryAngle"));
+    m_auxiliaryAngle->setToolTip(tr("The way the view looks across the view it is taken from, "
+                                    "counter-clockwise from its right: 90 looks down from above"));
+    m_auxiliaryAngle->setRange(0.0, 360.0);
+    m_auxiliaryAngle->setWrapping(true);
+    m_auxiliaryAngle->setDecimals(1);
+    m_auxiliaryAngle->setSuffix(QStringLiteral("°"));
+    viewForm->addRow(tr("Looks from"), m_auxiliaryAngle);
+    m_breaksRow = new QWidget(m_viewBox);
+    auto* breaksLayout = new QHBoxLayout(m_breaksRow);
+    breaksLayout->setContentsMargins(0, 0, 0, 0);
+    m_breaksText = new QLabel(m_breaksRow);
+    m_breaksText->setObjectName(QStringLiteral("viewBreaks"));
+    auto* join = new QPushButton(tr("Join Up"), m_breaksRow);
+    join->setObjectName(QStringLiteral("viewJoin"));
+    join->setToolTip(tr("Take out the breaks, and draw the view whole"));
+    breaksLayout->addWidget(m_breaksText, 1);
+    breaksLayout->addWidget(join);
+    viewForm->addRow(tr("Broken"), m_breaksRow);
     layout->addWidget(m_viewBox);
 
     auto* dimensionForm = new QFormLayout(m_dimensionBox);
@@ -286,6 +310,23 @@ DrawingPanel::DrawingPanel(QWidget* parent)
     };
     connect(m_explode, &QComboBox::activated, this, explodeChanged);
     connect(m_explodeAmount, &QDoubleSpinBox::editingFinished, this, explodeChanged);
+    connect(m_auxiliaryAngle, &QDoubleSpinBox::editingFinished, this, [this, selectedView] {
+        DrawingView* view = selectedView();
+        const double angle = std::fmod(m_auxiliaryAngle->value(), 360.0);
+        if (m_filling || view == nullptr || view->auxiliaryAngle == angle) {
+            return;
+        }
+        view->auxiliaryAngle = angle;
+        edit(tr("Turn Auxiliary View"));
+    });
+    connect(join, &QPushButton::clicked, this, [this, selectedView] {
+        DrawingView* view = selectedView();
+        if (view == nullptr || view->breaks.empty()) {
+            return;
+        }
+        view->breaks.clear();
+        edit(tr("Join Up View"));
+    });
 
     const auto selectedDimension = [this]() -> DrawingDimension* {
         for (DrawingDimension& dimension : m_drawing.dimensions) {
@@ -415,10 +456,18 @@ void DrawingPanel::fill() {
         m_centerMarks->setChecked(view->centerMarks);
         m_flipped->setChecked(view->sectionFlipped);
         m_flipped->setVisible(view->kind == ViewKind::Section);
-        // A section or a detail shows its parent's parts as they are there.
-        const bool own = view->kind != ViewKind::Section && view->kind != ViewKind::Detail;
+        // A view taken from another shows its parent's parts as they are there.
+        const bool own = view->kind != ViewKind::Section && view->kind != ViewKind::Detail &&
+                         view->kind != ViewKind::Auxiliary;
+        auto* form = m_viewBox->findChild<QFormLayout*>();
         m_explodeRow->setVisible(own);
-        m_viewBox->findChild<QFormLayout*>()->setRowVisible(m_explodeRow, own);
+        form->setRowVisible(m_explodeRow, own);
+        const bool auxiliary = view->kind == ViewKind::Auxiliary;
+        form->setRowVisible(m_auxiliaryAngle, auxiliary);
+        m_auxiliaryAngle->setValue(view->auxiliaryAngle);
+        form->setRowVisible(m_breaksRow, !view->breaks.empty());
+        m_breaksText->setText(view->breaks.size() == 1 ? tr("1 break")
+                                                       : tr("%1 breaks").arg(view->breaks.size()));
         const QSignalBlocker e(m_explode);
         const QSignalBlocker f(m_explodeAmount);
         m_explode->setCurrentIndex(

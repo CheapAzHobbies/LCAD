@@ -17,8 +17,11 @@
 #include <QAction>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QDoubleSpinBox>
 #include <QFile>
+#include <QLabel>
 #include <QLineEdit>
+#include <QPushButton>
 #include <QRegularExpression>
 #include <QSettings>
 #include <QStackedWidget>
@@ -75,6 +78,7 @@ private slots:
     void theWorkspaceChangesWhatTheWindowIsFor();
     void aSheetGetsDimensionsByClickingWhatTheyMeasure();
     void sectionsDetailsAndNotesAreAddedAndMoved();
+    void auxiliaryAndBrokenViewsAreAddedByClicks();
     void theTitleBlockAndTheSheetAreChangedInThePanel();
     void aSheetFollowsTheModelAndUndo();
     void aDrawingIsExportedSavedAndReopened();
@@ -356,6 +360,124 @@ void DrawingInterfaceTest::sectionsDetailsAndNotesAreAddedAndMoved() {
     QCOMPARE(view->selected().kind, SheetView::Selected::Kind::View);
 }
 
+void DrawingInterfaceTest::auxiliaryAndBrokenViewsAreAddedByClicks() {
+    using namespace lcad::kernel;
+    MainWindow window;
+    show(window);
+    // A long bar, and beside it a block turned so that its top slopes up at 30 degrees.
+    window.document()->addBody("Bar", makeBox(160.0, 20.0, 10.0));
+    window.document()->addBody(
+        "Block", placed(makeBox(30.0, 20.0, 10.0),
+                        translation({190.0, 0.0, 0.0}) *
+                            rotation({{0.0, 0.0, 0.0}, {0.0, 1.0, 0.0}}, -std::acos(-1.0) / 6.0)));
+    window.setWorkspace(Workspace::Drawing);
+    QTRY_VERIFY(!window.drawings()->view()->sheet().views.empty());
+    window.drawings()->view()->fit();
+    SheetView* view = window.drawings()->view();
+    const auto viewsOf = [&window](ViewKind kind) {
+        std::vector<lcad::document::DrawingView> found;
+        for (const auto& each : window.drawings()->drawing()->views) {
+            if (each.kind == kind) {
+                found.push_back(each);
+            }
+        }
+        return found;
+    };
+    const ObjectId front = viewsOf(ViewKind::Front).front().id;
+
+    // The Auxiliary tool: a slanted edge of the front view, then the side the view goes on.
+    const lcad::drawing::SnapEdge* slanted = nullptr;
+    for (const auto& edge : view->sheet().snapEdges) {
+        if (edge.view == front && std::abs(edge.to.x - edge.from.x) > 1.0 &&
+            std::abs(edge.to.y - edge.from.y) > 1.0) {
+            slanted = &edge;
+        }
+    }
+    QVERIFY(slanted != nullptr);
+    const Point2D edgeMiddle{(slanted->from.x + slanted->to.x) / 2.0,
+                             (slanted->from.y + slanted->to.y) / 2.0};
+    QVERIFY(trigger(window, "drawing.auxiliary"));
+    click(window, edgeMiddle);
+    QCOMPARE(window.drawings()->tool(), DrawingWorkspace::Tool::Auxiliary);
+    QVERIFY(window.drawings()->panel()->promptText().contains(QStringLiteral("side")));
+    // Below and to the right of the front view.
+    const lcad::drawing::ViewBox frontBox = boxOf(window, ViewKind::Front);
+    click(window, {frontBox.x + 25.0, frontBox.y - 45.0});
+    QCOMPARE(window.drawings()->tool(), DrawingWorkspace::Tool::Select);
+    QCOMPARE(viewsOf(ViewKind::Auxiliary).size(), std::size_t{1});
+    const auto auxiliary = viewsOf(ViewKind::Auxiliary).front();
+    QCOMPARE(auxiliary.parent, front);
+    // Square to the edge, which slopes at 30 degrees: from up and to the left of it in
+    // first-angle projection, which puts the view on the other side from where it looks.
+    const bool firstAngle =
+        window.drawings()->drawing()->standard == lcad::document::DrawingStandard::Iso;
+    QVERIFY2(std::abs(auxiliary.auxiliaryAngle - (firstAngle ? 120.0 : 300.0)) < 1e-3,
+             qPrintable(QString::number(auxiliary.auxiliaryAngle)));
+    QVERIFY(view->sheet().problems.empty());
+    QVERIFY(std::any_of(view->sheet().labels.begin(), view->sheet().labels.end(),
+                        [&auxiliary](const lcad::drawing::Label& label) {
+                            return label.text == "VIEW " + auxiliary.label;
+                        }));
+    QVERIFY(action(window, "edit.undo")->text().contains(QStringLiteral("Auxiliary")));
+    // It is selected, and the panel turns it.
+    QCOMPARE(view->selected().id, auxiliary.id);
+    auto* angle = window.drawings()->panel()->findChild<QDoubleSpinBox*>(
+        QStringLiteral("viewAuxiliaryAngle"));
+    QVERIFY(angle != nullptr);
+    QVERIFY(angle->isVisible());
+    QCOMPARE(angle->value(), auxiliary.auxiliaryAngle);
+    angle->setValue(90.0);
+    emit angle->editingFinished();
+    QCOMPARE(viewsOf(ViewKind::Auxiliary).front().auxiliaryAngle, 90.0);
+    QVERIFY(action(window, "edit.undo")->text().contains(QStringLiteral("Turn Auxiliary View")));
+    QVERIFY(trigger(window, "edit.undo"));
+    QVERIFY(std::abs(viewsOf(ViewKind::Auxiliary).front().auxiliaryAngle -
+                     auxiliary.auxiliaryAngle) < 1e-9);
+
+    // The Break tool: two clicks along the bar leave out what is between them.
+    const double width = frontBox.right - frontBox.left;
+    QVERIFY(trigger(window, "drawing.break"));
+    click(window, {frontBox.left + width * 0.15, frontBox.y});
+    QCOMPARE(window.drawings()->tool(), DrawingWorkspace::Tool::Break);
+    click(window, {frontBox.left + width * 0.45, frontBox.y + 2.0});
+    QCOMPARE(window.drawings()->tool(), DrawingWorkspace::Tool::Select);
+    const auto broken = viewsOf(ViewKind::Front).front();
+    QCOMPARE(broken.breaks.size(), std::size_t{1});
+    QVERIFY(broken.breaks[0].vertical);
+    QVERIFY(broken.breaks[0].to > broken.breaks[0].from + 1.0);
+    const lcad::drawing::ViewBox shorter = boxOf(window, ViewKind::Front);
+    QVERIFY(shorter.right - shorter.left < width - 10.0);
+    QVERIFY(std::any_of(
+        view->sheet().strokes.begin(), view->sheet().strokes.end(),
+        [](const lcad::drawing::Stroke& s) { return s.pen == lcad::drawing::Pen::Thin; }));
+    QVERIFY(action(window, "edit.undo")->text().contains(QStringLiteral("Break View")));
+    // The view stays selected, and the panel says it is broken, and can join it up.
+    QCOMPARE(view->selected().id, front);
+    auto* breaks = window.drawings()->panel()->findChild<QLabel*>(QStringLiteral("viewBreaks"));
+    QVERIFY(breaks != nullptr);
+    QVERIFY(breaks->isVisible());
+    QCOMPARE(breaks->text(), QStringLiteral("1 break"));
+    QVERIFY(!angle->isVisible());
+    keepFrame(window.grab().toImage(), "drawing-auxiliary-break");
+    auto* join = window.drawings()->panel()->findChild<QPushButton*>(QStringLiteral("viewJoin"));
+    QVERIFY(join != nullptr);
+    join->click();
+    QVERIFY(viewsOf(ViewKind::Front).front().breaks.empty());
+    QVERIFY(std::abs((boxOf(window, ViewKind::Front).right - boxOf(window, ViewKind::Front).left) -
+                     width) < 1e-6);
+    QVERIFY(trigger(window, "edit.undo"));
+    QCOMPARE(viewsOf(ViewKind::Front).front().breaks.size(), std::size_t{1});
+
+    // Neither a detail nor an isometric view is broken.
+    const lcad::drawing::ViewBox iso = boxOf(window, ViewKind::Isometric);
+    QVERIFY(trigger(window, "drawing.break"));
+    click(window, {iso.x, iso.y});
+    QCOMPARE(window.drawings()->tool(), DrawingWorkspace::Tool::Break);
+    QCOMPARE(window.drawings()->panel()->promptText(),
+             QStringLiteral("Click a view where what is left out starts"));
+    window.drawings()->setTool(DrawingWorkspace::Tool::Select);
+}
+
 void DrawingInterfaceTest::theTitleBlockAndTheSheetAreChangedInThePanel() {
     MainWindow window;
     show(window);
@@ -379,9 +501,8 @@ void DrawingInterfaceTest::theTitleBlockAndTheSheetAreChangedInThePanel() {
     QVERIFY(window.drawings()->drawing()->partsList);
     {
         const auto& listed = window.drawings()->view()->sheet().labels;
-        QVERIFY(std::any_of(listed.begin(), listed.end(), [](const lcad::drawing::Label& label) {
-            return label.text == "Qty";
-        }));
+        QVERIFY(std::any_of(listed.begin(), listed.end(),
+                            [](const lcad::drawing::Label& label) { return label.text == "Qty"; }));
     }
 
     // Another sheet size.

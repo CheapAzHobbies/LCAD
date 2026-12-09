@@ -258,6 +258,8 @@ void DrawingWorkspace::setTool(Tool tool) {
     m_tool = tool;
     m_pending.reset();
     m_balloonTip.reset();
+    m_auxiliaryEdge.reset();
+    m_breakStart.reset();
     m_view->setMark(std::nullopt);
     m_view->setMode(tool == Tool::Select ? SheetView::Mode::Select : SheetView::Mode::Pick);
     m_panel->setPrompt(prompt());
@@ -282,6 +284,13 @@ QString DrawingWorkspace::prompt() const {
     case Tool::Balloon:
         return m_balloonTip.has_value() ? tr("Click where the balloon goes")
                                         : tr("Click the part the balloon points to");
+    case Tool::Auxiliary:
+        return m_auxiliaryEdge.has_value()
+                   ? tr("Click the side of the view the new one goes on")
+                   : tr("Click a straight edge of a view: the new view looks square to it");
+    case Tool::Break:
+        return m_breakStart.has_value() ? tr("Click where what is left out ends")
+                                        : tr("Click a view where what is left out starts");
     }
     return {};
 }
@@ -311,7 +320,128 @@ void DrawingWorkspace::onClicked(const Point2D& at, Qt::KeyboardModifiers modifi
     case Tool::Balloon:
         clickBalloon(at);
         break;
+    case Tool::Auxiliary:
+        clickAuxiliary(at);
+        break;
+    case Tool::Break:
+        clickBreak(at);
+        break;
     }
+}
+
+void DrawingWorkspace::clickAuxiliary(const Point2D& at) {
+    if (!m_auxiliaryEdge.has_value()) {
+        const double reach = m_view->reach();
+        for (const drawing::SnapEdge& edge : m_view->sheet().snapEdges) {
+            if (distanceTo(at, edge.from, edge.to) <= reach) {
+                m_auxiliaryEdge = edge;
+                m_view->setMark(
+                    Point2D{(edge.from.x + edge.to.x) / 2.0, (edge.from.y + edge.to.y) / 2.0});
+                m_panel->setPrompt(prompt());
+                return;
+            }
+        }
+        emit message(tr("Click a straight edge of a view."));
+        return;
+    }
+    const drawing::SnapEdge edge = *m_auxiliaryEdge;
+    const drawing::ViewBox* box = nullptr;
+    for (const drawing::ViewBox& each : m_view->sheet().views) {
+        if (each.view == edge.view) {
+            box = &each;
+        }
+    }
+    const double length = std::hypot(edge.to.x - edge.from.x, edge.to.y - edge.from.y);
+    if (box == nullptr || length < 1e-9) {
+        setTool(Tool::Select);
+        return;
+    }
+    // Square to the edge, on the side clicked.
+    Point2D across{-(edge.to.y - edge.from.y) / length, (edge.to.x - edge.from.x) / length};
+    const Point2D middle{(box->left + box->right) / 2.0, (box->bottom + box->top) / 2.0};
+    double away = (at.x - middle.x) * across.x + (at.y - middle.y) * across.y;
+    if (away < 0.0) {
+        across = {-across.x, -across.y};
+        away = -away;
+    }
+    Drawing changed = *drawing();
+    // Third-angle projection puts a view on the side it looks from, first-angle on the other.
+    const bool firstAngle = changed.standard == document::DrawingStandard::Iso;
+    const Point2D looks = firstAngle ? Point2D{-across.x, -across.y} : across;
+    double angle = std::atan2(looks.y, looks.x) * 180.0 / 3.14159265358979323846;
+    if (angle < 0.0) {
+        angle += 360.0;
+    }
+    DrawingView view;
+    view.id = m_document->newId();
+    view.kind = ViewKind::Auxiliary;
+    view.label = nextLabel().toStdString();
+    view.parent = edge.view;
+    view.auxiliaryAngle = std::round(angle * 1000.0) / 1000.0;
+    view.scale = box->scale;
+    view.showHidden = false;
+    // In line with the parent, square to the edge, as far out as was clicked.
+    view.x = middle.x + across.x * away;
+    view.y = middle.y + across.y * away;
+    changed.views.push_back(view);
+    change(changed, tr("Add Auxiliary View"));
+    setTool(Tool::Select);
+    m_view->setSelected({SheetView::Selected::Kind::View, view.id});
+    m_panel->setSelected(m_view->selected());
+}
+
+void DrawingWorkspace::clickBreak(const Point2D& at) {
+    if (!m_breakStart.has_value()) {
+        const drawing::ViewBox* box = viewAt(at);
+        if (box == nullptr) {
+            emit message(tr("Click a view."));
+            return;
+        }
+        for (const DrawingView& view : drawing()->views) {
+            if (view.id == box->view &&
+                (view.kind == ViewKind::Detail || view.kind == ViewKind::Isometric)) {
+                emit message(tr("A detail or an isometric view cannot be broken."));
+                return;
+            }
+        }
+        m_breakStart = BalloonTip{box->view, at};
+        m_view->setMark(at);
+        m_panel->setPrompt(prompt());
+        return;
+    }
+    const BalloonTip start = *m_breakStart;
+    const drawing::ViewBox* box = nullptr;
+    for (const drawing::ViewBox& each : m_view->sheet().views) {
+        if (each.view == start.view) {
+            box = &each;
+        }
+    }
+    if (box == nullptr) {
+        setTool(Tool::Select);
+        return;
+    }
+    const Point2D from = box->toView(start.at);
+    const Point2D to = box->toView(at);
+    // Across the view or up it, whichever way the two clicks are further apart.
+    document::ViewBreak cut;
+    cut.vertical = std::abs(at.x - start.at.x) >= std::abs(at.y - start.at.y);
+    cut.from = cut.vertical ? std::min(from.x, to.x) : std::min(from.y, to.y);
+    cut.to = cut.vertical ? std::max(from.x, to.x) : std::max(from.y, to.y);
+    if (cut.to - cut.from < 1e-6) {
+        emit message(tr("Click a little way from where the break starts."));
+        return;
+    }
+    Drawing changed = *drawing();
+    for (DrawingView& view : changed.views) {
+        if (view.id == start.view) {
+            view.breaks.push_back(cut);
+            view.breaks = drawing::tidiedBreaks(view.breaks);
+        }
+    }
+    change(changed, tr("Break View"));
+    setTool(Tool::Select);
+    m_view->setSelected({SheetView::Selected::Kind::View, start.view});
+    m_panel->setSelected(m_view->selected());
 }
 
 void DrawingWorkspace::clickBalloon(const Point2D& at) {

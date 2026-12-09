@@ -754,18 +754,31 @@ in the model.
 - **An exploded view:** select a view and choose under **Parts** how its parts are drawn: put
   together, or apart outward or along X, Y, or Z, and how far, as in the 3D view's exploded
   view. An isometric view apart, with balloons and a parts list, is an assembly instruction.
-  Sections and details show their view's parts as it draws them.
+  Sections, details, and auxiliary views show their view's parts as it draws them.
 - **Add a view** from the View button.
 - **A section:** choose Section, Up or Section, Across, and click the view where the cut goes. The
   section goes beside it, and the cutting line onto it. "Look from the other side" in the panel
   turns it around.
 - **A detail:** choose Detail and click the middle of what to show larger.
+- **An auxiliary view:** to see a slanted face as it is, choose Auxiliary View, click the face's
+  edge in a view, then click the side of the view the new one goes on. It looks square to the
+  edge, turned on the sheet so that what lies along the edge stays in line between the two; an
+  arrow with its letter beside the first view shows the way it looks, and "VIEW A" is written
+  under it. First-angle drawings put it on the other side from where it looks, as they do the
+  standard views. **Looks from** in the panel turns it: 90 degrees looks down from above, as the
+  view from the top does.
+- **A broken view:** to draw a long part shorter, choose Break View and click a view where what is
+  left out starts, then where it ends: across the view, or up it. The two ends are drawn close
+  together with break lines between them, and a dimension across the break still says the whole
+  length. Break a view again to leave out more. **Join Up** in the panel draws it whole again.
+  Details and isometric views are not broken.
 - **A dimension:** press D, or choose Dimension, and click a line for its length, or a circle for
   its diameter; an arc gives its radius, and Shift gives the other. To measure between two points,
   click near each. Select a dimension to add a tolerance after its value, or to set how far it stands
   off.
 - **A note:** choose Note, click, type, and press Enter.
-- Delete removes what is selected. A view goes with the sections and details taken from it.
+- Delete removes what is selected. A view goes with the sections, details, and auxiliary views
+  taken from it.
 
 Views are worked out from the model each time: change the model, and the sheet follows. A
 dimension hangs on an edge by the name the edge keeps, so it follows too. If the model no longer

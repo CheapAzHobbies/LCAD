@@ -1412,8 +1412,12 @@ nlohmann::ordered_json writeDrawing(const Drawing& drawing) {
         entry["y"] = view.y;
         entry["showHidden"] = view.showHidden;
         entry["centerMarks"] = view.centerMarks;
-        if (view.kind == ViewKind::Section || view.kind == ViewKind::Detail) {
+        if (view.kind == ViewKind::Section || view.kind == ViewKind::Detail ||
+            view.kind == ViewKind::Auxiliary) {
             entry["parent"] = view.parent.value;
+        }
+        if (view.kind == ViewKind::Auxiliary) {
+            entry["auxiliaryAngle"] = view.auxiliaryAngle;
         }
         if (view.kind == ViewKind::Section) {
             entry["sectionVertical"] = view.sectionVertical;
@@ -1428,6 +1432,13 @@ nlohmann::ordered_json writeDrawing(const Drawing& drawing) {
         if (view.explode != 0.0) {
             entry["explode"] = view.explode;
             entry["explodeDirection"] = toString(view.explodeDirection);
+        }
+        if (!view.breaks.empty()) {
+            entry["breaks"] = ordered_json::array();
+            for (const ViewBreak& cut : view.breaks) {
+                entry["breaks"].push_back(
+                    ordered_json{{"vertical", cut.vertical}, {"from", cut.from}, {"to", cut.to}});
+            }
         }
         out["views"].push_back(std::move(entry));
     }
@@ -1501,8 +1512,12 @@ Drawing readDrawing(const json& entry, const std::filesystem::path& path) {
             view.y = numberMember(item, "y", at, path);
             view.showHidden = boolMember(item, "showHidden", at, path);
             view.centerMarks = boolMember(item, "centerMarks", at, path);
-            if (view.kind == ViewKind::Section || view.kind == ViewKind::Detail) {
+            if (view.kind == ViewKind::Section || view.kind == ViewKind::Detail ||
+                view.kind == ViewKind::Auxiliary) {
                 view.parent = ObjectId{idMember(item, "parent", at, path)};
+            }
+            if (view.kind == ViewKind::Auxiliary) {
+                view.auxiliaryAngle = numberMember(item, "auxiliaryAngle", at, path);
             }
             if (view.kind == ViewKind::Section) {
                 view.sectionVertical = boolMember(item, "sectionVertical", at, path);
@@ -1518,6 +1533,19 @@ Drawing readDrawing(const json& entry, const std::filesystem::path& path) {
                 view.explode = numberMember(item, "explode", at, path);
                 view.explodeDirection = kindMember<ExplodeDirection>(
                     item, "explodeDirection", explodeDirectionFromString, at, path);
+            }
+            if (const json* breaks = optionalList(item, "breaks", path)) {
+                for (const json& cut : *breaks) {
+                    const std::string breakAt = "a break of " + at;
+                    ViewBreak taken;
+                    taken.vertical = boolMember(cut, "vertical", breakAt, path);
+                    taken.from = numberMember(cut, "from", breakAt, path);
+                    taken.to = numberMember(cut, "to", breakAt, path);
+                    if (!(taken.from < taken.to)) {
+                        damaged(path, breakAt + " leaves out nothing");
+                    }
+                    view.breaks.push_back(taken);
+                }
             }
             drawing.views.push_back(std::move(view));
         }

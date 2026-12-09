@@ -36,6 +36,11 @@ public:
         Note,
         /// Click a part in a view, then where the balloon goes, and type its item number.
         Balloon,
+        /// Click a straight edge of a view, then the side the new view goes on: it looks square
+        /// to the edge.
+        Auxiliary,
+        /// Click a view where what is left out starts, and then where it ends.
+        Break,
     };
 
     explicit DrawingWorkspace(QWidget* parent);
@@ -85,6 +90,8 @@ private:
     [[nodiscard]] QString nextLabel() const;
     [[nodiscard]] QString prompt() const;
     void clickBalloon(const drawing::Point2D& at);
+    void clickAuxiliary(const drawing::Point2D& at);
+    void clickBreak(const drawing::Point2D& at);
     [[nodiscard]] const drawing::ViewBox* viewAt(const drawing::Point2D& at) const;
 
     document::Document* m_document = nullptr;
@@ -103,6 +110,10 @@ private:
         drawing::Point2D at;
     };
     std::optional<BalloonTip> m_balloonTip;
+    /// The Auxiliary tool's edge, until it knows the side.
+    std::optional<drawing::SnapEdge> m_auxiliaryEdge;
+    /// The Break tool's first click, on the sheet, and the view it is in.
+    std::optional<BalloonTip> m_breakStart;
 };
 
 } // namespace lcad::app

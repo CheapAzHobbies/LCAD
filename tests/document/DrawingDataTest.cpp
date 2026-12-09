@@ -29,6 +29,7 @@ Drawing someDrawing(Document& document) {
     front.scale = 0.5;
     front.x = 120.0;
     front.y = 90.0;
+    front.breaks = {{true, 10.0, 30.0}, {false, -4.0, 6.5}};
     drawing.views.push_back(front);
 
     DrawingView exploded;
@@ -67,6 +68,18 @@ Drawing someDrawing(Document& document) {
     detail.x = 300.0;
     detail.y = 200.0;
     drawing.views.push_back(detail);
+
+    DrawingView auxiliary;
+    auxiliary.id = document.newId();
+    auxiliary.kind = ViewKind::Auxiliary;
+    auxiliary.label = "C";
+    auxiliary.parent = front.id;
+    auxiliary.auxiliaryAngle = 127.5;
+    auxiliary.scale = 0.5;
+    auxiliary.x = 60.0;
+    auxiliary.y = 200.0;
+    auxiliary.showHidden = false;
+    drawing.views.push_back(auxiliary);
 
     DrawingDimension width;
     width.id = document.newId();

@@ -38,6 +38,9 @@ enum class ViewKind {
     Section,
     /// A round part of its parent, drawn larger.
     Detail,
+    /// Its parent, looked at from a side that is not one of the six: square to a slanted face,
+    /// so that the face shows as it is.
+    Auxiliary,
 };
 
 [[nodiscard]] const char* toString(ViewKind kind);
@@ -50,11 +53,25 @@ enum class ExplodeDirection { Outward, X, Y, Z };
 [[nodiscard]] const char* toString(ExplodeDirection direction);
 [[nodiscard]] bool explodeDirectionFromString(const std::string& name, ExplodeDirection& direction);
 
+/// A stretch of a view left out, to draw a long part shorter: what is on either side of it is
+/// drawn closer together, with break lines between. Dimensions across it still say the whole
+/// length.
+struct ViewBreak {
+    /// The break lines run up the view, and a stretch across it is left out; otherwise they run
+    /// across it, and a stretch up it is left out.
+    bool vertical = true;
+    /// What is left out, in the view's coordinates, in millimeters of the model.
+    double from = 0.0;
+    double to = 0.0;
+
+    friend bool operator==(const ViewBreak&, const ViewBreak&) = default;
+};
+
 /// A view of the model on a sheet.
 struct DrawingView {
     ObjectId id;
     ViewKind kind = ViewKind::Front;
-    /// For a section or a detail, the letter it goes by: "A".
+    /// For a section, a detail, or an auxiliary view, the letter it goes by: "A".
     std::string label;
     /// Millimeters on the sheet for one in the model: 0.5 is a scale of 1:2.
     double scale = 1.0;
@@ -65,7 +82,7 @@ struct DrawingView {
     bool showHidden = true;
     /// Whether circles and arcs of it get center marks.
     bool centerMarks = true;
-    /// For a section or a detail: the view it is taken from.
+    /// For a section, a detail, or an auxiliary view: the view it is taken from.
     ObjectId parent;
     /// For a section: the cutting line, in the coordinates of the parent, in millimeters of the
     /// model. Up the parent if `sectionVertical`, and across it otherwise.
@@ -79,10 +96,16 @@ struct DrawingView {
     double detailX = 0.0;
     double detailY = 0.0;
     double detailRadius = 10.0;
+    /// For an auxiliary view: the way it looks from, across its parent, in degrees counter-
+    /// clockwise from the parent's right. 90 looks down from above the parent, as a view from
+    /// the top does; 30 looks square to a face that slopes up at 30 degrees to the right.
+    double auxiliaryAngle = 90.0;
     /// For an assembly, how far apart its parts are drawn: 0 for as they are put together. See
-    /// explodedInstances(). A section or a detail takes its parent's.
+    /// explodedInstances(). A view taken from another takes its parent's.
     double explode = 0.0;
     ExplodeDirection explodeDirection = ExplodeDirection::Outward;
+    /// The stretches left out of it. They do not overlap.
+    std::vector<ViewBreak> breaks;
 
     friend bool operator==(const DrawingView&, const DrawingView&) = default;
 };

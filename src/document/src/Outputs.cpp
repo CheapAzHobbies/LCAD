@@ -51,7 +51,7 @@ constexpr std::array<std::pair<SheetSize, const char*>, 9> sheetSizes{{
     {SheetSize::AnsiD, "ANSI D"},
 }};
 
-constexpr std::array<std::pair<ViewKind, const char*>, 9> viewKinds{{
+constexpr std::array<std::pair<ViewKind, const char*>, 10> viewKinds{{
     {ViewKind::Front, "front"},
     {ViewKind::Back, "back"},
     {ViewKind::Top, "top"},
@@ -61,6 +61,7 @@ constexpr std::array<std::pair<ViewKind, const char*>, 9> viewKinds{{
     {ViewKind::Isometric, "isometric"},
     {ViewKind::Section, "section"},
     {ViewKind::Detail, "detail"},
+    {ViewKind::Auxiliary, "auxiliary"},
 }};
 
 constexpr std::array<std::pair<DimensionKind, const char*>, 5> dimensionKinds{{
