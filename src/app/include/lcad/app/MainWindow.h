@@ -426,6 +426,11 @@ private:
     void setSectionShown(bool shown);
     /// Cuts the view as the section bar says.
     void applySection(bool recenter);
+    /// Analysis: shows or hides the bar that paints the bodies by their draft, how sharply they
+    /// bend, or how thick they are.
+    void setAnalysisShown(bool shown);
+    /// Paints the bodies as the analysis bar says.
+    void applyAnalysis();
     /// The shape a selection entry stands for, or a null shape.
     [[nodiscard]] kernel::Shape shapeOf(const viewport::SelectedItem& item) const;
     void showTimelineMenu(document::ObjectId item, const QPoint& where);
@@ -543,6 +548,13 @@ private:
     QComboBox* m_sectionPlane = nullptr;
     QDoubleSpinBox* m_sectionOffset = nullptr;
     bool m_sectionFlipped = false;
+    // The analysis bar over the 3D view: what is shown, the direction a draft is measured
+    // against, the value the colors go by, and what they mean.
+    QFrame* m_analysisBar = nullptr;
+    QComboBox* m_analysisKind = nullptr;
+    QComboBox* m_analysisDirection = nullptr;
+    QDoubleSpinBox* m_analysisValue = nullptr;
+    QLabel* m_analysisKey = nullptr;
     /// The last command that started a tool or a feature, which Repeat starts again.
     QString m_lastCommand;
     QToolButton* m_patternButton = nullptr;

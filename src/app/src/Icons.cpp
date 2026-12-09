@@ -396,6 +396,21 @@ const QHash<QString, Drawing>& drawings() {
              i.p.fillPath(cap, i.accent);
              i.p.drawPath(cap);
          }},
+        {QStringLiteral("analysis"),
+         [](const Ink& i) {
+             // A dome painted in bands, as an analysis paints a body.
+             QPainterPath dome(QPointF(3, 20));
+             dome.cubicTo(QPointF(3, 4), QPointF(21, 4), QPointF(21, 20));
+             dome.closeSubpath();
+             i.p.save();
+             i.p.setClipPath(dome);
+             i.p.fillRect(QRectF(0, 0, 24, 11), i.accent);
+             QColor faint = i.accent;
+             faint.setAlpha(115);
+             i.p.fillRect(QRectF(0, 11, 24, 5), faint);
+             i.p.restore();
+             i.p.drawPath(dome);
+         }},
         {QStringLiteral("split-face"),
          [](const Ink& i) {
              // A block whole, one face divided along a line, its upper part tinted.

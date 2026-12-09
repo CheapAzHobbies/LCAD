@@ -128,6 +128,7 @@ private slots:
     void aSurfaceIsTrimmed();
     void aSurfaceIsExtended();
     void aTubeIsFilledAtBothEnds();
+    void bodiesArePaintedByAnalysis();
     void measureGivesDistancesAndAngles();
     void sketchesFollowConstructionPlanesAndFaces();
     void holesAreDrilledAtSketchPoints();
@@ -1239,6 +1240,53 @@ void ModelingInterfaceTest::aSectionCutsTheView() {
     QVERIFY(!bar->isVisible());
     QVERIFY(!window.viewport()->section().has_value());
     QVERIFY(!action(window, "view.section")->isChecked());
+}
+
+void ModelingInterfaceTest::bodiesArePaintedByAnalysis() {
+    MainWindow window;
+    show(window);
+    drawPlate(window, 60.0, 40.0);
+    pullPlate(window);
+    QTRY_VERIFY(panel(window) == nullptr);
+    window.viewport()->setStandardView(StandardView::Home);
+    window.viewport()->fitAll();
+    render(window);
+    QVERIFY(!window.viewport()->isPaintingBodies());
+    // The color in the middle of the 3D view, where the plate's top is.
+    const auto middle = [&window] {
+        const QImage frame = window.viewport()->grabFramebuffer();
+        return frame.pixelColor(frame.width() / 2, frame.height() / 2);
+    };
+
+    // Draft against +Z: the top faces straight up, and comes out of a mold freely: green.
+    QVERIFY(trigger(window, "view.analysis"));
+    auto* bar = window.findChild<QFrame*>(QStringLiteral("analysisBar"));
+    QVERIFY(bar != nullptr && bar->isVisible());
+    QVERIFY(window.viewport()->isPaintingBodies());
+    QVERIFY(bar->findChild<QComboBox*>(QStringLiteral("analysisDirection"))->isVisible());
+    keepFrame(window.grab().toImage(), "modeling-analysis-draft");
+    QColor top = middle();
+    QVERIFY2(top.green() > top.red() + 40 && top.green() > top.blue() + 40, qPrintable(top.name()));
+
+    // Thickness: the plate is 8 thick, far more than 1, so blue; no direction to choose.
+    auto* kind = bar->findChild<QComboBox*>(QStringLiteral("analysisKind"));
+    kind->setCurrentIndex(2);
+    emit kind->activated(2);
+    QVERIFY(!bar->findChild<QComboBox*>(QStringLiteral("analysisDirection"))->isVisible());
+    top = middle();
+    QVERIFY2(top.blue() > top.red() + 40 && top.blue() > top.green(), qPrintable(top.name()));
+    // Thinnest wall 8: now it is red.
+    bar->findChild<QDoubleSpinBox*>(QStringLiteral("analysisValue"))->setValue(8.0);
+    top = middle();
+    QVERIFY2(top.red() > top.green() + 40 && top.red() > top.blue() + 40, qPrintable(top.name()));
+    keepFrame(window.grab().toImage(), "modeling-analysis-thickness");
+
+    // Off: the plate as it is.
+    QTest::mouseClick(bar->findChild<QToolButton*>(QStringLiteral("analysisClose")),
+                      Qt::LeftButton);
+    QVERIFY(!bar->isVisible());
+    QVERIFY(!window.viewport()->isPaintingBodies());
+    QVERIFY(!action(window, "view.analysis")->isChecked());
 }
 
 void ModelingInterfaceTest::surfacesArePulledPatchedStitchedAndThickened() {

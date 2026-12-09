@@ -139,7 +139,7 @@ large project of its own. Both come after the gaps in mechanical modeling below.
 |---|---|---|
 | Distance, angle, length, area, volume, center of mass | Have | |
 | Section view in the 3D view | Have | Since 2026-11-12, along an origin or construction plane. |
-| Curvature, draft, thickness analysis | No | |
+| Curvature, draft, thickness analysis | Have | Since 2026-12-09: View > Analysis paints the bodies by each. |
 | Geometry check | Have | |
 
 ## 7. Parametric history
@@ -204,4 +204,4 @@ large project of its own. Both come after the gaps in mechanical modeling below.
 8. **Against Fusion 360, 2026-12-09:** a loft to a face, pattern along a path, split by a
    sketch or a surface, planes and axes through corners, a plane along a path, rib, split face,
    surface loft and sweep, trimming, extending, and filling surfaces, construction points,
-   sketch intersect, web, and replace face. Done.
+   sketch intersect, web, replace face, and draft, curvature, and thickness analysis. Done.

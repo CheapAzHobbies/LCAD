@@ -30,6 +30,7 @@
 #include <lcad/document/File.h>
 #include <lcad/document/Links.h>
 #include <lcad/document/SketchShapes.h>
+#include <lcad/kernel/Analysis.h>
 #include <lcad/kernel/Check.h>
 #include <lcad/kernel/Error.h>
 #include <lcad/kernel/Exchange.h>
@@ -74,6 +75,8 @@
 #include <QTabBar>
 #include <QToolBar>
 #include <QToolButton>
+#include <QVBoxLayout>
+#include <QVector3D>
 
 #include <algorithm>
 #include <filesystem>
@@ -1626,6 +1629,18 @@ void MainWindow::defineCommands() {
         c.isEnabled = [this] { return !isSketching(); };
         m_commands->add(std::move(c));
 
+        c = make("view.analysis", tr("&Analysis"), view,
+                 tr("Paint the bodies by their draft, how sharply they bend, or how thick they "
+                    "are"));
+        c.iconName = QStringLiteral("analysis");
+        c.checkable = true;
+        c.aliases = {tr("draft analysis"),     tr("curvature analysis"), tr("curvature map"),
+                     tr("thickness analysis"), tr("wall thickness"),     tr("undercut")};
+        c.run = [this](bool on) { setAnalysisShown(on); };
+        c.isChecked = [this] { return m_analysisBar != nullptr && m_analysisBar->isVisible(); };
+        c.isEnabled = [this] { return !isSketching(); };
+        m_commands->add(std::move(c));
+
         c = make("view.axes", tr("&Axis Marker"), view,
                  tr("Show the X, Y, Z marker in the corner of the 3D view"));
         c.iconName = QStringLiteral("axes");
@@ -2301,7 +2316,8 @@ void MainWindow::createTopBar() {
         {action("sketch.construction"), action("sketch.inference"), action("sketch.gridSnap")});
 
     QMenu* view = m_menuBar->addMenu(tr("&View"));
-    view->addActions({action("view.fit"), action("view.fitSelection"), action("view.section")});
+    view->addActions({action("view.fit"), action("view.fitSelection"), action("view.section"),
+                      action("view.analysis")});
     view->addActions({action("inspect.measure"), action("inspect.checkGeometry"),
                       action("inspect.interference"), action("inspect.physical"),
                       action("inspect.materials")});
@@ -5155,6 +5171,161 @@ void MainWindow::setSectionShown(bool shown) {
         m_viewport->setSection(std::nullopt);
     }
     m_commands->refresh();
+}
+
+namespace {
+
+// A color from blue, at 0, through cyan, green, and yellow to red, at 1.
+QColor heat(double t) {
+    static const std::array<QColor, 5> stops{QColor(40, 90, 220), QColor(40, 190, 220),
+                                             QColor(60, 180, 80), QColor(240, 210, 40),
+                                             QColor(220, 60, 50)};
+    t = std::clamp(t, 0.0, 1.0) * static_cast<double>(stops.size() - 1);
+    const auto below = std::min(static_cast<std::size_t>(t), stops.size() - 2);
+    const double f = t - static_cast<double>(below);
+    const QColor& a = stops[below];
+    const QColor& b = stops[below + 1];
+    const auto mix = [f](int from, int to) {
+        return static_cast<int>(std::lround(from + (to - from) * f));
+    };
+    return {mix(a.red(), b.red()), mix(a.green(), b.green()), mix(a.blue(), b.blue())};
+}
+
+enum AnalysisKind { DraftAnalysis = 0, CurvatureAnalysis = 1, ThicknessAnalysis = 2 };
+
+} // namespace
+
+void MainWindow::setAnalysisShown(bool shown) {
+    if (shown && m_analysisBar == nullptr) {
+        m_analysisBar = new QFrame(m_viewport);
+        m_analysisBar->setObjectName(QStringLiteral("analysisBar"));
+        m_analysisBar->setFrameShape(QFrame::StyledPanel);
+        m_analysisBar->setAutoFillBackground(true);
+        auto* rows = new QVBoxLayout(m_analysisBar);
+        rows->setContentsMargins(8, 4, 4, 4);
+        rows->setSpacing(2);
+        auto* row = new QHBoxLayout();
+        rows->addLayout(row);
+        m_analysisKind = new QComboBox(m_analysisBar);
+        m_analysisKind->setObjectName(QStringLiteral("analysisKind"));
+        m_analysisKind->addItem(tr("Draft"), DraftAnalysis);
+        m_analysisKind->addItem(tr("Curvature"), CurvatureAnalysis);
+        m_analysisKind->addItem(tr("Thickness"), ThicknessAnalysis);
+        m_analysisKind->setToolTip(tr("What the bodies are painted by"));
+        connect(m_analysisKind, &QComboBox::activated, this, [this] {
+            // Each kind has its own sort of value; start it where it is most often wanted.
+            const int kind = m_analysisKind->currentData().toInt();
+            const QSignalBlocker quiet(m_analysisValue);
+            m_analysisValue->setValue(kind == DraftAnalysis       ? 1.0
+                                      : kind == CurvatureAnalysis ? 2.0
+                                                                  : 1.0);
+            applyAnalysis();
+        });
+        row->addWidget(m_analysisKind);
+        m_analysisDirection = new QComboBox(m_analysisBar);
+        m_analysisDirection->setObjectName(QStringLiteral("analysisDirection"));
+        m_analysisDirection->addItem(tr("Up (+Z)"), QVariant::fromValue(QVector3D(0, 0, 1)));
+        m_analysisDirection->addItem(tr("Down (-Z)"), QVariant::fromValue(QVector3D(0, 0, -1)));
+        m_analysisDirection->addItem(tr("+X"), QVariant::fromValue(QVector3D(1, 0, 0)));
+        m_analysisDirection->addItem(tr("-X"), QVariant::fromValue(QVector3D(-1, 0, 0)));
+        m_analysisDirection->addItem(tr("+Y"), QVariant::fromValue(QVector3D(0, 1, 0)));
+        m_analysisDirection->addItem(tr("-Y"), QVariant::fromValue(QVector3D(0, -1, 0)));
+        m_analysisDirection->setToolTip(tr("The way the part comes out of its mold"));
+        connect(m_analysisDirection, &QComboBox::activated, this, [this] { applyAnalysis(); });
+        row->addWidget(m_analysisDirection);
+        m_analysisValue = new QDoubleSpinBox(m_analysisBar);
+        m_analysisValue->setObjectName(QStringLiteral("analysisValue"));
+        m_analysisValue->setRange(0.01, 1e5);
+        m_analysisValue->setDecimals(2);
+        m_analysisValue->setValue(1.0);
+        connect(m_analysisValue, &QDoubleSpinBox::valueChanged, this, [this] { applyAnalysis(); });
+        row->addWidget(m_analysisValue);
+        auto* close = new QToolButton(m_analysisBar);
+        close->setObjectName(QStringLiteral("analysisClose"));
+        close->setText(QStringLiteral("×"));
+        close->setToolTip(tr("Show the bodies as they are again"));
+        connect(close, &QToolButton::clicked, this, [this] { setAnalysisShown(false); });
+        row->addWidget(close);
+        m_analysisKey = new QLabel(m_analysisBar);
+        m_analysisKey->setObjectName(QStringLiteral("analysisKey"));
+        rows->addWidget(m_analysisKey);
+    }
+    if (m_analysisBar == nullptr) {
+        return;
+    }
+    if (shown) {
+        m_analysisBar->show();
+        m_analysisBar->raise();
+        applyAnalysis();
+    } else {
+        m_analysisBar->hide();
+        m_viewport->setBodyPainter({});
+    }
+    m_commands->refresh();
+}
+
+void MainWindow::applyAnalysis() {
+    if (m_analysisBar == nullptr || !m_analysisBar->isVisible()) {
+        return;
+    }
+    const int kind = m_analysisKind->currentData().toInt();
+    const double value = m_analysisValue->value();
+    m_analysisDirection->setVisible(kind == DraftAnalysis);
+    if (kind == DraftAnalysis) {
+        m_analysisValue->setSuffix(tr("°"));
+        m_analysisValue->setToolTip(tr("The least draft a face needs to come out of the mold"));
+        m_analysisKey->setText(tr("Green comes out freely, yellow has less than %1°, red would "
+                                  "catch.")
+                                   .arg(value));
+        const QVector3D way = m_analysisDirection->currentData().value<QVector3D>();
+        const kernel::Vector pull{way.x(), way.y(), way.z()};
+        m_viewport->setBodyPainter([pull, value](const kernel::Shape& shape) {
+            const kernel::AnalysisMesh mesh = kernel::draftAnalysis(shape, pull);
+            viewport::PaintedMesh painted{mesh.nodes, mesh.normals, mesh.triangles, {}};
+            for (const double draft : mesh.values) {
+                painted.colors.push_back(draft >= value    ? QColor(60, 180, 80)
+                                         : draft <= -value ? QColor(220, 60, 50)
+                                                           : QColor(240, 210, 40));
+            }
+            return painted;
+        });
+    } else if (kind == CurvatureAnalysis) {
+        m_analysisValue->setSuffix(tr(" mm"));
+        m_analysisValue->setToolTip(tr("The radius of bend painted red; flat is blue"));
+        m_analysisKey->setText(
+            tr("Blue is flat, red bends as tight as a %1 mm radius or more.").arg(value));
+        m_viewport->setBodyPainter([value](const kernel::Shape& shape) {
+            const kernel::AnalysisMesh mesh = kernel::curvatureAnalysis(shape);
+            viewport::PaintedMesh painted{mesh.nodes, mesh.normals, mesh.triangles, {}};
+            for (const double bend : mesh.values) {
+                painted.colors.push_back(heat(bend * value));
+            }
+            return painted;
+        });
+    } else {
+        m_analysisValue->setSuffix(tr(" mm"));
+        m_analysisValue->setToolTip(tr("The thinnest a wall may be, painted red"));
+        m_analysisKey->setText(tr("Red is %1 mm thick or less, blue %2 mm or more; grey goes "
+                                  "right through.")
+                                   .arg(value)
+                                   .arg(value * 4.0));
+        m_viewport->setBodyPainter([value](const kernel::Shape& shape) {
+            const kernel::AnalysisMesh mesh = kernel::thicknessAnalysis(shape);
+            viewport::PaintedMesh painted{mesh.nodes, mesh.normals, mesh.triangles, {}};
+            for (const double thickness : mesh.values) {
+                painted.colors.push_back(std::isfinite(thickness)
+                                             ? heat(1.0 - (thickness - value) / (3.0 * value))
+                                             : QColor(150, 150, 150));
+            }
+            return painted;
+        });
+    }
+    m_analysisBar->adjustSize();
+    // Below the section bar, when that is shown too.
+    const int top = m_sectionBar != nullptr && m_sectionBar->isVisible()
+                        ? m_sectionBar->geometry().bottom() + 8
+                        : 12;
+    m_analysisBar->move(12, top);
 }
 
 void MainWindow::applySection(bool recenter) {

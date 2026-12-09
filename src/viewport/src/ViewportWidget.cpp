@@ -37,6 +37,7 @@
 #include <AIS_InteractiveContext.hxx>
 #include <AIS_InteractiveObject.hxx>
 #include <AIS_Shape.hxx>
+#include <AIS_Triangulation.hxx>
 #include <AIS_ViewController.hxx>
 #include <Aspect_DisplayConnection.hxx>
 #include <Aspect_Grid.hxx>
@@ -60,6 +61,7 @@
 #include <Graphic3d_Group.hxx>
 #include <Graphic3d_MaterialAspect.hxx>
 #include <Graphic3d_TransformPers.hxx>
+#include <Poly_Triangulation.hxx>
 #include <Prs3d_DatumAspect.hxx>
 #include <Prs3d_Drawer.hxx>
 #include <Prs3d_LineAspect.hxx>
@@ -74,6 +76,7 @@
 #include <Standard_Failure.hxx>
 #include <StdPrs_ToolTriangulatedShape.hxx>
 #include <StdSelect_BRepOwner.hxx>
+#include <TColStd_HArray1OfInteger.hxx>
 #include <TColStd_IndexedDataMapOfStringString.hxx>
 #include <TopExp.hxx>
 #include <TopTools_IndexedDataMapOfShapeListOfShape.hxx>
@@ -596,6 +599,14 @@ public:
     Handle(AIS_InteractiveObject) surfaceObject;
     Handle(AIS_Shape) toolObject;
     std::unordered_map<const Standard_Transient*, BodyKey> bodyOfObject;
+    // While an analysis is shown: what paints each body, and what it painted, drawn over the
+    // body and kept in step with it.
+    BodyPainter painter;
+    struct Painted {
+        const Standard_Transient* shape = nullptr;
+        Handle(AIS_Triangulation) object;
+    };
+    std::map<BodyKey, Painted> painted;
     // The occurrence of the component being worked on, and, while joints are shown in motion,
     // where the occurrences are shown instead of where the document has them.
     std::vector<document::ObjectId> editPath;
@@ -1687,9 +1698,118 @@ public:
                                static_cast<int>(std::lround(position.y() * scale)));
     }
 
+    static bool sameTransform(const gp_Trsf& a, const gp_Trsf& b) {
+        for (int row = 1; row <= 3; ++row) {
+            for (int column = 1; column <= 4; ++column) {
+                if (std::abs(a.Value(row, column) - b.Value(row, column)) > 1e-12) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    // Paints each body shown, once for each shape it has had, and drops the paint of bodies
+    // that are gone or have changed.
+    void syncPaint() {
+        if (context.IsNull() || (painted.empty() && !painter)) {
+            return;
+        }
+        for (auto entry = painted.begin(); entry != painted.end();) {
+            const auto body = bodyObjects.find(entry->first);
+            if (!painter || body == bodyObjects.end() ||
+                body->second->Shape().TShape().get() != entry->second.shape ||
+                !context->IsDisplayed(body->second)) {
+                context->Remove(entry->second.object, false);
+                entry = painted.erase(entry);
+                continue;
+            }
+            if (!sameTransform(entry->second.object->LocalTransformation(),
+                               body->second->LocalTransformation())) {
+                context->SetLocation(entry->second.object,
+                                     TopLoc_Location(body->second->LocalTransformation()));
+            }
+            ++entry;
+        }
+        if (!painter) {
+            return;
+        }
+        for (const auto& [key, object] : bodyObjects) {
+            if (painted.contains(key) || !context->IsDisplayed(object)) {
+                continue;
+            }
+            PaintedMesh mesh;
+            try {
+                mesh = painter(kernel::occt::wrap(object->Shape()));
+            } catch (const std::exception&) {
+                continue;
+            }
+            const int nodes = static_cast<int>(mesh.nodes.size());
+            if (nodes == 0 || mesh.triangles.empty() || mesh.colors.size() != mesh.nodes.size()) {
+                continue;
+            }
+            const bool lit = mesh.normals.size() == mesh.nodes.size();
+            Handle(Poly_Triangulation) triangles = new Poly_Triangulation(
+                nodes, static_cast<int>(mesh.triangles.size()), Standard_False);
+            Handle(TColStd_HArray1OfInteger) corners = new TColStd_HArray1OfInteger(1, nodes);
+            for (int i = 0; i < nodes; ++i) {
+                const kernel::Point& p = mesh.nodes[static_cast<std::size_t>(i)];
+                triangles->SetNode(i + 1, gp_Pnt(p.x, p.y, p.z));
+                // Drawn as they are, not lit, so the colors read true; but a little darker
+                // the more a face turns from a light above and in front, so that its sides
+                // still tell apart.
+                double shade = 1.0;
+                if (lit) {
+                    const kernel::Vector& n = mesh.normals[static_cast<std::size_t>(i)];
+                    const double length = std::sqrt(n.x * n.x + n.y * n.y + n.z * n.z);
+                    if (length > 1e-12) {
+                        const double toward = (0.3 * n.x - 0.5 * n.y + 0.8 * n.z) / (length * 0.99);
+                        shade = 0.8 + 0.2 * std::max(0.0, toward);
+                    }
+                }
+                // OCCT takes the colors at corners as linear, and makes them screen colors.
+                const QColor& c = mesh.colors[static_cast<std::size_t>(i)];
+                const auto linear = [shade](int channel) {
+                    const double screen = channel / 255.0 * shade;
+                    const double value = screen <= 0.04045
+                                             ? screen / 12.92
+                                             : std::pow((screen + 0.055) / 1.055, 2.4);
+                    return static_cast<std::uint32_t>(std::lround(value * 255.0));
+                };
+                // As OpenGL reads it: alpha, blue, green, red, from the top byte down.
+                const auto packed = (static_cast<std::uint32_t>(255) << 24) |
+                                    (linear(c.blue()) << 16) | (linear(c.green()) << 8) |
+                                    linear(c.red());
+                corners->SetValue(i + 1, static_cast<int>(packed));
+            }
+            for (std::size_t i = 0; i < mesh.triangles.size(); ++i) {
+                const auto& t = mesh.triangles[i];
+                if (std::any_of(t.begin(), t.end(),
+                                [nodes](int n) { return n < 0 || n >= nodes; })) {
+                    continue;
+                }
+                triangles->SetTriangle(static_cast<int>(i) + 1,
+                                       Poly_Triangle(t[0] + 1, t[1] + 1, t[2] + 1));
+            }
+            Handle(AIS_Triangulation) paint = new AIS_Triangulation(triangles);
+            paint->SetColors(corners);
+            // In front of the body's own faces, which are pushed back for their outlines; but
+            // not as far forward as those.
+            paint->Attributes()->SetupOwnShadingAspect();
+            paint->Attributes()->ShadingAspect()->Aspect()->SetShadingModel(
+                Graphic3d_TypeOfShadingModel_Unlit);
+            paint->Attributes()->ShadingAspect()->Aspect()->SetPolygonOffsets(Aspect_POM_Fill, 0.5f,
+                                                                              0.5f);
+            paint->SetLocalTransformation(object->LocalTransformation());
+            context->Display(paint, 0, -1, false);
+            painted.emplace(key, Painted{object->Shape().TShape().get(), paint});
+        }
+    }
+
     // Draws the scene again. OCCT keeps the last frame and reuses it until told that what is
     // displayed has changed.
     void redraw() {
+        syncPaint();
         if (!view.IsNull()) {
             view->Invalidate();
         }
@@ -3009,6 +3129,20 @@ void ViewportWidget::setSection(const std::optional<kernel::Plane>& plane) {
 
 std::optional<kernel::Plane> ViewportWidget::section() const {
     return m_impl->section;
+}
+
+void ViewportWidget::setBodyPainter(BodyPainter painter) {
+    m_impl->painter = std::move(painter);
+    // Painted again from the start: what paints it has changed.
+    for (const auto& [key, entry] : m_impl->painted) {
+        m_impl->context->Remove(entry.object, false);
+    }
+    m_impl->painted.clear();
+    m_impl->redraw();
+}
+
+bool ViewportWidget::isPaintingBodies() const {
+    return static_cast<bool>(m_impl->painter);
 }
 
 void ViewportWidget::setGridVisible(bool visible) {

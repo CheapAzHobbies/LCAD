@@ -482,6 +482,22 @@ cuts through are filled in color. A bar at the top left of the view chooses the 
 plane or a construction plane) and how far along its normal the cut is; it starts through the
 middle of the model. **Flip** shows the other side, and **×** shows the model whole again. It
 only changes what is shown: the model is not cut, and you can go on working while it is on.
+
+### Analysis
+
+**View > Analysis** paints the bodies in the 3D view by one of three things, chosen in a bar at
+the top left of the view; a line under it says what the colors mean. It only changes what is
+shown, follows the model as you change it, and **×** shows the bodies as they are again.
+
+- **Draft**: whether each face would come out of a mold that opens the way chosen (up, down,
+  or along X or Y). Green leans toward that way by at least the angle typed, and comes out
+  freely; yellow has less draft than that, like a straight wall; red leans away, and would catch.
+- **Curvature**: how sharply the faces bend. Flat faces are blue, and the color runs through
+  green and yellow to red, for a bend as tight as the radius typed or tighter.
+- **Thickness**: how thick the solid is straight in from each face. Red is as thin as the wall
+  typed or thinner, and the color runs to blue at four times that; a surface, which has no
+  inside, is grey.
+
 ## Sketching
 
 A sketch is flat geometry on a plane: lines, circles, and arcs, held in shape by constraints

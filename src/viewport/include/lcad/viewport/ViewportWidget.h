@@ -5,6 +5,7 @@
 #include <lcad/document/Assembly.h>
 #include <lcad/document/ObjectId.h>
 #include <lcad/kernel/Exchange.h>
+#include <lcad/kernel/Measure.h>
 #include <lcad/kernel/Transform.h>
 
 #include <QColor>
@@ -16,6 +17,7 @@
 
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -33,6 +35,19 @@ class Document;
 namespace lcad::viewport {
 
 class SketchEditor;
+
+/// A body's faces as triangles with a color at each corner, as an analysis paints them.
+struct PaintedMesh {
+    std::vector<kernel::Point> nodes;
+    /// Which way out of the face each node looks, for the shading.
+    std::vector<kernel::Vector> normals;
+    std::vector<std::array<int, 3>> triangles;
+    /// One for each node.
+    std::vector<QColor> colors;
+};
+
+/// What a body is painted with, from its shape, in the body's own coordinates.
+using BodyPainter = std::function<PaintedMesh(const kernel::Shape& shape)>;
 
 /// Process-wide setup the viewport depends on. Call it once, before constructing QApplication.
 ///
@@ -326,6 +341,11 @@ public:
     /// Cuts the view along a plane: what lies on the side its normal points to is left out, and
     /// the cut faces of solids are filled in. Nothing shows everything whole again.
     void setSection(const std::optional<kernel::Plane>& plane);
+    /// While set, every body shown is painted over with what `painter` gives for its shape, its
+    /// outlines still drawn on top; worked out again whenever the shape changes. An empty
+    /// function shows the bodies as they are again.
+    void setBodyPainter(BodyPainter painter);
+    [[nodiscard]] bool isPaintingBodies() const;
     [[nodiscard]] std::optional<kernel::Plane> section() const;
     /// The X, Y, Z marker in the corner. On until switched off.
     void setAxesVisible(bool visible);
