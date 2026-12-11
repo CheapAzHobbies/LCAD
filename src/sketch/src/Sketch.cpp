@@ -35,6 +35,7 @@ constexpr KindName kindNames[] = {
     {ConstraintKind::Symmetric, "Symmetric"},
     {ConstraintKind::Collinear, "Collinear"},
     {ConstraintKind::Fix, "Fix"},
+    {ConstraintKind::Smooth, "Smooth"},
     {ConstraintKind::Distance, "Distance"},
     {ConstraintKind::DistanceX, "DistanceX"},
     {ConstraintKind::DistanceY, "DistanceY"},
@@ -468,6 +469,15 @@ void Sketch::validate(const Constraint& c) const {
     const Entity* third = find(c.third);
     const auto point = [](const Entity* e) { return isKind(e, EntityKind::Point); };
     const auto line = [](const Entity* e) { return isKind(e, EntityKind::Line); };
+    // A spline and a curve with ends that can meet it: a line, an arc, or another spline.
+    const auto joinsSpline = [](const Entity* e, const Entity* f) {
+        const auto ended = [](const Entity* g) {
+            return isKind(g, EntityKind::Line) || isKind(g, EntityKind::Arc) ||
+                   isKind(g, EntityKind::Spline);
+        };
+        return e != f && ended(e) && ended(f) &&
+               (isKind(e, EntityKind::Spline) || isKind(f, EntityKind::Spline));
+    };
     bool ok = false;
     switch (c.kind) {
     case ConstraintKind::Coincident:
@@ -498,7 +508,10 @@ void Sketch::validate(const Constraint& c) const {
         break;
     case ConstraintKind::Tangent:
         ok = (line(a) && isRound(b)) || (isRound(a) && line(b)) ||
-             (isRound(a) && isRound(b) && a != b);
+             (isRound(a) && isRound(b) && a != b) || joinsSpline(a, b);
+        break;
+    case ConstraintKind::Smooth:
+        ok = joinsSpline(a, b);
         break;
     case ConstraintKind::Equal:
         ok = a != b && ((line(a) && line(b)) || (isRound(a) && isRound(b)) ||
@@ -605,8 +618,7 @@ void Sketch::setConstraintLabel(ConstraintId id, std::optional<Point2> label) {
             return;
         }
     }
-    throw std::invalid_argument("setConstraintLabel: there is no constraint " +
-                                std::to_string(id));
+    throw std::invalid_argument("setConstraintLabel: there is no constraint " + std::to_string(id));
 }
 
 void Sketch::setConstraintValue(ConstraintId id, double value) {

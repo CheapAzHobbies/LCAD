@@ -2262,6 +2262,10 @@ void MainWindow::defineSketchCommands() {
          tr("Make two lines square to each other"), "c-perpendicular"},
         {Kind::Tangent, "sketch.tangent", tr("Tan&gent"),
          tr("Make a line touch a circle or an arc, or two of those touch each other"), "c-tangent"},
+        {Kind::Smooth, "sketch.smooth", tr("&Smooth"),
+         tr("Make a spline go on from a line, an arc, or a spline without a kink, bending alike "
+            "where they meet (curvature, G2)"),
+         "c-smooth"},
         {Kind::Equal, "sketch.equal", tr("E&qual"),
          tr("Make two lines the same length, or two circles or arcs the same radius"), "c-equal"},
         {Kind::Concentric, "sketch.concentric", tr("Conc&entric"),
@@ -2281,6 +2285,9 @@ void MainWindow::defineSketchCommands() {
         c.aliases = {tr("constraint"), tr("constrain")};
         if (kind == Kind::Fix) {
             c.aliases << tr("fix") << tr("pin") << tr("anchor");
+        }
+        if (kind == Kind::Smooth) {
+            c.aliases << tr("curvature") << tr("G2") << tr("continuity");
         }
         // On what is selected, if it fits; otherwise it becomes the tool and waits for clicks.
         c.run = [editor, kind](bool) { editor()->constrain(kind); };
@@ -2426,10 +2433,10 @@ void MainWindow::createTopBar() {
     sketchMenu->addAction(action("sketch.dimension"));
     QMenu* constrain = sketchMenu->addMenu(tr("&Constrain"));
     constrain->setObjectName(QStringLiteral("menu.constrain"));
-    for (const char* id :
-         {"sketch.coincident", "sketch.horizontal", "sketch.vertical", "sketch.parallel",
-          "sketch.perpendicular", "sketch.tangent", "sketch.equal", "sketch.concentric",
-          "sketch.midpoint", "sketch.symmetric", "sketch.collinear", "sketch.fix"}) {
+    for (const char* id : {"sketch.coincident", "sketch.horizontal", "sketch.vertical",
+                           "sketch.parallel", "sketch.perpendicular", "sketch.tangent",
+                           "sketch.smooth", "sketch.equal", "sketch.concentric", "sketch.midpoint",
+                           "sketch.symmetric", "sketch.collinear", "sketch.fix"}) {
         constrain->addAction(action(id));
     }
     sketchMenu->addSeparator();
@@ -2789,10 +2796,10 @@ void MainWindow::createSketchToolbar() {
     toolbar->addAction(action("sketch.dimension"));
     // Each constraint has a button of its own while there is room. In a narrow window they
     // fold into one button that opens the list: see fitToolbar().
-    for (const char* id :
-         {"sketch.coincident", "sketch.horizontal", "sketch.vertical", "sketch.parallel",
-          "sketch.perpendicular", "sketch.tangent", "sketch.equal", "sketch.concentric",
-          "sketch.midpoint", "sketch.symmetric", "sketch.collinear", "sketch.fix"}) {
+    for (const char* id : {"sketch.coincident", "sketch.horizontal", "sketch.vertical",
+                           "sketch.parallel", "sketch.perpendicular", "sketch.tangent",
+                           "sketch.smooth", "sketch.equal", "sketch.concentric", "sketch.midpoint",
+                           "sketch.symmetric", "sketch.collinear", "sketch.fix"}) {
         auto* button = new QToolButton(toolbar);
         button->setDefaultAction(action(id));
         button->setToolButtonStyle(Qt::ToolButtonIconOnly);

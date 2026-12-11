@@ -655,7 +655,8 @@ constraint first and then what it is about.
 | Coincident | Two points; or a point and the line or circle it should lie on |
 | Horizontal, Vertical | A line (or several); or two points |
 | Parallel, Perpendicular, Collinear | Two lines |
-| Tangent | A line and a circle or arc; or two circles or arcs |
+| Tangent | A line and a circle or arc; or two circles or arcs; or a spline and a line, an arc, or a spline that meet at their ends |
+| Smooth | A spline and a line, an arc, or a spline that meet at their ends: tangent there, and bending alike (curvature continuity, G2), so the join shows no change in how the curve bends. Ends not yet joined are joined, the nearest two |
 | Equal | Two lines (same length); or two circles or arcs (same radius) |
 | Concentric | Two circles or arcs |
 | Midpoint | A line or an arc, clicked or selected, gets a new point at its middle. A point and then a line or an arc puts the point there |

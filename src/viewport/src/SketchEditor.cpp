@@ -595,8 +595,7 @@ public:
         const Point2 span = q2 - q1;
         const double length2 = span.x * span.x + span.y * span.y;
         if (length2 > 1e-18) {
-            const double t =
-                ((label.x - q1.x) * span.x + (label.y - q1.y) * span.y) / length2;
+            const double t = ((label.x - q1.x) * span.x + (label.y - q1.y) * span.y) / length2;
             if (t < 0.0) {
                 line(q1, label);
             } else if (t > 1.0) {
@@ -633,8 +632,7 @@ public:
         for (std::size_t i = 0, j = outline.size() - 1; i < outline.size(); j = i++) {
             const Point2 a = outline[i];
             const Point2 b = outline[j];
-            if ((a.y > p.y) != (b.y > p.y) &&
-                p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x) {
+            if ((a.y > p.y) != (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x) {
                 in = !in;
             }
         }
@@ -676,8 +674,8 @@ public:
             const Point2 e = g.position(entity.end);
             const Point2 d = unit(e - s);
             on = s + (e - s) * (0.5 + shift);
-            out = Point2{-d.y, d.x} * static_cast<double>(side != 0 ? side
-                                                                    : sideOf(g, entity, outlines));
+            out = Point2{-d.y, d.x} *
+                  static_cast<double>(side != 0 ? side : sideOf(g, entity, outlines));
         } else {
             const Stroke stroke = strokeOf(g, entity);
             const double angle = entity.kind == EntityKind::Arc
@@ -779,8 +777,8 @@ public:
                 const bool both =
                     c.kind == ConstraintKind::Parallel || c.kind == ConstraintKind::Perpendicular ||
                     c.kind == ConstraintKind::Equal || c.kind == ConstraintKind::Collinear ||
-                    c.kind == ConstraintKind::Tangent || c.kind == ConstraintKind::Concentric ||
-                    c.kind == ConstraintKind::Symmetric ||
+                    c.kind == ConstraintKind::Tangent || c.kind == ConstraintKind::Smooth ||
+                    c.kind == ConstraintKind::Concentric || c.kind == ConstraintKind::Symmetric ||
                     ((c.kind == ConstraintKind::Horizontal || c.kind == ConstraintKind::Vertical) &&
                      second != nullptr);
                 if (both && second != nullptr) {
@@ -792,16 +790,15 @@ public:
                     if (symbolMoves(*entity)) {
                         const auto index = static_cast<int>(i);
                         const bool dragged = c.id == markerDrag && index == markerDragIndex;
-                        const auto [center, beside] = symbolPlace(
-                            g, *entity, dragged ? markerDragShift : c.markerShift[i],
-                            dragged ? markerDragSide : c.markerSide[i], outlines);
+                        const auto [center, beside] =
+                            symbolPlace(g, *entity, dragged ? markerDragShift : c.markerShift[i],
+                                        dragged ? markerDragSide : c.markerSide[i], outlines);
                         const int place = hung[{qRound(center.x()), qRound(center.y())}]++;
                         // One to this side, the next to that, around the middle.
                         const double aside = (place + 1) / 2 * (place % 2 == 0 ? -1.0 : 1.0);
                         const QPointF at = center + beside * aside * (markerSize + 2.0);
-                        marker.rect =
-                            QRectF(at - QPointF(markerSize, markerSize) / 2.0,
-                                   QSizeF(markerSize, markerSize));
+                        marker.rect = QRectF(at - QPointF(markerSize, markerSize) / 2.0,
+                                             QSizeF(markerSize, markerSize));
                         marker.marker = index;
                         marker.on = entity->id;
                     } else {
@@ -826,8 +823,8 @@ public:
                 if (second == nullptr) {
                     continue;
                 }
-                labelAt = drawDistance(a, c.kind, g.position(c.first), g.position(c.second),
-                                       placed);
+                labelAt =
+                    drawDistance(a, c.kind, g.position(c.first), g.position(c.second), placed);
                 a.text = formatValue(c.value);
                 break;
             }
@@ -1076,8 +1073,8 @@ public:
             }
             const Point2 c = g.position(entity.center);
             const double r = g.radiusOf(entity.id);
-            for (const Point2 way : {Point2{1.0, 0.0}, Point2{0.0, 1.0}, Point2{-1.0, 0.0},
-                                     Point2{0.0, -1.0}}) {
+            for (const Point2 way :
+                 {Point2{1.0, 0.0}, Point2{0.0, 1.0}, Point2{-1.0, 0.0}, Point2{0.0, -1.0}}) {
                 const Point2 quadrant = c + way * r;
                 // On an arc, only where the arc is.
                 if (entity.kind == EntityKind::Arc &&
@@ -1117,7 +1114,8 @@ public:
             const double length = norm(d);
             if (length > 1e-9) {
                 const auto steps = std::lround(std::atan2(d.y, d.x) / slotAngleStep);
-                snap.position = *anchor + direction(static_cast<double>(steps) * slotAngleStep) * length;
+                snap.position =
+                    *anchor + direction(static_cast<double>(steps) * slotAngleStep) * length;
                 snap.locked = true;
                 snap.horizontal = steps % 12 == 0;
                 snap.vertical = steps % 12 == 6 || steps % 12 == -6;
@@ -1141,12 +1139,10 @@ public:
                 matchSize(snap, *anchor, position, false);
             }
         }
-        if (anchor.has_value() && tool == SketchTool::Circle && clicks.size() == 1 &&
-            !freeAngle) {
+        if (anchor.has_value() && tool == SketchTool::Circle && clicks.size() == 1 && !freeAngle) {
             matchSize(snap, *anchor, position, true);
         }
-        if (gridSnap && !snap.horizontal && !snap.vertical && !snap.locked &&
-            snap.alignedTo == 0) {
+        if (gridSnap && !snap.horizontal && !snap.vertical && !snap.locked && snap.alignedTo == 0) {
             snapToGrid(snap, position);
         }
         return snap;
@@ -1692,7 +1688,7 @@ public:
             return;
         }
         closeField();
-        commit(std::move(g), copy                                   ? tr("Copy")
+        commit(std::move(g), copy                               ? tr("Copy")
                              : tool == SketchTool::RotateSketch ? tr("Rotate")
                              : tool == SketchTool::ScaleSketch  ? tr("Scale")
                                                                 : tr("Move"));
@@ -1705,10 +1701,11 @@ public:
     void askPatternCount() {
         const QPointF at = toWidget(cursor.position);
         const QString start =
-            tool == SketchTool::RotateSketch  ? QString::number(rotateAngle)
-            : tool == SketchTool::ScaleSketch ? QString::number(scaleFactor)
-            : QString::number(tool == SketchTool::CircularPattern ? circularCount
-                                                                  : rectangularCount);
+            tool == SketchTool::RotateSketch ? QString::number(rotateAngle)
+            : tool == SketchTool::ScaleSketch
+                ? QString::number(scaleFactor)
+                : QString::number(tool == SketchTool::CircularPattern ? circularCount
+                                                                      : rectangularCount);
         openField(QRectF(at + QPointF(0.0, 28.0), QSizeF(40.0, 20.0)), start, true);
         QObject::connect(field, &QLineEdit::textEdited, q, [this] { update(); });
     }
@@ -2196,19 +2193,16 @@ public:
             return;
         }
         const EntityId hoveredBefore = hoveredNow();
-        const bool draws = tool == SketchTool::Line || tool == SketchTool::Rectangle ||
-                           tool == SketchTool::Circle || tool == SketchTool::Arc ||
-                           tool == SketchTool::CenterRectangle ||
-                           tool == SketchTool::ThreePointRectangle ||
-                           tool == SketchTool::ThreePointCircle ||
-                           tool == SketchTool::ThreePointArc || tool == SketchTool::TangentArc ||
-                           tool == SketchTool::CircularPattern ||
-                           tool == SketchTool::RectangularPattern ||
-                           tool == SketchTool::MoveSketch || tool == SketchTool::RotateSketch ||
-                           tool == SketchTool::ScaleSketch ||
-                           tool == SketchTool::Point || tool == SketchTool::Polygon ||
-                           tool == SketchTool::Slot || tool == SketchTool::Ellipse ||
-                           tool == SketchTool::Spline;
+        const bool draws =
+            tool == SketchTool::Line || tool == SketchTool::Rectangle ||
+            tool == SketchTool::Circle || tool == SketchTool::Arc ||
+            tool == SketchTool::CenterRectangle || tool == SketchTool::ThreePointRectangle ||
+            tool == SketchTool::ThreePointCircle || tool == SketchTool::ThreePointArc ||
+            tool == SketchTool::TangentArc || tool == SketchTool::CircularPattern ||
+            tool == SketchTool::RectangularPattern || tool == SketchTool::MoveSketch ||
+            tool == SketchTool::RotateSketch || tool == SketchTool::ScaleSketch ||
+            tool == SketchTool::Point || tool == SketchTool::Polygon || tool == SketchTool::Slot ||
+            tool == SketchTool::Ellipse || tool == SketchTool::Spline;
         if (draws) {
             const std::optional<Point2> anchor =
                 clicks.empty() ? std::nullopt : std::optional<Point2>(clicks.back().position);
@@ -2232,8 +2226,8 @@ public:
             // Fillet rounds corners, which are points and nothing else.
             hover = tool == SketchTool::Fillet || tool == SketchTool::Chamfer
                         ? pointAt(position, pointReach)
-                    : takesPoints              ? hitAt(position, true).entity
-                                               : curveAt(position, curveReach);
+                    : takesPoints ? hitAt(position, true).entity
+                                  : curveAt(position, curveReach);
         }
         cursorValid = true;
         if (hoveredNow() != hoveredBefore) {
@@ -2344,11 +2338,11 @@ public:
                 if (cursor.kind == Snap::Kind::Point) {
                     for (const EntityId id : sketch::pointsTogether(g, cursor.entity)) {
                         const Entity* owner = g.find(g.find(id)->owner);
-                        atEnd = atEnd ||
-                                (owner != nullptr &&
-                                 (owner->kind == EntityKind::Line ||
-                                  owner->kind == EntityKind::Arc) &&
-                                 (owner->start == id || owner->end == id));
+                        atEnd =
+                            atEnd ||
+                            (owner != nullptr &&
+                             (owner->kind == EntityKind::Line || owner->kind == EntityKind::Arc) &&
+                             (owner->start == id || owner->end == id));
                     }
                 }
                 if (!atEnd) {
@@ -2524,8 +2518,8 @@ public:
             for (const EntityId id : sketch::pointsTogether(g, hover)) {
                 const Entity* line = g.find(g.find(id)->owner);
                 if (line != nullptr && line->kind == EntityKind::Line) {
-                    shortest = std::min(shortest, apart(g.position(line->start),
-                                                        g.position(line->end)));
+                    shortest =
+                        std::min(shortest, apart(g.position(line->start), g.position(line->end)));
                 }
             }
             double radius = std::isfinite(shortest) ? std::min(5.0, shortest / 5.0) : 5.0;
@@ -2662,6 +2656,8 @@ public:
             return tr("Collinear");
         case ConstraintKind::Fix:
             return tr("Lock");
+        case ConstraintKind::Smooth:
+            return tr("Smooth");
         default:
             return tr("Dimension");
         }
@@ -2684,7 +2680,11 @@ public:
         case ConstraintKind::Collinear:
             return tr("Collinear takes two lines.");
         case ConstraintKind::Tangent:
-            return tr("Tangent takes a line and a circle or arc, or two circles or arcs.");
+            return tr("Tangent takes a line and a circle or arc, or two circles or arcs, or "
+                      "a spline and a line, an arc, or a spline that meet at their ends.");
+        case ConstraintKind::Smooth:
+            return tr("Smooth takes a spline and a line, an arc, or a spline that meet at "
+                      "their ends.");
         case ConstraintKind::Equal:
             return tr("Equal takes two lines, or two circles or arcs.");
         case ConstraintKind::Concentric:
@@ -2831,8 +2831,8 @@ public:
         const sketch::Outcome outcome = sketch::tryConstraint(
             g, choice->kind, choice->first, choice->second, choice->third, choice->value);
         // The same dimension on the same things again adds nothing, not even as a reference.
-        const bool repeated = std::any_of(
-            g.constraints().begin(), g.constraints().end(), [&](const Constraint& c) {
+        const bool repeated =
+            std::any_of(g.constraints().begin(), g.constraints().end(), [&](const Constraint& c) {
                 return c.kind == choice->kind &&
                        ((c.first == choice->first && c.second == choice->second) ||
                         (c.first == choice->second && c.second == choice->first));
@@ -3349,6 +3349,16 @@ public:
             painter.drawEllipse(c + QPointF(0, r * 0.35), r * 0.65, r * 0.65);
             stroke(c + QPointF(-r, -r * 0.3), c + QPointF(r, -r * 0.3));
             break;
+        case ConstraintKind::Smooth: {
+            // A line that eases into a curve, and the curve: what curvature continuity looks
+            // like.
+            QPainterPath path(c + QPointF(-r, r * 0.6));
+            path.lineTo(c + QPointF(-r * 0.2, r * 0.6));
+            path.cubicTo(c + QPointF(r * 0.5, r * 0.6), c + QPointF(r, r * 0.1),
+                         c + QPointF(r, -r));
+            painter.drawPath(path);
+            break;
+        }
         case ConstraintKind::Equal:
             stroke(c + QPointF(-r, -r * 0.4), c + QPointF(r, -r * 0.4));
             stroke(c + QPointF(-r, r * 0.4), c + QPointF(r, r * 0.4));
@@ -3505,8 +3515,8 @@ public:
             }
             const bool strong = contains(selected, entity.id) || entity.id == hover ||
                                 contains(pending, entity.id) || contains(involved, entity.id);
-            const bool pulsing = flashOn && contains(pointedAt, entity.id) &&
-                                 !contains(selected, entity.id);
+            const bool pulsing =
+                flashOn && contains(pointedAt, entity.id) && !contains(selected, entity.id);
             QPen pen(colorOf(entity), pulsing ? 4.2 : strong ? 2.6 : 1.7);
             if (entity.construction) {
                 pen.setStyle(Qt::CustomDashLine);
@@ -3593,10 +3603,8 @@ public:
             if (a.id == editing && field != nullptr) {
                 continue;
             }
-            painter.setPen(QPen(isSelected || isHovered || conflicting || isRefusing
-                                    ? ink
-                                    : colors.label,
-                                1.0));
+            painter.setPen(QPen(
+                isSelected || isHovered || conflicting || isRefusing ? ink : colors.label, 1.0));
             painter.setBrush(colors.label);
             painter.drawRoundedRect(a.rect, 3.0, 3.0);
             painter.setPen(conflicting || isRefusing ? colors.sketchConflict : colors.line);
@@ -3653,11 +3661,9 @@ public:
         const bool draws = tool != SketchTool::Select && tool != SketchTool::Dimension &&
                            tool != SketchTool::Constraint && tool != SketchTool::Trim &&
                            tool != SketchTool::Extend && tool != SketchTool::Break &&
-                           tool != SketchTool::Fillet &&
-                           tool != SketchTool::Chamfer &&
-                           tool != SketchTool::Offset &&
-                           tool != SketchTool::Mirror && tool != SketchTool::Project &&
-                           tool != SketchTool::Intersect;
+                           tool != SketchTool::Fillet && tool != SketchTool::Chamfer &&
+                           tool != SketchTool::Offset && tool != SketchTool::Mirror &&
+                           tool != SketchTool::Project && tool != SketchTool::Intersect;
         // What a tool's click, or a dragged point, would land on.
         const auto drawSnap = [&](const Snap& snap) {
             const QPointF at = toWidget(snap.position);
@@ -3692,12 +3698,11 @@ public:
             drawSnap(cursor);
             if (cursor.alignedTo != 0 && !clicks.empty()) {
                 // What the line lines up with: a symbol by the pointer, and that line lit.
-                const QString symbol = cursor.alignKind == ConstraintKind::Parallel ? QStringLiteral("∥")
-                                       : cursor.alignKind == ConstraintKind::Perpendicular
-                                           ? QStringLiteral("⊥")
-                                       : cursor.alignKind == ConstraintKind::Equal
-                                           ? QStringLiteral("=")
-                                           : QStringLiteral("◠");
+                const QString symbol =
+                    cursor.alignKind == ConstraintKind::Parallel        ? QStringLiteral("∥")
+                    : cursor.alignKind == ConstraintKind::Perpendicular ? QStringLiteral("⊥")
+                    : cursor.alignKind == ConstraintKind::Equal         ? QStringLiteral("=")
+                                                                        : QStringLiteral("◠");
                 painter.setPen(colors.preview);
                 painter.drawText(at + QPointF(10.0, -10.0), symbol);
                 if (const Entity* other = geometry().find(cursor.alignedTo)) {
@@ -3812,9 +3817,9 @@ sketch::ConstraintKind SketchEditor::constraintTool() const {
 }
 
 bool SketchEditor::canCancel() const {
-    return isActive() && (m_impl->field != nullptr || m_impl->dragging ||
-                          m_impl->labelDrag != 0 || !m_impl->clicks.empty() ||
-                          !m_impl->pending.empty() || m_impl->tool != SketchTool::Select);
+    return isActive() && (m_impl->field != nullptr || m_impl->dragging || m_impl->labelDrag != 0 ||
+                          !m_impl->clicks.empty() || !m_impl->pending.empty() ||
+                          m_impl->tool != SketchTool::Select);
 }
 
 void SketchEditor::cancel() {

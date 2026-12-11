@@ -138,6 +138,7 @@ private slots:
 
     // Drawing on screen
     void geometryIsColoredByItsState();
+    void aSplineGoesOnSmoothlyFromALine();
 
 private:
     void render() { m_viewport->grabFramebuffer(); }
@@ -2728,4 +2729,46 @@ void SketchViewTest::geometryIsColoredByItsState() {
 }
 
 QTEST_MAIN(SketchViewTest)
+void SketchViewTest::aSplineGoesOnSmoothlyFromALine() {
+    openSketch();
+    editor()->setInference(false);
+    editor()->setTool(SketchTool::Line);
+    click(at(0.0, 20.0));
+    click(at(30.0, 20.0));
+    editor()->cancel();
+    editor()->cancel();
+    editor()->setTool(SketchTool::Spline);
+    click(at(32.0, 21.0));
+    click(at(50.0, 23.0));
+    click(at(70.0, 32.0));
+    click(at(90.0, 50.0));
+    QTest::keyClick(m_viewport, Qt::Key_Return);
+    editor()->cancel();
+    const Entity line = curves(EntityKind::Line).front();
+    const Entity spline = curves(EntityKind::Spline).front();
+
+    // Selected together, Smooth joins the ends that are nearest and makes the spline go on
+    // straight out of the line.
+    editor()->setSelection({spline.id, line.id});
+    QVERIFY(editor()->constrain(ConstraintKind::Smooth));
+    QCOMPARE(count(ConstraintKind::Smooth), 1);
+    QCOMPARE(QString::fromStdString(m_document->undoLabel()), QStringLiteral("Smooth"));
+    const Point2 joint = endOf(line.id);
+    QVERIFY(apart(sketch().position(spline.start), joint) < 1e-6);
+    const Point2 next = sketch().position(spline.points[1]);
+    const Point2 after = sketch().position(spline.points[2]);
+    const Point2 along{joint.x - startOf(line.id).x, joint.y - startOf(line.id).y};
+    // The first three control points lie on the line's own line: no kink and no bend.
+    QVERIFY(qAbs(along.x * (next.y - joint.y) - along.y * (next.x - joint.x)) < 1e-6);
+    QVERIFY(qAbs(along.x * (after.y - joint.y) - along.y * (after.x - joint.x)) < 1e-6);
+    render();
+    keepFrame(overlayImage(), "sketch-smooth");
+
+    // Tangent takes a spline too; Smooth does not take two lines.
+    m_document->undo();
+    editor()->setSelection({spline.id, line.id});
+    QVERIFY(editor()->constrain(ConstraintKind::Tangent));
+    QCOMPARE(count(ConstraintKind::Tangent), 1);
+}
+
 #include "SketchViewTest.moc"

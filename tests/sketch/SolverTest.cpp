@@ -11,6 +11,8 @@
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
+#include <string>
+#include <utility>
 #include <vector>
 
 using namespace lcad::sketch;
@@ -808,5 +810,155 @@ TEST_CASE("Tangency at a shared end takes away exactly one freedom", "[sketch][s
         const double turned = ((meet.x - c1.x) * (c2.y - c1.y) - (meet.y - c1.y) * (c2.x - c1.x)) /
                               (sketch.radiusOf(first) * distanceBetween(c1, c2));
         CHECK_THAT(turned, WithinAbs(0.0, angleTolerance));
+    }
+}
+
+namespace {
+
+// The center of the circle a curve bends along at one end, from three points on it very near
+// that end, and that circle's radius.
+std::pair<Point2, double> bendAt(const Sketch& sketch, EntityId curve, bool atEnd) {
+    const double h = 1e-3;
+    const auto t = [&](int i) { return atEnd ? 1.0 - i * h : i * h; };
+    const Point2 a = sketch.pointAt(curve, t(0));
+    const Point2 b = sketch.pointAt(curve, t(1));
+    const Point2 c = sketch.pointAt(curve, t(2));
+    // The circle through the three.
+    const double d = 2.0 * (a.x * (b.y - c.y) + b.x * (c.y - a.y) + c.x * (a.y - b.y));
+    const double a2 = a.x * a.x + a.y * a.y;
+    const double b2 = b.x * b.x + b.y * b.y;
+    const double c2 = c.x * c.x + c.y * c.y;
+    const Point2 center{(a2 * (b.y - c.y) + b2 * (c.y - a.y) + c2 * (a.y - b.y)) / d,
+                        (a2 * (c.x - b.x) + b2 * (a.x - c.x) + c2 * (b.x - a.x)) / d};
+    return {center, distanceBetween(center, a)};
+}
+
+// How sharply a curve turns at one end: the sine of the angle between its first two steps
+// away from it, divided by their length. Zero where it runs straight.
+double turnAt(const Sketch& sketch, EntityId curve, bool atEnd) {
+    const double h = 1e-3;
+    const auto t = [&](int i) { return atEnd ? 1.0 - i * h : i * h; };
+    const Point2 a = sketch.pointAt(curve, t(0));
+    const Point2 b = sketch.pointAt(curve, t(1));
+    const Point2 c = sketch.pointAt(curve, t(2));
+    const double cross = (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x);
+    return cross / std::pow(distanceBetween(a, b), 3);
+}
+
+// The direction a curve leaves an end in.
+Point2 leaving(const Sketch& sketch, EntityId curve, bool atEnd) {
+    const Point2 a = sketch.pointAt(curve, atEnd ? 1.0 : 0.0);
+    const Point2 b = sketch.pointAt(curve, atEnd ? 1.0 - 1e-6 : 1e-6);
+    const double size = distanceBetween(a, b);
+    return {(b.x - a.x) / size, (b.y - a.y) / size};
+}
+
+} // namespace
+
+TEST_CASE("A spline goes on smoothly from the curve it meets", "[sketch][solver][spline]") {
+    Sketch sketch;
+
+    SECTION("from a line: tangent takes one freedom, and smooth one more, leaving it straight") {
+        const EntityId line = sketch.addLine({-20.0, 0.0}, {0.0, 0.0});
+        // Five control points: cubic, with an inner knot, so the first two spans differ.
+        const EntityId spline =
+            sketch.addSpline({{0.0, 0.0}, {6.0, 3.0}, {12.0, 4.0}, {20.0, 10.0}, {25.0, 18.0}});
+        sketch.addConstraint(ConstraintKind::Coincident, sketch.find(line)->end,
+                             sketch.find(spline)->start);
+        const int free = sketch.solve().degreesOfFreedom;
+
+        const ConstraintId tangent = sketch.addConstraint(ConstraintKind::Tangent, spline, line);
+        SolveResult result = sketch.solve();
+        CHECK(result.status == SolveStatus::Solved);
+        CHECK(result.degreesOfFreedom == free - 1);
+        const Point2 onLine = leaving(sketch, line, true);
+        const Point2 onSpline = leaving(sketch, spline, false);
+        // They leave the join opposite ways: the spline goes on where the line stops.
+        CHECK_THAT(onLine.x * onSpline.x + onLine.y * onSpline.y, WithinAbs(-1.0, 1e-6));
+        CHECK(std::abs(turnAt(sketch, spline, false)) > 0.01);
+
+        sketch.removeConstraint(tangent);
+        sketch.addConstraint(ConstraintKind::Smooth, line, spline);
+        result = sketch.solve();
+        CHECK(result.status == SolveStatus::Solved);
+        CHECK(result.degreesOfFreedom == free - 2);
+        const Point2 still = leaving(sketch, spline, false);
+        const Point2 along = leaving(sketch, line, true);
+        CHECK_THAT(still.x * along.x + still.y * along.y, WithinAbs(-1.0, 1e-6));
+        // It starts out straight, as the line is.
+        CHECK_THAT(turnAt(sketch, spline, false), WithinAbs(0.0, 1e-4));
+    }
+
+    SECTION("into an arc: it bends along the arc's own circle where they meet") {
+        // A quarter arc around (0, 10) from (0, 0) to (10, 10), and a spline arriving at its
+        // start from the left.
+        const EntityId arc = sketch.addArc({0.0, 10.0}, {0.0, 0.0}, {10.0, 10.0});
+        const EntityId spline =
+            sketch.addSpline({{-30.0, 1.0}, {-20.0, -2.0}, {-10.0, 1.0}, {-4.0, 0.5}, {0.0, 0.0}});
+        sketch.addConstraint(ConstraintKind::Coincident, sketch.find(spline)->end,
+                             sketch.find(arc)->start);
+        const int free = sketch.solve().degreesOfFreedom;
+        sketch.addConstraint(ConstraintKind::Smooth, spline, arc);
+        const SolveResult result = sketch.solve();
+        CHECK(result.status == SolveStatus::Solved);
+        CHECK(result.degreesOfFreedom == free - 2);
+        const auto [center, radius] = bendAt(sketch, spline, true);
+        CHECK_THAT(radius, WithinAbs(sketch.radiusOf(arc), 0.05));
+        CHECK(distanceBetween(center, centerOf(sketch, arc)) < 0.05);
+    }
+
+    SECTION("out of an arc's end: the bend is the other way round") {
+        // The arc ends at (10, 10) heading up; a spline goes on from there.
+        const EntityId arc = sketch.addArc({0.0, 10.0}, {0.0, 0.0}, {10.0, 10.0});
+        const EntityId spline = sketch.addSpline({{10.0, 10.0}, {10.5, 16.0}, {14.0, 24.0}});
+        sketch.addConstraint(ConstraintKind::Coincident, sketch.find(arc)->end,
+                             sketch.find(spline)->start);
+        sketch.addConstraint(ConstraintKind::Smooth, arc, spline);
+        CHECK(sketch.solve().status == SolveStatus::Solved);
+        const auto [center, radius] = bendAt(sketch, spline, false);
+        CHECK_THAT(radius, WithinAbs(sketch.radiusOf(arc), 0.05));
+        CHECK(distanceBetween(center, centerOf(sketch, arc)) < 0.05);
+    }
+
+    SECTION("two splines whose ends no constraint joins: smooth joins the nearest two") {
+        const EntityId first = sketch.addSpline({{0.0, 0.0}, {10.0, 8.0}, {20.0, 2.0}});
+        const EntityId second =
+            sketch.addSpline({{21.0, 1.0}, {28.0, -3.0}, {35.0, 4.0}, {42.0, 0.0}});
+        const ConstraintId smooth = sketch.addConstraint(ConstraintKind::Smooth, first, second);
+        const SolveResult result = sketch.solve();
+        CHECK(result.status == SolveStatus::Solved);
+        CHECK_THAT(distanceBetween(sketch.position(sketch.find(first)->end),
+                                   sketch.position(sketch.find(second)->start)),
+                   WithinAbs(0.0, lengthTolerance));
+        const Point2 a = leaving(sketch, first, true);
+        const Point2 b = leaving(sketch, second, false);
+        CHECK_THAT(a.x * b.x + a.y * b.y, WithinAbs(-1.0, 1e-6));
+        // Going on through the join, the one bends as much, and the same way, as the other.
+        CHECK_THAT(turnAt(sketch, first, true) + turnAt(sketch, second, false),
+                   WithinAbs(0.0, 2e-3 * std::abs(turnAt(sketch, second, false)) + 1e-6));
+        // Saying it again adds nothing.
+        const ConstraintId twice = sketch.addConstraint(ConstraintKind::Smooth, second, first);
+        const SolveResult again = sketch.solve();
+        CHECK(again.redundant == std::vector<ConstraintId>{twice});
+        sketch.removeConstraint(twice);
+        CHECK(sketch.find(first) != nullptr);
+        CHECK(smooth != 0);
+    }
+
+    SECTION("it takes a spline and a curve with ends, and nothing else") {
+        const EntityId line = sketch.addLine({0.0, 0.0}, {10.0, 0.0});
+        const EntityId arc = sketch.addArc({10.0, 5.0}, {10.0, 0.0}, {15.0, 5.0});
+        const EntityId circle = sketch.addCircle({40.0, 0.0}, 5.0);
+        const EntityId spline = sketch.addSpline({{20.0, 0.0}, {25.0, 5.0}, {30.0, 0.0}});
+        CHECK_THROWS_AS(sketch.addConstraint(ConstraintKind::Smooth, line, arc),
+                        std::invalid_argument);
+        CHECK_THROWS_AS(sketch.addConstraint(ConstraintKind::Smooth, spline, circle),
+                        std::invalid_argument);
+        CHECK_THROWS_AS(sketch.addConstraint(ConstraintKind::Smooth, spline, spline),
+                        std::invalid_argument);
+        CHECK_THROWS_AS(sketch.addConstraint(ConstraintKind::Tangent, spline, circle),
+                        std::invalid_argument);
+        CHECK(constraintKindFromString("Smooth") == ConstraintKind::Smooth);
+        CHECK(std::string(toString(ConstraintKind::Smooth)) == "Smooth");
     }
 }

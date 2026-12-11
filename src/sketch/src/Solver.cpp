@@ -20,6 +20,7 @@
 #include <array>
 #include <cmath>
 #include <functional>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <tuple>
@@ -38,8 +39,10 @@ struct SolverAccess {
 
 namespace {
 
-// The most unknowns one equation involves: four points and two radii.
-constexpr std::size_t maxLocal = 10;
+// The most unknowns one equation involves: six points, for two splines that join smoothly.
+constexpr std::size_t maxLocal = 12;
+// The most equations one constraint has: a smooth join that also holds two ends together.
+constexpr std::size_t maxRows = 4;
 constexpr double pi = 3.14159265358979323846;
 
 // How close to zero every equation has to come, in millimeters or radians.
@@ -306,7 +309,14 @@ public:
             };
             break;
         }
+        case ConstraintKind::Smooth:
+            splineJoin(block, *first, *second, true);
+            break;
         case ConstraintKind::Tangent: {
+            if (first->kind == EntityKind::Spline || second->kind == EntityKind::Spline) {
+                splineJoin(block, *first, *second, false);
+                break;
+            }
             if (first->kind == EntityKind::Line || second->kind == EntityKind::Line) {
                 const bool lineFirst = first->kind == EntityKind::Line;
                 const Entity& straight = lineFirst ? *first : *second;
@@ -633,6 +643,147 @@ private:
         return 0;
     }
 
+    // The ends of a line, an arc, or a spline.
+    static std::array<EntityId, 2> endsOf(const Entity& curve) {
+        if (curve.kind == EntityKind::Spline) {
+            return {curve.points.front(), curve.points.back()};
+        }
+        return {curve.start, curve.end};
+    }
+
+    // One curve at one of its ends, as the equations of a join see it: which way it leaves the
+    // end, and how much it bends there, counter-clockwise positive, going that way.
+    struct EndSlots {
+        EntityKind kind = EntityKind::Line;
+        PointSlots end;
+        PointSlots other;  // a line's other end; a spline's next control point
+        PointSlots center; // an arc's
+        PointSlots third;  // a spline's control point after the next
+        bool arcStart = false;
+        double factor = 0.0; // a spline's: what turns the turn of its control polygon into bend
+    };
+
+    EndSlots endSlots(Block& block, const Entity& curve, EntityId end) const {
+        EndSlots slots;
+        slots.kind = curve.kind;
+        if (curve.kind == EntityKind::Spline) {
+            std::vector<EntityId> poles = curve.points;
+            if (end == poles.back()) {
+                std::reverse(poles.begin(), poles.end());
+            }
+            slots.end = point(block, poles[0]);
+            slots.other = point(block, poles[1]);
+            slots.third = point(block, poles[2]);
+            // The bend at the end of a clamped spline of degree p, with inner knots evenly
+            // spread over `spans` spans: (p - 1) / p * h1 / h2 * (a x b) / |a|^3, with a and b
+            // the first two legs of the control polygon, and h1, h2 the first two knots that
+            // are not 0.
+            const int p = splineDegree(curve.points.size());
+            const int spans = static_cast<int>(curve.points.size()) - p;
+            const double h1 = 1.0 / spans;
+            const double h2 = std::min(2.0 / spans, 1.0);
+            slots.factor = (p - 1.0) / p * h1 / h2;
+        } else if (curve.kind == EntityKind::Arc) {
+            slots.end = point(block, end);
+            slots.center = point(block, curve.center);
+            slots.arcStart = end == curve.start;
+        } else {
+            slots.end = point(block, end);
+            slots.other = point(block, end == curve.start ? curve.end : curve.start);
+        }
+        return slots;
+    }
+
+    static Vec leaving(const Dual* local, const EndSlots& e) {
+        if (e.kind == EntityKind::Arc) {
+            // An arc runs counter-clockwise from its start: it leaves its start a quarter turn
+            // on from the radius there, and its end a quarter turn back.
+            const Vec r = at(local, e.end) - at(local, e.center);
+            return e.arcStart ? Vec{Dual(0.0) - r.y, r.x} : Vec{r.y, Dual(0.0) - r.x};
+        }
+        return at(local, e.other) - at(local, e.end);
+    }
+
+    static Dual bend(const Dual* local, const EndSlots& e) {
+        if (e.kind == EntityKind::Arc) {
+            const Dual r = length(at(local, e.end) - at(local, e.center));
+            return e.arcStart ? Dual(1.0) / r : Dual(-1.0) / r;
+        }
+        if (e.kind == EntityKind::Spline) {
+            const Vec a = at(local, e.other) - at(local, e.end);
+            const Vec b = at(local, e.third) - at(local, e.other);
+            const Dual size = length(a);
+            return Dual(e.factor) * cross(a, b) / (size * size * size);
+        }
+        return Dual(0.0);
+    }
+
+    // A spline joined to a line, an arc, or a spline at an end of each: they go on in one
+    // direction there and, if `smooth`, bend alike. Ends that no Coincident holds together, the
+    // nearest two, are held together here.
+    void splineJoin(Block& block, const Entity& a, const Entity& b, bool smooth) const {
+        EntityId endA = 0;
+        EntityId endB = 0;
+        for (const EntityId ea : endsOf(a)) {
+            for (const EntityId eb : endsOf(b)) {
+                if (endA == 0 && spot(ea) == spot(eb)) {
+                    endA = ea;
+                    endB = eb;
+                }
+            }
+        }
+        const bool joined = endA != 0;
+        if (!joined) {
+            double nearest = std::numeric_limits<double>::infinity();
+            for (const EntityId ea : endsOf(a)) {
+                for (const EntityId eb : endsOf(b)) {
+                    const Point2 pa = m_sketch.position(ea);
+                    const Point2 pb = m_sketch.position(eb);
+                    const double apart = std::hypot(pa.x - pb.x, pa.y - pb.y);
+                    if (apart < nearest) {
+                        nearest = apart;
+                        endA = ea;
+                        endB = eb;
+                    }
+                }
+            }
+        }
+        const EndSlots sa = endSlots(block, a, endA);
+        const EndSlots sb = endSlots(block, b, endB);
+        // As things are now: whether they leave the join opposite ways, going on through it,
+        // or the same way, turning back; and the length that makes a bend a pure number.
+        std::array<Dual, maxLocal> now{};
+        for (int i = 0; i < block.count; ++i) {
+            now[static_cast<std::size_t>(i)] = Dual(block.constant[static_cast<std::size_t>(i)]);
+        }
+        const Vec da = leaving(now.data(), sa);
+        const Vec db = leaving(now.data(), sb);
+        const bool through = dot(da, db).v <= 0.0;
+        const double target = through ? pi : 0.0;
+        const EndSlots& spline = a.kind == EntityKind::Spline ? sa : sb;
+        const double scale =
+            std::max(length(at(now.data(), spline.other) - at(now.data(), spline.end)).v, 1e-9);
+        // Going through the join, the bend of the one, as it is left, is the bend of the other
+        // the other way: their sum is zero. Turning back, they are equal.
+        const double sense = through ? 1.0 : -1.0;
+        block.rows = (joined ? 0 : 2) + (smooth ? 2 : 1);
+        block.evaluate = [=](const Dual* local, Dual* out) {
+            int row = 0;
+            if (!joined) {
+                out[row++] = local[sa.end.x] - local[sb.end.x];
+                out[row++] = local[sa.end.y] - local[sb.end.y];
+            }
+            const Vec ua = leaving(local, sa);
+            const Vec ub = leaving(local, sb);
+            Dual angle = arcTangent(cross(ua, ub), dot(ua, ub));
+            angle.v = wrapAngle(angle.v - target);
+            out[row++] = angle;
+            if (smooth) {
+                out[row++] = (bend(local, sa) + Dual(sense) * bend(local, sb)) * Dual(scale);
+            }
+        };
+    }
+
     PointSlots point(Block& block, EntityId id) const {
         const Point2 at = m_sketch.position(id);
         return {slot(block, id, 0, at.x), slot(block, id, 1, at.y)};
@@ -677,7 +828,7 @@ void evaluate(const std::vector<const Block*>& blocks, const Eigen::VectorXd& x,
     }
     int row = 0;
     std::array<Dual, maxLocal> local;
-    std::array<Dual, 2> out;
+    std::array<Dual, maxRows> out;
     for (const Block* block : blocks) {
         for (int i = 0; i < block->count; ++i) {
             const auto place = static_cast<std::size_t>(i);

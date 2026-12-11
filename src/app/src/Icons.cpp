@@ -1038,6 +1038,15 @@ const QHash<QString, Drawing>& drawings() {
              i.ellipse(11, 14, 6, 6);
              i.line(4, 8, 20.5, 8);
          }},
+        {QStringLiteral("c-smooth"),
+         [](const Ink& i) {
+             // A line that eases into a curve without a kink.
+             QPainterPath path(QPointF(3.5, 18.5));
+             path.lineTo(10, 18.5);
+             path.cubicTo(QPointF(16, 18.5), QPointF(20, 14), QPointF(20.5, 5));
+             i.p.drawPath(path);
+             node(i, 10, 18.5);
+         }},
         {QStringLiteral("c-equal"),
          [](const Ink& i) {
              i.line(5.5, 9.5, 18.5, 9.5);

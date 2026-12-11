@@ -15,12 +15,12 @@
 #include <QIcon>
 #include <QKeyEvent>
 #include <QLabel>
+#include <QMouseEvent>
 #include <QPainter>
 #include <QPixmap>
 #include <QPushButton>
 #include <QSignalBlocker>
 #include <QSpinBox>
-#include <QMouseEvent>
 #include <QStyle>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -67,6 +67,8 @@ QString iconOf(sketch::ConstraintKind kind) {
         return QStringLiteral("c-perpendicular");
     case Kind::Tangent:
         return QStringLiteral("c-tangent");
+    case Kind::Smooth:
+        return QStringLiteral("c-smooth");
     case Kind::Equal:
         return QStringLiteral("c-equal");
     case Kind::Concentric:
@@ -429,8 +431,9 @@ void SketchPanel::rebuildConstraints() {
         if (std::find(chosen.begin(), chosen.end(), constraint.id) != chosen.end() ||
             touches(constraint)) {
             listed.push_back(constraint);
-            signature += QStringLiteral("%1:%2;").arg(constraint.id).arg(
-                describeConstraint(geometry, constraint));
+            signature += QStringLiteral("%1:%2;")
+                             .arg(constraint.id)
+                             .arg(describeConstraint(geometry, constraint));
         }
     }
     if (signature == m_signature) {
@@ -483,9 +486,8 @@ void SketchPanel::rebuildConstraints() {
                                ? tr("Disconnect")
                                : tr("Remove this constraint"));
         remove->setAccessibleName(tr("Remove %1").arg(text));
-        connect(remove, &QToolButton::clicked, this, [this, id] {
-            m_editor->removeConstraint(id);
-        });
+        connect(remove, &QToolButton::clicked, this,
+                [this, id] { m_editor->removeConstraint(id); });
         line->addWidget(remove);
         m_constraintList->addWidget(row);
         // Shown now, not when the event loop next gets round to it.

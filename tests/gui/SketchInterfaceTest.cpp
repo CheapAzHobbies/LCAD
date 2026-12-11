@@ -21,11 +21,11 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDockWidget>
+#include <QFrame>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
 #include <QPushButton>
-#include <QFrame>
 #include <QRegularExpression>
 #include <QSettings>
 #include <QSpinBox>
@@ -751,7 +751,8 @@ void SketchInterfaceTest::thePanelIsAboutACornerAndKeepsItsSelection() {
     // One disconnected, and the corner is still selected, for the next.
     const std::vector<lcad::sketch::EntityId> selected = editor(window)->selectedEntities();
     const auto before = geometry().constraints().size();
-    panel->removeConstraint(static_cast<int>(rows.indexOf(rows.filter(QStringLiteral("Line 5")).first())));
+    panel->removeConstraint(
+        static_cast<int>(rows.indexOf(rows.filter(QStringLiteral("Line 5")).first())));
     QCOMPARE(geometry().constraints().size(), before - 1);
     QCOMPARE(editor(window)->selectedEntities(), selected);
     QCOMPARE(panel->constraintRows().size(), rows.size() - 1);
@@ -783,8 +784,8 @@ void SketchInterfaceTest::thePanelFollowsThePointer() {
     QVERIFY(panel->litRows().isEmpty());
     lcad::test::movePointer(window.viewport(), at(window, 10.0, 10.0));
     QCOMPARE(panel->litRows().size(), 1);
-    QVERIFY(panel->constraintRows()[panel->litRows().front()].startsWith(
-        QStringLiteral("Coincident")));
+    QVERIFY(
+        panel->constraintRows()[panel->litRows().front()].startsWith(QStringLiteral("Coincident")));
 }
 
 void SketchInterfaceTest::polygonSidesAreForThePolygonTool() {
@@ -822,9 +823,8 @@ void SketchInterfaceTest::buttonsSayTheirNames() {
     // The old names still find them. "Trim" finds Trim Surface too, by its name.
     const auto finds = [&window](const char* word, const char* id) {
         const auto matches = window.commands()->search(QLatin1String(word), 40);
-        return std::any_of(matches.begin(), matches.end(), [id](const auto& match) {
-            return match.id == QLatin1String(id);
-        });
+        return std::any_of(matches.begin(), matches.end(),
+                           [id](const auto& match) { return match.id == QLatin1String(id); });
     };
     QVERIFY(finds("trim", "sketch.trim"));
     QVERIFY(finds("trim", "surface.trim"));
@@ -1216,9 +1216,8 @@ void SketchInterfaceTest::theSketchToolbarFitsAndDrawsInBothThemes() {
     for (const char* tool :
          {"sketch.select", "sketch.line", "sketch.rectangle", "sketch.circle", "sketch.arc",
           "sketch.point", "sketch.polygon", "sketch.slot", "sketch.ellipse", "sketch.spline",
-          "sketch.construction", "sketch.trim", "sketch.extend", "sketch.chamfer",
-          "sketch.offset", "sketch.mirror", "sketch.project", "sketch.dimension",
-          "sketch.finish"}) {
+          "sketch.construction", "sketch.trim", "sketch.extend", "sketch.chamfer", "sketch.offset",
+          "sketch.mirror", "sketch.project", "sketch.dimension", "sketch.finish"}) {
         QVERIFY2(shown.contains(QLatin1String(tool)), tool);
     }
     // Rectangles, circles, and arcs drawn other ways are in the list beside each.
@@ -1241,16 +1240,22 @@ void SketchInterfaceTest::theSketchToolbarFitsAndDrawsInBothThemes() {
         }
     }
     // The constraints have a button each where there is room, and otherwise one button that
-    // opens the list of them. Either way all twelve are a click or two away.
+    // opens the list of them. Either way all thirteen are a click or two away.
     auto* folded = toolbar->findChild<QToolButton*>(QStringLiteral("constraintsButton"));
     QVERIFY(folded != nullptr);
-    const QStringList constraintIds{
-        QStringLiteral("sketch.coincident"),    QStringLiteral("sketch.horizontal"),
-        QStringLiteral("sketch.vertical"),      QStringLiteral("sketch.parallel"),
-        QStringLiteral("sketch.perpendicular"), QStringLiteral("sketch.tangent"),
-        QStringLiteral("sketch.equal"),         QStringLiteral("sketch.concentric"),
-        QStringLiteral("sketch.midpoint"),      QStringLiteral("sketch.symmetric"),
-        QStringLiteral("sketch.collinear"),     QStringLiteral("sketch.fix")};
+    const QStringList constraintIds{QStringLiteral("sketch.coincident"),
+                                    QStringLiteral("sketch.horizontal"),
+                                    QStringLiteral("sketch.vertical"),
+                                    QStringLiteral("sketch.parallel"),
+                                    QStringLiteral("sketch.perpendicular"),
+                                    QStringLiteral("sketch.tangent"),
+                                    QStringLiteral("sketch.smooth"),
+                                    QStringLiteral("sketch.equal"),
+                                    QStringLiteral("sketch.concentric"),
+                                    QStringLiteral("sketch.midpoint"),
+                                    QStringLiteral("sketch.symmetric"),
+                                    QStringLiteral("sketch.collinear"),
+                                    QStringLiteral("sketch.fix")};
     if (folded->isVisible()) {
         // Only in a window no wider than the common laptop's 1280.
         QVERIFY(size.width() <= 1280);

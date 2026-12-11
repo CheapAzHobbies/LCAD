@@ -5,8 +5,8 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <map>
 #include <functional>
+#include <map>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -72,6 +72,15 @@ bool isFreeform(const Entity* entity) {
 bool isRound(const Entity* entity) {
     return entity != nullptr &&
            (entity->kind == EntityKind::Circle || entity->kind == EntityKind::Arc);
+}
+
+// A spline and a curve that has ends to meet it at: a line, an arc, or another spline.
+bool joinsSpline(const Entity* a, const Entity* b) {
+    const auto ended = [](const Entity* e) {
+        return isLine(e) || isKind(e, EntityKind::Arc) || isKind(e, EntityKind::Spline);
+    };
+    return a != b && ended(a) && ended(b) &&
+           (isKind(a, EntityKind::Spline) || isKind(b, EntityKind::Spline));
 }
 
 // A curve by its numbers. A line runs from `a` to `b` with the parameter going from 0 to 1. A
@@ -514,8 +523,8 @@ PolygonParts addPolygon(Sketch& sketch, Point2 center, Point2 corner, int sides,
     PolygonParts parts;
     parts.circle = work.addCircle(center, radius);
     work.setConstruction(parts.circle, true);
-    const double first = std::atan2(corner.y - center.y, corner.x - center.x) -
-                         (circumscribed ? halfTurn : 0.0);
+    const double first =
+        std::atan2(corner.y - center.y, corner.x - center.x) - (circumscribed ? halfTurn : 0.0);
     const auto cornerAt = [&](int index) {
         const double angle = first + 2.0 * pi * index / sides;
         return Point2{center.x + radius * std::cos(angle), center.y + radius * std::sin(angle)};
@@ -646,7 +655,12 @@ std::optional<ConstraintChoice> constraintFor(const Sketch& sketch, ConstraintKi
         if (count == 2 && picked[0] != picked[1] &&
             ((isLine(picked[0]) && isRound(picked[1])) ||
              (isRound(picked[0]) && isLine(picked[1])) ||
-             (isRound(picked[0]) && isRound(picked[1])))) {
+             (isRound(picked[0]) && isRound(picked[1])) || joinsSpline(picked[0], picked[1]))) {
+            return choice(tool, picked[0], picked[1]);
+        }
+        return std::nullopt;
+    case ConstraintKind::Smooth:
+        if (count == 2 && joinsSpline(picked[0], picked[1])) {
             return choice(tool, picked[0], picked[1]);
         }
         return std::nullopt;
@@ -1081,7 +1095,8 @@ std::vector<EntityId> place(Sketch& sketch, const std::vector<EntityId>& entitie
         // A copy made larger keeps the shape, not the size its dimensions say.
         if (std::abs(placing.scale - 1.0) > 1e-12) {
             for (const Constraint& constraint : work.constraints()) {
-                const bool ours = std::find(made.begin(), made.end(), constraint.first) != made.end();
+                const bool ours =
+                    std::find(made.begin(), made.end(), constraint.first) != made.end();
                 if (ours && (constraint.kind == ConstraintKind::Radius ||
                              constraint.kind == ConstraintKind::Diameter)) {
                     work.setConstraintValue(constraint.id, constraint.value * placing.scale);
@@ -1123,8 +1138,8 @@ std::vector<EntityId> place(Sketch& sketch, const std::vector<EntityId>& entitie
     for (const EntityId id : entities) {
         const Entity* entity = sketch.find(id);
         const EntityId probe = entity->kind == EntityKind::Point ? id
-                               : entity->start != 0         ? entity->start
-                                                            : entity->center;
+                               : entity->start != 0              ? entity->start
+                                                                 : entity->center;
         const Point2 wanted = where(sketch.position(probe));
         const Point2 got = work.position(probe);
         went = went && std::hypot(wanted.x - got.x, wanted.y - got.y) < 1e-6;
@@ -1583,8 +1598,7 @@ EntityId breakAt(Sketch& sketch, EntityId id, Point2 at) {
     std::erase_if(parts.constraints, [&entity](const Constraint& c) {
         const bool ends = (c.first == entity.start && c.second == entity.end) ||
                           (c.first == entity.end && c.second == entity.start);
-        return ends && (c.kind == ConstraintKind::Distance ||
-                        c.kind == ConstraintKind::DistanceX ||
+        return ends && (c.kind == ConstraintKind::Distance || c.kind == ConstraintKind::DistanceX ||
                         c.kind == ConstraintKind::DistanceY);
     });
     parts.releaseLength(id);
@@ -1708,8 +1722,8 @@ RectangleParts addRectangleThrough(Sketch& sketch, Point2 first, Point2 second, 
 
 std::optional<std::pair<Point2, double>> circleThrough(Point2 a, Point2 b, Point2 c) {
     const double d = 2.0 * (a.x * (b.y - c.y) + b.x * (c.y - a.y) + c.x * (a.y - b.y));
-    const double scale = std::max({std::hypot(b.x - a.x, b.y - a.y),
-                                   std::hypot(c.x - a.x, c.y - a.y), 1e-12});
+    const double scale =
+        std::max({std::hypot(b.x - a.x, b.y - a.y), std::hypot(c.x - a.x, c.y - a.y), 1e-12});
     if (std::abs(d) < 1e-9 * scale * scale) {
         return std::nullopt;
     }
@@ -1728,10 +1742,10 @@ EntityId addArcThrough(Sketch& sketch, Point2 start, Point2 through, Point2 end)
     }
     // Counter-clockwise from start to end if the point between is on the left of the way from
     // start to end, as seen going round that way.
-    const double side = (end.x - start.x) * (through.y - start.y) -
-                        (end.y - start.y) * (through.x - start.x);
+    const double side =
+        (end.x - start.x) * (through.y - start.y) - (end.y - start.y) * (through.x - start.x);
     return side < 0.0 ? sketch.addArc(circle->first, start, end)
-                       : sketch.addArc(circle->first, end, start);
+                      : sketch.addArc(circle->first, end, start);
 }
 
 EntityId addTangentArc(Sketch& sketch, EntityId from, Point2 end) {
@@ -1741,7 +1755,8 @@ EntityId addTangentArc(Sketch& sketch, EntityId from, Point2 end) {
     Point2 way;
     for (const EntityId id : pointsTogether(sketch, from)) {
         const Entity* owner = sketch.find(sketch.find(id)->owner);
-        if (owner == nullptr || (owner->kind != EntityKind::Line && owner->kind != EntityKind::Arc)) {
+        if (owner == nullptr ||
+            (owner->kind != EntityKind::Line && owner->kind != EntityKind::Arc)) {
             continue;
         }
         const Point2 p = sketch.position(id);

@@ -34,7 +34,7 @@ large project of its own. Both come after the gaps in mechanical modeling below.
 | Intersect (where a body crosses the sketch plane) | Have | Since 2026-12-09 |
 | Project onto a surface | No | |
 | Constraints: coincident, horizontal, vertical, parallel, perpendicular, tangent, equal, concentric, midpoint, collinear, symmetric, fix | Have | |
-| Curvature (G2), smooth | No | |
+| Curvature (G2), smooth | Have | Since 2026-12-11: Smooth, between a spline and a line, an arc, or a spline at their ends; Tangent takes splines too. |
 | Dimensions: length, horizontal, vertical, aligned, point to line, radius, diameter, angle | Have | |
 | Reference (driven) dimensions | Have | Since 2026-11-12: a dimension that would over-constrain goes in as one, in brackets. |
 | Fully constrained detection, what can still move, what conflicts | Have | |
@@ -206,4 +206,5 @@ large project of its own. Both come after the gaps in mechanical modeling below.
    surface loft and sweep, trimming, extending, and filling surfaces, construction points,
    sketch intersect, web, replace face, draft, curvature, and thickness analysis, folders in the
    timeline, configurations, exploded views, auxiliary and broken drawing views, GD&T,
-   surface finish, and weld symbols, and rigid groups and motion links. Done.
+   surface finish, and weld symbols, rigid groups and motion links, and the Smooth (G2)
+   constraint. Done.

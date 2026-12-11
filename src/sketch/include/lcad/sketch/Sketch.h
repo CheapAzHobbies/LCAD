@@ -74,13 +74,19 @@ enum class ConstraintKind {
     Vertical,      ///< line; or point, point
     Parallel,      ///< line, line
     Perpendicular, ///< line, line
-    Tangent,       ///< line and circle or arc, in either order; or two of circle and arc
-    Equal,         ///< line, line (same length); or two of circle and arc (same radius)
-    Concentric,    ///< two of circle and arc
-    Midpoint,      ///< point, line
-    Symmetric,     ///< point, point, line: mirror images of each other in the line
-    Collinear,     ///< line, line
-    Fix,           ///< point: stays where it was when the constraint was added
+    /// line and circle or arc, in either order; or two of circle and arc; or a spline and a
+    /// line, an arc, or a spline, where an end of one meets an end of the other
+    Tangent,
+    Equal,      ///< line, line (same length); or two of circle and arc (same radius)
+    Concentric, ///< two of circle and arc
+    Midpoint,   ///< point, line
+    Symmetric,  ///< point, point, line: mirror images of each other in the line
+    Collinear,  ///< line, line
+    Fix,        ///< point: stays where it was when the constraint was added
+    /// spline and line, arc, or spline, in either order: where an end of one meets an end of
+    /// the other, they go on in one direction and bend alike there (curvature continuity, G2).
+    /// Ends that no Coincident joins are held together too: the nearest two.
+    Smooth,
 
     // Dimensions. Each has a value.
     Distance,          ///< point, point
