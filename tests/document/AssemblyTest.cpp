@@ -1008,3 +1008,93 @@ TEST_CASE("A motion link moves one joint with another", "[document][assembly]") 
     CHECK(document.findJoint(pinion) != nullptr);
     CHECK_THAT(document.jointValuesNow(slider)[0], WithinAbs(9.0, 1e-12));
 }
+
+TEST_CASE("A contact set stops a joint where its components meet", "[document][assembly]") {
+    lcad::test::TempDir directory;
+    Document document;
+    // A block 10 high on a plate, sliding up toward a roof whose underside is at 40: they meet
+    // when it has gone 25.
+    const Part plate = makeBlock(document, "Plate", 100.0, 100.0, 5.0);
+    document.setOccurrenceGrounded(plate.occurrence, true);
+    const Part roof =
+        makeBlock(document, "Roof", 100.0, 100.0, 5.0, lcad::kernel::translation({0.0, 0.0, 40.0}));
+    document.setOccurrenceGrounded(roof.occurrence, true);
+    const Part block = makeBlock(document, "Block", 10.0, 10.0, 10.0, somewhereElse());
+    Joint joint;
+    joint.kind = JointKind::Slider;
+    joint.moving = faceOf(document, block, down);
+    joint.fixed = faceOf(document, plate, up);
+    const ObjectId slide = document.addJoint(joint);
+    REQUIRE(document.jointError(slide).empty());
+    const Joint slider = *document.findJoint(slide);
+
+    // Without a contact set, nothing stops it.
+    CHECK_FALSE(document.hasContactSets());
+    ContactStop stop = document.stopAtContact(slider, {0.0, 0.0, 0.0}, {50.0, 0.0, 0.0});
+    CHECK_FALSE(stop.stopped);
+    CHECK(stop.values[0] == 50.0);
+
+    const ObjectId set = document.addContactSet({block.occurrence, roof.occurrence});
+    REQUIRE(document.jointError(set).empty());
+    const Joint* found = document.findJoint(set);
+    REQUIRE(found != nullptr);
+    CHECK(found->kind == JointKind::ContactSet);
+    CHECK(found->name == "Contact Set 1");
+    CHECK(motionsOf(JointKind::ContactSet).empty());
+    CHECK_FALSE(joinsSides(JointKind::ContactSet));
+    CHECK(heldBy(*found) == std::vector<ObjectId>{block.occurrence, roof.occurrence});
+    CHECK(document.hasContactSets());
+    // It moves nothing.
+    CHECK_THAT(boundsOf(document, block).min.z, WithinAbs(5.0, tolerance));
+
+    // Up, it stops where the block meets the roof.
+    stop = document.stopAtContact(slider, {0.0, 0.0, 0.0}, {50.0, 0.0, 0.0});
+    CHECK(stop.stopped);
+    CHECK_THAT(stop.values[0], WithinAbs(25.0, 1e-3));
+    CHECK(stop.values[0] <= 25.0);
+    CHECK(stop.first == block.occurrence);
+    CHECK(stop.second == roof.occurrence);
+    // Short of it, or away from it, it goes all the way.
+    stop = document.stopAtContact(slider, {0.0, 0.0, 0.0}, {20.0, 0.0, 0.0});
+    CHECK_FALSE(stop.stopped);
+    CHECK(stop.values[0] == 20.0);
+    stop = document.stopAtContact(slider, {20.0, 0.0, 0.0}, {-3.0, 0.0, 0.0});
+    CHECK_FALSE(stop.stopped);
+    // Into the roof already, it is not held there.
+    stop = document.stopAtContact(slider, {30.0, 0.0, 0.0}, {32.0, 0.0, 0.0});
+    CHECK_FALSE(stop.stopped);
+
+    // Suppressed, it stops nothing.
+    Joint off = *document.findJoint(set);
+    off.suppressed = true;
+    document.changeJoint(set, off);
+    CHECK_FALSE(document.hasContactSets());
+    CHECK_FALSE(document.stopAtContact(slider, {0.0, 0.0, 0.0}, {50.0, 0.0, 0.0}).stopped);
+    document.undo();
+    CHECK(document.hasContactSets());
+
+    // Saved and opened, it stops as it did.
+    const auto path = directory.file("contact.lcad");
+    saveDocument(document, path);
+    {
+        LoadedDocument loaded = loadDocument(path);
+        CHECK(loaded.warnings.empty());
+        const Joint* back = loaded.document->findJoint(set);
+        REQUIRE(back != nullptr);
+        CHECK(*back == *document.findJoint(set));
+        CHECK(loaded.document->stopAtContact(slider, {0.0, 0.0, 0.0}, {50.0, 0.0, 0.0}).stopped);
+    }
+
+    // Deleting a component in it takes it with it.
+    document.removeOccurrence(roof.occurrence);
+    CHECK(document.findJoint(set) == nullptr);
+    document.undo();
+    CHECK(document.findJoint(set) != nullptr);
+
+    // Two at least, that the document has, each once.
+    CHECK_THROWS_AS(document.addContactSet({block.occurrence}), std::invalid_argument);
+    CHECK_THROWS_AS(document.addContactSet({block.occurrence, ObjectId{9999}}),
+                    std::invalid_argument);
+    CHECK_THROWS_AS(document.addContactSet({block.occurrence, block.occurrence}),
+                    std::invalid_argument);
+}

@@ -1174,6 +1174,12 @@ nlohmann::ordered_json writeJoint(const Joint& joint) {
                              {"placement", writePlacement(joint.memberPlacements[i])}});
         }
     }
+    if (joint.kind == JointKind::ContactSet) {
+        out["members"] = ordered_json::array();
+        for (const ObjectId id : joint.members) {
+            out["members"].push_back(ordered_json{{"occurrence", id.value}});
+        }
+    }
     if (joint.kind == JointKind::MotionLink) {
         out["driver"] = joint.driver.value;
         out["driverMotion"] = joint.driverMotion;
@@ -1223,7 +1229,7 @@ Joint readJoint(const json& entry, const std::filesystem::path& path) {
         }
     }
     joint.suppressed = boolMember(entry, "suppressed", where, path);
-    if (joint.kind == JointKind::RigidGroup) {
+    if (joint.kind == JointKind::RigidGroup || joint.kind == JointKind::ContactSet) {
         const json& members = member(entry, "members", where, path);
         if (!members.is_array()) {
             damaged(path, "\"members\" in " + where + " is not a list");
@@ -1233,7 +1239,10 @@ Joint readJoint(const json& entry, const std::filesystem::path& path) {
                 damaged(path, "a member of " + where + " is not an object");
             }
             joint.members.push_back(ObjectId{idMember(item, "occurrence", where, path)});
-            joint.memberPlacements.push_back(readPlacement(item, where, path));
+            // Only a rigid group says where each stands.
+            if (joint.kind == JointKind::RigidGroup) {
+                joint.memberPlacements.push_back(readPlacement(item, where, path));
+            }
         }
     }
     if (joint.kind == JointKind::MotionLink) {

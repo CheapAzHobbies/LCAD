@@ -374,6 +374,9 @@ private:
     void closeJointPanel();
     void acceptJoint();
     void updateJointPreview();
+    // The joint being edited, stopped where the components of a contact set meet on its way from
+    // where it is now. `why` is set to say so, when it stops.
+    [[nodiscard]] document::Joint stoppedAtContact(document::Joint joint, QString* why) const;
     void takeJointPick();
     void closeMovePanel();
     void updateMovePreview();
@@ -534,6 +537,9 @@ private:
     QTimer* m_animationTimer = nullptr;
     document::Joint m_animatedJoint;
     int m_animationStep = 0;
+    // Where the animated joint was shown last, which contact sets stop it moving on from.
+    std::array<double, 3> m_animationValues{};
+    bool m_animationStopped = false;
     std::unique_ptr<RecoveryStore> m_recovery;
     QTimer* m_autosaveTimer = nullptr;
     int m_nextRecoveryKey = 1;

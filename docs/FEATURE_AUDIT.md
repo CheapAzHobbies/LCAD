@@ -130,7 +130,7 @@ large project of its own. Both come after the gaps in mechanical modeling below.
 | Joints: rigid, revolute, slider, cylindrical, pin-slot, planar, ball; limits; animation | Have | |
 | Interference checking, materials, mass properties | Have | |
 | Linked parts from other documents | Have | |
-| Rigid groups, motion links, contact sets | Part | Since 2026-12-09: rigid groups, and motion links between joints with a ratio. No contact sets: parts pass through one another as joints move them. |
+| Rigid groups, motion links, contact sets | Have | Since 2026-12-09: rigid groups, and motion links between joints with a ratio. Since 2026-12-25: contact sets, which stop a joint where their parts meet, when it is edited or animated. |
 | Exploded views | Have | Since 2026-12-09: in the 3D view, and as drawing views; outward or along an axis. |
 
 ## 6. Measuring and inspection
@@ -207,4 +207,4 @@ large project of its own. Both come after the gaps in mechanical modeling below.
    sketch intersect, web, replace face, draft, curvature, and thickness analysis, folders in the
    timeline, configurations, exploded views, auxiliary and broken drawing views, GD&T,
    surface finish, and weld symbols, rigid groups and motion links, the Smooth (G2)
-   constraint, and an emboss wrapped onto a round face. Done.
+   constraint, an emboss wrapped onto a round face, and contact sets. Done.

@@ -234,6 +234,30 @@ void MainWindow::defineAssemblyCommands() {
     c.isEnabled = [this] { return !isSketching() && selectedOccurrences().size() >= 2; };
     m_commands->add(std::move(c));
 
+    c = make("assembly.contactSet", tr("&Contact Set"), assemble,
+             tr("Keep the selected components from passing through one another as joints move"));
+    c.iconName = QStringLiteral("contact-set");
+    c.aliases = {tr("collision"), tr("contact"), tr("stop at contact"), tr("touch")};
+    c.run = [this](bool) {
+        std::vector<document::ObjectId> occurrences;
+        for (const auto& path : selectedOccurrences()) {
+            occurrences.push_back(path.back());
+        }
+        try {
+            const document::ObjectId id = document()->addContactSet(occurrences);
+            const document::Joint* set = document()->findJoint(id);
+            statusBar()->showMessage(
+                tr("%1: joints stop where its %2 components meet.")
+                    .arg(QString::fromStdString(set != nullptr ? set->name : std::string{}))
+                    .arg(occurrences.size()),
+                6000);
+        } catch (const std::exception& error) {
+            QMessageBox::warning(this, tr("Contact Set"), QString::fromUtf8(error.what()));
+        }
+    };
+    c.isEnabled = [this] { return !isSketching() && selectedOccurrences().size() >= 2; };
+    m_commands->add(std::move(c));
+
     c = make("assembly.motionLink", tr("Motion &Link"), assemble,
              tr("Make one of the two selected joints move with the other"));
     c.iconName = QStringLiteral("motion-link");
@@ -739,11 +763,16 @@ void MainWindow::editMotionLink(document::ObjectId first, document::ObjectId sec
 }
 
 void MainWindow::startJoint(document::ObjectId joint) {
-    // A rigid group and a motion link are not placed on faces: they have their own ways.
+    // A rigid group, a motion link, and a contact set are not placed on faces: they have their
+    // own ways.
     if (const document::Joint* other = document()->findJoint(joint);
         other != nullptr && !document::joinsSides(other->kind)) {
         if (other->kind == document::JointKind::MotionLink) {
             editMotionLink(other->driver, other->driven, joint);
+        } else if (other->kind == document::JointKind::ContactSet) {
+            statusBar()->showMessage(tr("A contact set stops joints where its components meet. "
+                                        "To change which, delete it and make another."),
+                                     8000);
         } else {
             statusBar()->showMessage(tr("A rigid group holds its components as they are. To "
                                         "change which, delete it and make another."),
@@ -863,6 +892,11 @@ void MainWindow::updateJointPreview() {
     // Where the picked places are: arrows at each.
     std::vector<document::Instance> instances = document()->instances();
     if (m_jointPanel->hasSide(0) && m_jointPanel->hasSide(1)) {
+        QString stopped;
+        joint = stoppedAtContact(joint, &stopped);
+        if (!stopped.isEmpty()) {
+            statusBar()->showMessage(stopped, 6000);
+        }
         const document::JointTrial trial = document()->tryJoint(joint);
         instances = trial.instances;
         m_viewport->showInstances(trial.instances);
@@ -903,6 +937,27 @@ void MainWindow::updateJointPreview() {
     m_viewport->setFrameMarkers(frames);
 }
 
+document::Joint MainWindow::stoppedAtContact(document::Joint joint, QString* why) const {
+    // Only a joint the document has is somewhere to move on from.
+    const document::Joint* edited = document()->findJoint(m_editedJoint);
+    if (edited == nullptr || edited->kind != joint.kind || !document()->hasContactSets()) {
+        return joint;
+    }
+    joint.id = edited->id;
+    const document::ContactStop stop =
+        document()->stopAtContact(joint, edited->values, joint.values);
+    if (stop.stopped) {
+        joint.values = stop.values;
+        if (why != nullptr) {
+            *why = tr("%1 stops where %2 meets %3.")
+                       .arg(QString::fromStdString(edited->name),
+                            QString::fromStdString(document()->occurrenceName(stop.first)),
+                            QString::fromStdString(document()->occurrenceName(stop.second)));
+        }
+    }
+    return joint;
+}
+
 void MainWindow::acceptJoint() {
     if (m_jointPanel == nullptr || !m_jointPanel->hasSide(0) || !m_jointPanel->hasSide(1) ||
         !m_jointPanel->errorText().isEmpty()) {
@@ -912,6 +967,8 @@ void MainWindow::acceptJoint() {
     const document::ObjectId editing = m_editedJoint;
     const document::Joint* edited = document()->findJoint(editing);
     joint.component = edited != nullptr ? edited->component : activeComponent();
+    // Contact sets stop it where it would go into something.
+    joint = stoppedAtContact(joint, nullptr);
     try {
         if (edited != nullptr) {
             document()->changeJoint(editing, joint);
@@ -971,6 +1028,8 @@ void MainWindow::animateJoint(document::ObjectId id) {
     }
     m_animatedJoint = joint;
     m_animationStep = 0;
+    m_animationValues = joint.values;
+    m_animationStopped = false;
     if (m_animationTimer == nullptr) {
         m_animationTimer = new QTimer(this);
         m_animationTimer->setInterval(33);
@@ -1005,6 +1064,24 @@ void MainWindow::stepAnimation() {
             moved.values[i] = now + 20.0 * std::sin(2.0 * 3.14159265358979323846 * t);
         }
     }
+    // Contact sets hold it where their components meet, on its way from where it was last shown,
+    // until it moves back.
+    if (document()->hasContactSets()) {
+        const document::ContactStop stop =
+            document()->stopAtContact(moved, m_animationValues, moved.values);
+        if (stop.stopped) {
+            moved.values = stop.values;
+            if (!m_animationStopped) {
+                statusBar()->showMessage(
+                    tr("It stops where %1 meets %2.")
+                        .arg(QString::fromStdString(document()->occurrenceName(stop.first)),
+                             QString::fromStdString(document()->occurrenceName(stop.second))),
+                    6000);
+            }
+            m_animationStopped = true;
+        }
+    }
+    m_animationValues = moved.values;
     m_viewport->showInstances(document()->tryJoint(moved).instances);
     ++m_animationStep;
 }
@@ -1402,9 +1479,9 @@ void MainWindow::showAssemblyMenu(const QPoint& where) {
     } else if (!m_browser->selectedOccurrences().empty()) {
         for (const char* id :
              {"assembly.activate", "assembly.openLinked", "assembly.relink", "body.rename",
-              "assembly.move", "assembly.ground", "assembly.rigidGroup", "assembly.duplicate",
-              "assembly.copy", "body.hide", "body.show", "body.isolate", "assembly.suppress",
-              "inspect.physical"}) {
+              "assembly.move", "assembly.ground", "assembly.rigidGroup", "assembly.contactSet",
+              "assembly.duplicate", "assembly.copy", "body.hide", "body.show", "body.isolate",
+              "assembly.suppress", "inspect.physical"}) {
             add(id);
         }
     } else {

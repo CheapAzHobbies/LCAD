@@ -301,7 +301,7 @@ others one after another. A joint that cannot hold together with the others, bec
 parts are already placed, says so in the browser and in its properties, and leaves its part
 where it was.
 
-### Rigid groups and motion links
+### Rigid groups, motion links, and contact sets
 
 **Assemble > Rigid Group** holds the components selected in the browser (two or more, directly
 inside the same component) where they are against each other, as if they were one part. A joint
@@ -316,6 +316,13 @@ gear turns at -0.5. The driven joint moves on from where it already stands. Anim
 driver moves the driven joint with it. Double-click the link to change it. Deleting it, or
 either joint, leaves the driven joint where the link last put it. A joint is driven by one link
 at most, and links cannot go round in a circle.
+
+**Assemble > Contact Set** keeps the components selected in the browser (two or more, directly
+inside the same component) from passing through one another. A joint moving one of them stops
+where it meets another: when you change the joint's values in its properties (the status bar
+says where it stopped, and OK keeps it there), and when you animate it, which holds it there
+until it moves back. Parts of a set that already overlap do not stop each other. It is listed
+under **Joints**; untick it to let parts pass through again.
 
 ### Exploded view
 

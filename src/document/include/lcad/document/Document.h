@@ -581,6 +581,17 @@ public:
     /// that is driven already, or links that would go round in a circle.
     ObjectId addMotionLink(ObjectId driver, int driverMotion, ObjectId driven, int drivenMotion,
                            double ratio);
+    /// Keeps occurrences from passing through one another as joints move them, and returns the
+    /// contact set's id. They have to be directly inside one component, two at least. Throws
+    /// std::invalid_argument otherwise.
+    ObjectId addContactSet(const std::vector<ObjectId>& occurrences);
+    /// How far `joint` (one the document has, or one being set up) gets moving straight from
+    /// `from` to `to` before the components of a contact set that is not suppressed meet. Two
+    /// that overlap at `from` already do not stop it. Changes nothing.
+    [[nodiscard]] ContactStop stopAtContact(const Joint& joint, const std::array<double, 3>& from,
+                                            const std::array<double, 3>& to) const;
+    /// Whether a contact set that is not suppressed could stop a joint.
+    [[nodiscard]] bool hasContactSets() const;
     /// Where a joint is now along each way it moves: its own values, or for a joint a motion
     /// link drives, as the link moves it.
     [[nodiscard]] std::array<double, 3> jointValuesNow(ObjectId id) const;

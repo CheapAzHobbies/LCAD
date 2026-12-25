@@ -88,6 +88,9 @@ enum class JointKind {
     /// Not a joint between two sides, but one joint moving with another, as gears or a rack and
     /// pinion do: see Joint::driver.
     MotionLink,
+    /// Not a joint between two sides, but components that do not pass through one another as
+    /// joints move them: the motion stops where they meet. See Joint::members.
+    ContactSet,
 };
 
 [[nodiscard]] const char* toString(JointKind kind);
@@ -101,10 +104,11 @@ struct JointMotion {
 };
 
 /// The ways a joint of this kind moves, in the order of Joint::values. None for Rigid, and for a
-/// rigid group or a motion link.
+/// rigid group, a motion link, or a contact set.
 [[nodiscard]] std::vector<JointMotion> motionsOf(JointKind kind);
 
-/// Whether a joint of this kind holds two sides together: all but rigid groups and motion links.
+/// Whether a joint of this kind holds two sides together: all but rigid groups, motion links,
+/// and contact sets.
 [[nodiscard]] bool joinsSides(JointKind kind);
 
 /// How far a joint may move one way: the least and the most, where there are such limits.
@@ -139,8 +143,8 @@ struct JointSide {
 /// If the moving side cannot move (it is grounded, or another joint already holds it), the
 /// fixed side moves instead.
 ///
-/// A rigid group and a motion link are kept with the joints, and named, suppressed, and undone
-/// as they are, but have no sides: see `members` and `driver`.
+/// A rigid group, a motion link, and a contact set are kept with the joints, and named,
+/// suppressed, and undone as they are, but have no sides: see `members` and `driver`.
 struct Joint {
     ObjectId id;
     std::string name;
@@ -163,7 +167,9 @@ struct Joint {
     bool suppressed = false;
 
     /// For a rigid group: the occurrences it holds, directly inside its component, and where
-    /// each stands to the first, in the first one's coordinates, as when they were grouped.
+    /// each stands to the first, in the first one's coordinates, as when they were grouped. For
+    /// a contact set: the occurrences, directly inside its component, that stop one another, and
+    /// no placements.
     std::vector<ObjectId> members;
     std::vector<kernel::Placement> memberPlacements;
 
@@ -190,13 +196,13 @@ struct Joint {
             }
             return true;
         };
-        return a.id == b.id && a.name == b.name && a.kind == b.kind &&
-               a.component == b.component && a.moving == b.moving && a.fixed == b.fixed &&
-               a.offset == b.offset && a.angle == b.angle && a.flipped == b.flipped &&
-               a.values == b.values && a.limits == b.limits && a.suppressed == b.suppressed &&
-               a.members == b.members && samePlacements(a.memberPlacements, b.memberPlacements) &&
-               a.driver == b.driver && a.driverMotion == b.driverMotion &&
-               a.driven == b.driven && a.drivenMotion == b.drivenMotion && a.ratio == b.ratio;
+        return a.id == b.id && a.name == b.name && a.kind == b.kind && a.component == b.component &&
+               a.moving == b.moving && a.fixed == b.fixed && a.offset == b.offset &&
+               a.angle == b.angle && a.flipped == b.flipped && a.values == b.values &&
+               a.limits == b.limits && a.suppressed == b.suppressed && a.members == b.members &&
+               samePlacements(a.memberPlacements, b.memberPlacements) && a.driver == b.driver &&
+               a.driverMotion == b.driverMotion && a.driven == b.driven &&
+               a.drivenMotion == b.drivenMotion && a.ratio == b.ratio;
     }
 };
 
@@ -215,6 +221,17 @@ struct Instance {
     kernel::Placement placement;
     /// Whether it and every occurrence it is inside are shown.
     bool visible = true;
+};
+
+/// How far a joint gets on its way from one set of values to another before contact sets stop
+/// it: two of a set's components would pass into each other beyond `values`.
+struct ContactStop {
+    /// As far as it gets: where it was going, if nothing stops it.
+    std::array<double, 3> values{};
+    bool stopped = false;
+    /// The two components that meet, when it stops.
+    ObjectId first;
+    ObjectId second;
 };
 
 /// What a body is made of, for its mass.

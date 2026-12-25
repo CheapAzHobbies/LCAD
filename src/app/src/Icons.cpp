@@ -1157,6 +1157,19 @@ const QHash<QString, Drawing>& drawings() {
              i.fill({{6.5, 11}, {17.5, 11}, {12, 14}});
              i.poly({{6.5, 11}, {17.5, 11}, {12, 14}});
          }},
+        {QStringLiteral("contact-set"),
+         [](const Ink& i) {
+             // Two parts come together and stop: where they meet is marked.
+             i.poly({{2.5, 6}, {10.5, 6}, {10.5, 18}, {2.5, 18}});
+             i.poly({{13.5, 6}, {21.5, 6}, {21.5, 18}, {13.5, 18}});
+             i.fill({{10.5, 9}, {13.5, 9}, {13.5, 15}, {10.5, 15}});
+             i.line(5, 12, 8.5, 12);
+             i.line(7, 10.5, 8.5, 12);
+             i.line(7, 13.5, 8.5, 12);
+             i.line(19, 12, 15.5, 12);
+             i.line(17, 10.5, 15.5, 12);
+             i.line(17, 13.5, 15.5, 12);
+         }},
         {QStringLiteral("motion-link"),
          [](const Ink& i) {
              // Two gears that mesh: one turns the other.

@@ -8,6 +8,7 @@
 #include "Rebuild.h"
 
 #include <lcad/kernel/Error.h>
+#include <lcad/kernel/Measure.h>
 #include <lcad/kernel/Modeling.h>
 #include <lcad/kernel/SubShapes.h>
 
@@ -83,6 +84,7 @@ kernel::Placement linkOf(const Joint& joint, const std::array<double, 3>& values
         break;
     case JointKind::RigidGroup:
     case JointKind::MotionLink:
+    case JointKind::ContactSet:
         break;
     }
     if (!joint.flipped) {
@@ -211,9 +213,13 @@ void solveComponent(const Document& document, ObjectId component, const std::vec
         if (joint.kind == JointKind::RigidGroup) {
             // Each member is held to the first where it was when they were grouped.
             for (std::size_t i = 1; i < joint.members.size(); ++i) {
-                pending.push_back({&joint, joint.members[i], joint.members.front(), {}, {},
-                                   kernel::inverse(joint.memberPlacements.front()) *
-                                       joint.memberPlacements[i]});
+                pending.push_back(
+                    {&joint,
+                     joint.members[i],
+                     joint.members.front(),
+                     {},
+                     {},
+                     kernel::inverse(joint.memberPlacements.front()) * joint.memberPlacements[i]});
             }
             continue;
         }
@@ -310,8 +316,8 @@ std::vector<Joint> linked(std::vector<Joint> joints) {
         index[joints[i].id] = i;
     }
     for (const Joint& link : joints) {
-        if (link.kind == JointKind::MotionLink && !link.suppressed &&
-            index.contains(link.driver) && index.contains(link.driven)) {
+        if (link.kind == JointKind::MotionLink && !link.suppressed && index.contains(link.driver) &&
+            index.contains(link.driven)) {
             drivenBy[link.driven] = &link;
         }
     }
@@ -412,11 +418,13 @@ ObjectId constructionNamed(const std::string& reference) {
 } // namespace
 
 bool joinsSides(JointKind kind) {
-    return kind != JointKind::RigidGroup && kind != JointKind::MotionLink;
+    return kind != JointKind::RigidGroup && kind != JointKind::MotionLink &&
+           kind != JointKind::ContactSet;
 }
 
 std::vector<ObjectId> heldBy(const Joint& joint) {
-    if (joint.kind == JointKind::RigidGroup) {
+    // A contact set holds nothing in place, but it is of its members, and goes with them.
+    if (joint.kind == JointKind::RigidGroup || joint.kind == JointKind::ContactSet) {
         return joint.members;
     }
     std::vector<ObjectId> held;
@@ -451,6 +459,8 @@ const char* toString(JointKind kind) {
         return "Rigid Group";
     case JointKind::MotionLink:
         return "Motion Link";
+    case JointKind::ContactSet:
+        return "Contact Set";
     }
     return "Rigid";
 }
@@ -459,7 +469,7 @@ std::optional<JointKind> jointKindFromString(const std::string& name) {
     for (const JointKind kind :
          {JointKind::Rigid, JointKind::Revolute, JointKind::Slider, JointKind::Cylindrical,
           JointKind::PinSlot, JointKind::Planar, JointKind::Ball, JointKind::RigidGroup,
-          JointKind::MotionLink}) {
+          JointKind::MotionLink, JointKind::ContactSet}) {
         if (name == toString(kind)) {
             return kind;
         }
@@ -485,6 +495,7 @@ std::vector<JointMotion> motionsOf(JointKind kind) {
         return {{"Pitch", true}, {"Yaw", true}, {"Roll", true}};
     case JointKind::RigidGroup:
     case JointKind::MotionLink:
+    case JointKind::ContactSet:
         return {};
     }
     return {};
@@ -898,6 +909,21 @@ std::string Document::jointProblem(const Joint& joint) const {
             }
             if (!kernel::isRigid(joint.memberPlacements[i])) {
                 return "where a component of the rigid group stands does not only turn and move";
+            }
+        }
+    }
+    if (joint.kind == JointKind::ContactSet) {
+        if (joint.members.size() < 2 || !joint.memberPlacements.empty()) {
+            return "a contact set has two components at least";
+        }
+        for (const ObjectId id : joint.members) {
+            const Occurrence* member = findOccurrence(id);
+            if (member == nullptr || member->parent != joint.component) {
+                return "a component of the contact set is not directly in the component it is "
+                       "part of";
+            }
+            if (std::count(joint.members.begin(), joint.members.end(), id) > 1) {
+                return "a component is in the contact set twice";
             }
         }
     }
@@ -1905,6 +1931,180 @@ ObjectId Document::addMotionLink(ObjectId driver, int driverMotion, ObjectId dri
     link.drivenMotion = drivenMotion;
     link.ratio = ratio;
     return addJoint(std::move(link));
+}
+
+ObjectId Document::addContactSet(const std::vector<ObjectId>& occurrences) {
+    if (occurrences.size() < 2) {
+        throw std::invalid_argument("addContactSet: a contact set has two components at least");
+    }
+    Joint set;
+    set.kind = JointKind::ContactSet;
+    for (const ObjectId id : occurrences) {
+        const Occurrence* occurrence = findOccurrence(id);
+        if (occurrence == nullptr) {
+            throw std::invalid_argument("addContactSet: there is no occurrence with id " +
+                                        std::to_string(id.value));
+        }
+        if (id == occurrences.front()) {
+            set.component = occurrence->parent;
+        }
+        set.members.push_back(id);
+    }
+    return addJoint(std::move(set));
+}
+
+bool Document::hasContactSets() const {
+    return std::any_of(m_joints.begin(), m_joints.end(), [this](const Joint& joint) {
+        return joint.kind == JointKind::ContactSet && !joint.suppressed &&
+               jointProblem(joint).empty();
+    });
+}
+
+ContactStop Document::stopAtContact(const Joint& joint, const std::array<double, 3>& from,
+                                    const std::array<double, 3>& to) const {
+    ContactStop stop;
+    stop.values = to;
+    std::vector<const Joint*> sets;
+    for (const Joint& set : m_joints) {
+        if (set.kind == JointKind::ContactSet && !set.suppressed && jointProblem(set).empty()) {
+            sets.push_back(&set);
+        }
+    }
+    const std::vector<JointMotion> motions = motionsOf(joint.kind);
+    if (sets.empty() || motions.empty() || from == to) {
+        return stop;
+    }
+    // The joints as they are, with this one among them, as tryJoint() has them.
+    std::vector<Joint> joints = m_joints;
+    Joint moved = joint;
+    if (!moved.id.isValid()) {
+        moved.id = ObjectId{m_nextId};
+    }
+    auto same = std::find_if(joints.begin(), joints.end(),
+                             [&moved](const Joint& j) { return j.id == moved.id; });
+    if (same == joints.end()) {
+        joints.push_back(moved);
+        same = joints.end() - 1;
+    }
+    const std::size_t index = static_cast<std::size_t>(same - joints.begin());
+    joints[index] = moved;
+
+    // Two members of a contact set, in one copy of the component the set is part of.
+    struct Touch {
+        std::vector<ObjectId> where;
+        ObjectId first;
+        ObjectId second;
+        bool operator==(const Touch&) const = default;
+    };
+    // The bodies of a member, where `instances` puts them, in the copy of its component that
+    // `where` leads to.
+    const auto bodiesOf = [this](const std::vector<Instance>& instances,
+                                 const std::vector<ObjectId>& where, ObjectId member) {
+        std::vector<kernel::Shape> shapes;
+        for (const Instance& instance : instances) {
+            if (instance.path.size() <= where.size() ||
+                !std::equal(where.begin(), where.end(), instance.path.begin()) ||
+                instance.path[where.size()] != member) {
+                continue;
+            }
+            for (const Body& body : m_bodies) {
+                if (body.component == instance.component && !body.shape.isNull()) {
+                    shapes.push_back(kernel::placed(body.shape, instance.placement));
+                }
+            }
+        }
+        return shapes;
+    };
+    const auto overlaps = [](const std::vector<kernel::Shape>& a,
+                             const std::vector<kernel::Shape>& b) {
+        for (const kernel::Shape& one : a) {
+            for (const kernel::Shape& other : b) {
+                try {
+                    if (kernel::overlapOf(one, other).has_value()) {
+                        return true;
+                    }
+                } catch (const kernel::Error&) {
+                    // What cannot be worked out does not stop it.
+                }
+            }
+        }
+        return false;
+    };
+    // Every pair of members that overlap with the joint at `values`, or with `ignore` given,
+    // the first that does and is not in it.
+    const auto touching = [&](const std::array<double, 3>& values,
+                              const std::vector<Touch>* ignore) {
+        joints[index].values = values;
+        const std::vector<Instance> instances = instancesOf(*this, solve(*this, joints).placements);
+        std::vector<Touch> found;
+        for (const Joint* set : sets) {
+            for (const Instance& copy : instances) {
+                const bool ofSet =
+                    set->component.isValid() ? copy.component == set->component : copy.path.empty();
+                if (!ofSet) {
+                    continue;
+                }
+                for (std::size_t i = 0; i < set->members.size(); ++i) {
+                    const auto first = bodiesOf(instances, copy.path, set->members[i]);
+                    for (std::size_t j = i + 1; j < set->members.size(); ++j) {
+                        const Touch pair{copy.path, set->members[i], set->members[j]};
+                        if (ignore != nullptr &&
+                            std::find(ignore->begin(), ignore->end(), pair) != ignore->end()) {
+                            continue;
+                        }
+                        if (overlaps(first, bodiesOf(instances, copy.path, set->members[j]))) {
+                            found.push_back(pair);
+                            if (ignore != nullptr) {
+                                return found;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return found;
+    };
+    const auto at = [&](double t) {
+        std::array<double, 3> values = from;
+        for (std::size_t i = 0; i < motions.size(); ++i) {
+            values[i] = from[i] + (to[i] - from[i]) * t;
+        }
+        return values;
+    };
+
+    // Small steps, so that nothing thin is passed through between two of them: two degrees of a
+    // turn or a millimeter of a slide at most, up to a limit of steps.
+    double longest = 0.0;
+    for (std::size_t i = 0; i < motions.size(); ++i) {
+        longest = std::max(longest, std::abs(to[i] - from[i]) / (motions[i].turns ? 2.0 : 1.0));
+    }
+    const int steps = std::clamp(static_cast<int>(std::ceil(longest)), 1, 90);
+    const std::vector<Touch> already = touching(from, nullptr);
+    for (int step = 1; step <= steps; ++step) {
+        std::vector<Touch> met = touching(at(static_cast<double>(step) / steps), &already);
+        if (met.empty()) {
+            continue;
+        }
+        // Between the last step that was clear and this one: halved until it is close.
+        double clear = static_cast<double>(step - 1) / steps;
+        double blocked = static_cast<double>(step) / steps;
+        for (int halving = 0; halving < 12; ++halving) {
+            const double middle = (clear + blocked) / 2.0;
+            std::vector<Touch> there = touching(at(middle), &already);
+            if (there.empty()) {
+                clear = middle;
+            } else {
+                blocked = middle;
+                met = std::move(there);
+            }
+        }
+        stop.values = at(clear);
+        stop.stopped = true;
+        stop.first = met.front().first;
+        stop.second = met.front().second;
+        return stop;
+    }
+    return stop;
 }
 
 std::array<double, 3> Document::jointValuesNow(ObjectId id) const {

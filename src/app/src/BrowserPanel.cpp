@@ -468,6 +468,7 @@ QTreeWidgetItem* BrowserPanel::makeJointItem(const document::Joint& joint) {
     item->setIcon(
         0, icon(joint.kind == document::JointKind::RigidGroup   ? QStringLiteral("rigid-group")
                 : joint.kind == document::JointKind::MotionLink ? QStringLiteral("motion-link")
+                : joint.kind == document::JointKind::ContactSet ? QStringLiteral("contact-set")
                                                                 : QStringLiteral("joint")));
     item->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsEditable |
                    Qt::ItemIsUserCheckable);
@@ -490,6 +491,13 @@ QTreeWidgetItem* BrowserPanel::makeJointItem(const document::Joint& joint) {
         }
         tip = tr("A rigid group holding %1 where they are against each other. Clear to suppress "
                  "it.")
+                  .arg(names.join(QStringLiteral(", ")));
+    } else if (joint.kind == document::JointKind::ContactSet) {
+        QStringList names;
+        for (const document::ObjectId member : joint.members) {
+            names << QString::fromStdString(m_document->occurrenceName(member));
+        }
+        tip = tr("A contact set: joints stop where %1 meet. Clear to suppress it.")
                   .arg(names.join(QStringLiteral(", ")));
     } else if (joint.kind == document::JointKind::MotionLink) {
         tip = tr("A motion link: %1 moves %2, %3 times as far. Clear to suppress it; double-click "

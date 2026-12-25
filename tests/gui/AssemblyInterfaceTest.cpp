@@ -39,6 +39,7 @@
 #include <QRegularExpression>
 #include <QSettings>
 #include <QSlider>
+#include <QStatusBar>
 #include <QTableWidget>
 #include <QTemporaryDir>
 #include <QTest>
@@ -146,6 +147,7 @@ private slots:
     void unsavedWorkSurvivesACrash();
     void thePullArrowIsDraggedAndTyped();
     void rigidGroupsAndMotionLinksAreMadeFromTheBrowser();
+    void contactSetsStopJointsWherePartsMeet();
 
 private:
     static QAction* action(const MainWindow& window, const char* id) {
@@ -774,3 +776,88 @@ void AssemblyInterfaceTest::rigidGroupsAndMotionLinksAreMadeFromTheBrowser() {
 }
 
 #include "AssemblyInterfaceTest.moc"
+
+void AssemblyInterfaceTest::contactSetsStopJointsWherePartsMeet() {
+    MainWindow window;
+    show(window);
+    lcad::document::Document* document = window.document();
+    // A block 10 high on a plate slides up toward a roof whose underside is at 40.
+    const Part plate = makePart(*document, "Plate", 100.0, 100.0, 5.0);
+    document->setOccurrenceGrounded(plate.occurrence, true);
+    const Part roof =
+        makePart(*document, "Roof", 100.0, 100.0, 5.0, lcad::kernel::translation({0.0, 0.0, 40.0}));
+    document->setOccurrenceGrounded(roof.occurrence, true);
+    const Part block =
+        makePart(*document, "Block", 10.0, 10.0, 10.0, lcad::kernel::translation({0.0, 0.0, 70.0}));
+    const auto faceSide = [&](const Part& part, double z) {
+        lcad::document::JointSide side;
+        side.path = {part.occurrence};
+        side.kind = lcad::document::JointSide::Kind::Face;
+        side.body = part.body;
+        side.name = document->findBody(part.body)
+                        ->faceNames[static_cast<std::size_t>(faceFacing(*document, part.body, z))];
+        return side;
+    };
+    lcad::document::Joint joint;
+    joint.kind = lcad::document::JointKind::Slider;
+    joint.moving = faceSide(block, -1.0);
+    joint.fixed = faceSide(plate, 1.0);
+    const ObjectId slide = document->addJoint(joint);
+    QVERIFY(document->jointError(slide).empty());
+    QVERIFY(nearly(boundsOf(*document, block).min.z, 5.0));
+
+    // The block and the roof selected become a contact set.
+    window.browser()->setAssemblySelection({{block.occurrence}, {roof.occurrence}}, {});
+    emit window.browser()->bodySelectionChanged();
+    QVERIFY(action(window, "assembly.contactSet")->isEnabled());
+    QVERIFY(trigger(window, "assembly.contactSet"));
+    const lcad::document::Joint set = document->joints().back();
+    QCOMPARE(set.kind, lcad::document::JointKind::ContactSet);
+    QCOMPARE(set.members.size(), std::size_t{2});
+    QVERIFY(document->jointError(set.id).empty());
+    QTreeWidgetItem* listed = window.browser()->jointItem(set.id);
+    QVERIFY(listed != nullptr);
+    QVERIFY(listed->toolTip(0).contains(QStringLiteral("contact set")));
+    QVERIFY(listed->toolTip(0).contains(QStringLiteral("Roof:1")));
+    // Activated, it says what it is rather than opening the joint panel.
+    emit window.browser()->jointActivated(set.id);
+    QVERIFY(window.jointPanel() == nullptr);
+
+    // The slider, edited to go 50 up, stops where the block meets the roof: 25 up.
+    emit window.browser()->jointActivated(slide);
+    lcad::app::JointPanel* panel = window.jointPanel();
+    QVERIFY(panel != nullptr);
+    auto* value = panel->findChild<QDoubleSpinBox*>(QStringLiteral("jointValue0"));
+    QVERIFY(value != nullptr && value->isVisible());
+    value->setValue(50.0);
+    QVERIFY(window.statusBar()->currentMessage().contains(QStringLiteral("meets")));
+    render(window);
+    keep(window, "contact-set-stop");
+    QTest::mouseClick(okButton(panel), Qt::LeftButton);
+    QVERIFY(window.jointPanel() == nullptr);
+    QVERIFY(nearly(document->findJoint(slide)->values[0], 25.0, 1e-3));
+    QVERIFY(nearly(boundsOf(*document, block).max.z, 40.0, 1e-3));
+
+    // In motion, it is held at the roof, and says so.
+    window.browser()->setAssemblySelection({}, {slide});
+    emit window.browser()->bodySelectionChanged();
+    window.statusBar()->clearMessage();
+    QVERIFY(trigger(window, "assembly.animate"));
+    QVERIFY(window.isAnimating());
+    QTRY_VERIFY_WITH_TIMEOUT(
+        window.statusBar()->currentMessage().contains(QStringLiteral("stops where")), 6000);
+    QVERIFY(window.statusBar()->currentMessage().contains(QStringLiteral("Block:1")));
+    QTRY_VERIFY_WITH_TIMEOUT(!window.isAnimating(), 10000);
+    QVERIFY(nearly(document->findJoint(slide)->values[0], 25.0, 1e-3));
+
+    // Suppressed, it lets the block go on into the roof.
+    lcad::document::Joint off = *document->findJoint(set.id);
+    off.suppressed = true;
+    document->changeJoint(set.id, off);
+    emit window.browser()->jointActivated(slide);
+    panel = window.jointPanel();
+    QVERIFY(panel != nullptr);
+    panel->findChild<QDoubleSpinBox*>(QStringLiteral("jointValue0"))->setValue(30.0);
+    QTest::mouseClick(okButton(panel), Qt::LeftButton);
+    QVERIFY(nearly(document->findJoint(slide)->values[0], 30.0));
+}

@@ -2398,7 +2398,7 @@ void MainWindow::createTopBar() {
     assembleMenu->addSeparator();
     assembleMenu->addActions({action("assembly.joint"), action("assembly.editJoint"),
                               action("assembly.animate"), action("assembly.rigidGroup"),
-                              action("assembly.motionLink")});
+                              action("assembly.motionLink"), action("assembly.contactSet")});
     assembleMenu->addSeparator();
     assembleMenu->addActions({action("assembly.move"), action("assembly.ground"),
                               action("assembly.duplicate"), action("assembly.copy"),
@@ -2698,7 +2698,8 @@ void MainWindow::createToolbar() {
     // New Component and Joint lead the list, for when the window is too narrow for their own
     // buttons.
     assemblyMenu->addActions({action("assembly.newComponent"), action("assembly.joint"),
-                              action("assembly.rigidGroup"), action("assembly.motionLink")});
+                              action("assembly.rigidGroup"), action("assembly.motionLink"),
+                              action("assembly.contactSet")});
     assemblyMenu->addSeparator();
     assemblyMenu->addActions({action("assembly.insert"), action("assembly.makeComponent"),
                               action("assembly.move"), action("assembly.ground")});

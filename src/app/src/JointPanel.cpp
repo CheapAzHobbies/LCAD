@@ -46,6 +46,8 @@ QString jointKindName(document::JointKind kind) {
         return JointPanel::tr("Rigid group");
     case document::JointKind::MotionLink:
         return JointPanel::tr("Motion link");
+    case document::JointKind::ContactSet:
+        return JointPanel::tr("Contact set");
     }
     return {};
 }
