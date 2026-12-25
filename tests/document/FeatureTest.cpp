@@ -1898,6 +1898,56 @@ TEST_CASE("Edge flanges bend a sheet's edges up, and follow its sketch", "[docum
     CHECK_THAT(document.featureError(flanged), ContainsSubstring("angle"));
 }
 
+TEST_CASE("An open profile pulled and thickened is a sheet that lays out flat",
+          "[document][feature]") {
+    Document document;
+    // A bracket's profile, open, with its bend drawn as an arc of radius 3: 40 along, up 27.
+    const ObjectId profile = document.addSketch("Profile", lcad::kernel::planeXZ());
+    lcad::sketch::Sketch line;
+    line.addLine({0.0, 0.0}, {40.0, 0.0});
+    line.addArc({40.0, 3.0}, {40.0, 0.0}, {43.0, 3.0});
+    line.addLine({43.0, 3.0}, {43.0, 30.0});
+    document.setSketchGeometry(profile, line, "Profile");
+    Feature surface;
+    surface.kind = FeatureKind::SurfacePull;
+    surface.sketch = profile;
+    surface.distance = 20.0;
+    const ObjectId sheet = document.findFeature(document.addFeature(surface))->body;
+    Feature thick;
+    thick.kind = FeatureKind::Thicken;
+    thick.body = sheet;
+    thick.size = 2.0;
+    REQUIRE(document.featureError(document.addFeature(thick)).empty());
+
+    std::string under;
+    const lcad::kernel::NamedShape named = document.namedBody(sheet);
+    for (std::size_t i = 0; i < named.faceNames.size(); ++i) {
+        const auto plane = lcad::kernel::planeOfFace(
+            lcad::kernel::subShape(named.shape, lcad::kernel::SubShapeKind::Face, int(i)));
+        if (plane && plane->normal.z < -0.999) {
+            under = named.faceNames[i];
+        }
+    }
+    REQUIRE_FALSE(under.empty());
+    const int face = lcad::kernel::findFace(named, under);
+    const lcad::kernel::SheetFacts facts = lcad::kernel::sheetFacts(named, face);
+    CHECK_THAT(facts.thickness, WithinAbs(2.0, 1e-6));
+    CHECK(facts.bends == 1);
+    // Thickened to one side or the other, the bend is 3 or 1 inside.
+    CHECK((std::abs(facts.innerRadius - 3.0) < 1e-6 || std::abs(facts.innerRadius - 1.0) < 1e-6));
+
+    Feature flat;
+    flat.kind = FeatureKind::FlatPattern;
+    flat.tools = {sheet};
+    flat.faces = {under};
+    flat.size = 0.44;
+    const ObjectId pattern = document.addFeature(flat);
+    REQUIRE(document.featureError(pattern).empty());
+    const double length = 40.0 + 27.0 + pi / 2.0 * (facts.innerRadius + 0.44 * 2.0);
+    CHECK_THAT(lcad::kernel::volume(document.findBody(document.findFeature(pattern)->body)->shape),
+               WithinRel(length * 20.0 * 2.0, 1e-6));
+}
+
 TEST_CASE("Parameters drive sketch dimensions and feature values", "[document][feature]") {
     Bracket made;
     drawOutline(made, 60.0, 40.0);

@@ -155,8 +155,10 @@ made from.
 
 Model a bent sheet as any solid of even thickness, with round bends between its flat faces:
 start from a plate, pulled from a sketch, and bend its edges up with **Edge Flange**; or pull
-the profile of a bracket, with an arc at each bend (inside and outside, the thickness apart);
-or thicken a surface.
+the profile of a bracket, with an arc at each bend (inside and outside, the thickness apart).
+For a sheet bent along a profile in one go, draw the profile as an open line with an arc at
+each bend (the sketch's **Fillet** rounds a corner), make it a surface with **Surface Pull**,
+and **Thicken** it to the sheet's thickness.
 
 **Create > Sheet Metal > Edge Flange** bends a sheet up along the straight edges you click,
 where its face meets the edge face across its thickness: round a **Bend radius** inside the
