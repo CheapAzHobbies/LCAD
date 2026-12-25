@@ -282,6 +282,11 @@ struct Feature {
     /// sunk into it for a negative distance. The sketch's plane is parallel to its axis.
     bool wrap = false;
 
+    // Flat pattern
+    /// Whether the face laid flat is divided across the middle of each bend, to show where to bend
+    /// it.
+    bool bendLines = false;
+
     // Revolve
 
     /// The line of the sketch to turn about.

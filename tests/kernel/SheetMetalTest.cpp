@@ -110,6 +110,21 @@ TEST_CASE("A bent sheet is laid out flat, its bends their neutral length", "[ker
         CHECK(name.rfind("2/flat/", 0) == 0);
     }
 
+    // With a line across the middle of the bend, on the face laid flat.
+    const NamedShape lined = unfold(l, bottom, 0.44, "2", true);
+    REQUIRE(isValid(lined.shape));
+    CHECK(countTopology(lined.shape).faces == 7);
+    CHECK_THAT(volume(lined.shape), WithinAbs(length * 40.0, 1e-3));
+    const double middle = 40.0 + pi / 4.0 * (3.0 + 0.44 * 2.0);
+    bool marked = false;
+    for (int i = 0; i < subShapeCount(lined.shape, SubShapeKind::Edge); ++i) {
+        const auto edge = boundingBox(subShape(lined.shape, SubShapeKind::Edge, i));
+        marked = marked ||
+                 (std::abs(edge->min.x - middle) < 1e-6 && std::abs(edge->max.x - middle) < 1e-6 &&
+                  std::abs(edge->max.z) < 1e-6 && edge->max.y - edge->min.y > 19.9);
+    }
+    CHECK(marked);
+
     // From the inside of the bend, the same length; another K factor, another.
     const int top = flatFace(l, {0, 0, 1}, {10, -10, 2});
     REQUIRE(top >= 0);
@@ -262,9 +277,23 @@ TEST_CASE("A sheet's edges take flanges, which lay out flat again", "[kernel][sh
     REQUIRE(isValid(sharp.shape));
     CHECK_THAT(volume(sharp.shape), WithinAbs(1600.0 + pi * 4.0 / 4.0 * 20.0 + 800.0, 1e-3));
 
+    // Folded right back over itself: a hem, which lays out flat too.
+    const NamedShape hem = edgeFlanges(plate, {right}, 20.0, pi, 1.0, false, "2");
+    REQUIRE(isValid(hem.shape));
+    CHECK_THAT(volume(hem.shape), WithinAbs(1600.0 + pi / 2.0 * (9.0 - 1.0) * 20.0 + 800.0, 1e-3));
+    box = boundingBox(hem.shape);
+    CHECK_THAT(box->max.x, WithinAbs(43.0, 1e-6));
+    CHECK_THAT(box->max.z, WithinAbs(6.0, 1e-6));
+    const int hemUnder = flatFace(hem, {0, 0, -1}, {10, 10, 0});
+    REQUIRE(hemUnder >= 0);
+    CHECK_THAT(boundingBox(unfold(hem, hemUnder, 0.44, "3").shape)->max.x,
+               WithinAbs(60.0 + pi * (1.0 + 0.44 * 2.0), 1e-4));
+    CHECK_THROWS_AS(edgeFlanges(plate, {right}, 20.0, pi, 0.0, false, "2"), std::invalid_argument);
+
     CHECK_THROWS_AS(edgeFlanges(plate, {right}, 0.0, pi / 2.0, 3.0, false, "2"),
                     std::invalid_argument);
-    CHECK_THROWS_AS(edgeFlanges(plate, {right}, 20.0, pi, 3.0, false, "2"), std::invalid_argument);
+    CHECK_THROWS_AS(edgeFlanges(plate, {right}, 20.0, pi * 1.01, 3.0, false, "2"),
+                    std::invalid_argument);
     CHECK_THROWS_AS(edgeFlanges(plate, {right}, 20.0, pi / 2.0, -1.0, false, "2"),
                     std::invalid_argument);
     CHECK_THROWS_AS(edgeFlanges(plate, {}, 20.0, pi / 2.0, 3.0, false, "2"), std::invalid_argument);

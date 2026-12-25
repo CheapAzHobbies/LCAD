@@ -326,20 +326,23 @@ struct SheetFacts {
 /// faces past it following, until the side of the sheet that `face` is on lies in that face's
 /// plane. A bend takes the length of its neutral layer: its angle times its inside radius plus
 /// `kFactor` (0 to 1) times the thickness. The result is a solid of that thickness, its faces
-/// named `tag`/flat/... in the order of where they are. Throws std::invalid_argument for a K
-/// factor outside 0 to 1, and kernel::Error if the face is not flat, the sheet's thickness cannot
-/// be found, or a face that goes on smoothly from it is neither flat nor a bend.
+/// named `tag`/flat/... in the order of where they are. With `bendLines`, the face laid flat is
+/// divided across the middle of each bend, which shows where to bend it. Throws
+/// std::invalid_argument for a K factor outside 0 to 1, and kernel::Error if the face is not flat,
+/// the sheet's thickness cannot be found, or a face that goes on smoothly from it is neither flat
+/// nor a bend.
 [[nodiscard]] NamedShape unfold(const NamedShape& sheet, int face, double kFactor,
-                                const std::string& tag);
+                                const std::string& tag, bool bendLines = false);
 
 /// Flanges along straight edges of a sheet. Each of `edges` (as subShape() numbers them) is where
 /// a flat face of the sheet meets the flat face square to it across its thickness. There the sheet
-/// bends by `angle` radians (more than 0, less than pi) toward the side the flat face faces, or the
-/// other side if `flip`, round an inside radius of `radius` (0 or more), and goes on `length` past
-/// the bend, all along the edge. The flanges are joined to the sheet; its faces keep their names,
-/// and those of the flange on the nth edge are named `tag`/flange/<n>/... in the order of where
-/// they are. Throws std::invalid_argument for a length, angle, or radius out of range, and
-/// kernel::Error for an edge that is not straight between two flat faces square to each other.
+/// bends by `angle` radians (more than 0, up to pi for a hem folded right back) toward the side the
+/// flat face faces, or the other side if `flip`, round an inside radius of `radius` (0 or more;
+/// more for a hem), and goes on `length` past the bend, all along the edge. The flanges are joined
+/// to the sheet; its faces keep their names, and those of the flange on the nth edge are named
+/// `tag`/flange/<n>/... in the order of where they are. Throws std::invalid_argument for a length,
+/// angle, or radius out of range, and kernel::Error for an edge that is not straight between two
+/// flat faces square to each other.
 [[nodiscard]] NamedShape edgeFlanges(const NamedShape& sheet, const std::vector<int>& edges,
                                      double length, double angle, double radius, bool flip,
                                      const std::string& tag);

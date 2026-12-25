@@ -9,6 +9,7 @@
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepAdaptor_Surface.hxx>
 #include <BRepAlgoAPI_Fuse.hxx>
+#include <BRepAlgoAPI_Splitter.hxx>
 #include <BRepBuilderAPI_MakeEdge.hxx>
 #include <BRepBuilderAPI_MakeFace.hxx>
 #include <BRepBuilderAPI_MakeWire.hxx>
@@ -161,6 +162,19 @@ struct Bend {
     // From the axis to where the bend starts, and the way it turns from there.
     gp_Dir start;
     gp_Dir turn;
+    // How far round and along the axis its faces reach.
+    double least = std::numeric_limits<double>::infinity();
+    double most = -std::numeric_limits<double>::infinity();
+    double lowest = std::numeric_limits<double>::infinity();
+    double highest = -std::numeric_limits<double>::infinity();
+
+    // The point of the bend `angle` round it and `along` its axis.
+    [[nodiscard]] gp_Pnt pointAt(double angle, double along) const {
+        return axis.Location()
+            .Translated(gp_Vec(axis.Direction()) * along)
+            .Translated((gp_Vec(start) * std::cos(angle) + gp_Vec(turn) * std::sin(angle)) *
+                        radius);
+    }
 
     // How far round the bend a point on it is, from where it starts.
     [[nodiscard]] double angleOf(const gp_Pnt& p) const {
@@ -200,6 +214,8 @@ struct Bend {
 struct Unfolded {
     SheetFacts facts;
     std::vector<TopoDS_Shape> faces;
+    // Across the middle of each bend, laid flat.
+    std::vector<std::pair<gp_Pnt, gp_Pnt>> bendLines;
 };
 
 class Unfolder {
@@ -250,6 +266,13 @@ public:
             }
         }
         m_result.facts.bends = static_cast<int>(m_bends.size());
+        for (const Bend& bend : m_bends) {
+            if (bend.least < bend.most && bend.lowest < bend.highest) {
+                const double middle = (bend.least + bend.most) / 2.0;
+                m_result.bendLines.emplace_back(bend.laid(bend.pointAt(middle, bend.lowest)),
+                                                bend.laid(bend.pointAt(middle, bend.highest)));
+            }
+        }
         return m_result;
     }
 
@@ -334,7 +357,27 @@ private:
             m_result.faces.push_back(BRepBuilderAPI_Transform(face, flat->second, true).Shape());
             return;
         }
-        m_result.faces.push_back(laidBend(face, m_bends[m_bendOf.at(index)]));
+        Bend& bend = m_bends[m_bendOf.at(index)];
+        // How far the face reaches, round the bend and along it.
+        const BRepAdaptor_Surface surface(face);
+        double u0 = 0.0;
+        double u1 = 0.0;
+        double v0 = 0.0;
+        double v1 = 0.0;
+        BRepTools::UVBounds(face, u0, u1, v0, v1);
+        for (const double u : {u0, u1}) {
+            for (const double v : {v0, v1}) {
+                const gp_Pnt p = surface.Value(u, v);
+                const double angle = bend.angleOf(p);
+                const double along =
+                    gp_Vec(bend.axis.Location(), p).Dot(gp_Vec(bend.axis.Direction()));
+                bend.least = std::min(bend.least, angle);
+                bend.most = std::max(bend.most, angle);
+                bend.lowest = std::min(bend.lowest, along);
+                bend.highest = std::max(bend.highest, along);
+            }
+        }
+        m_result.faces.push_back(laidBend(face, bend));
     }
 
     // A bend face opened out flat: its outline, curve by curve, carried from the cylinder's
@@ -552,12 +595,17 @@ NamedShape edgeFlanges(const NamedShape& sheet, const std::vector<int>& edges, d
     if (!std::isfinite(length) || length <= lengthTolerance) {
         throw std::invalid_argument("edgeFlanges: the length has to be more than zero");
     }
-    if (!std::isfinite(angle) || angle <= 1e-6 || angle >= pi - 1e-6) {
-        throw std::invalid_argument("edgeFlanges: the angle has to be more than 0 and less "
+    if (!std::isfinite(angle) || angle <= 1e-6 || angle > pi + 1e-9) {
+        throw std::invalid_argument("edgeFlanges: the angle has to be more than 0 and no more "
                                     "than 180 degrees");
     }
     if (!std::isfinite(radius) || radius < 0.0) {
         throw std::invalid_argument("edgeFlanges: the bend radius cannot be less than zero");
+    }
+    // Folded right back, it needs room inside the bend, or it lies on the sheet.
+    if (angle > pi - 1e-6 && radius <= lengthTolerance) {
+        throw std::invalid_argument("edgeFlanges: folded right back, a flange needs a bend "
+                                    "radius");
     }
     if (edges.empty()) {
         throw std::invalid_argument("edgeFlanges: there are no edges");
@@ -592,7 +640,8 @@ NamedShape edgeFlanges(const NamedShape& sheet, const std::vector<int>& edges, d
     return result;
 }
 
-NamedShape unfold(const NamedShape& sheet, int face, double kFactor, const std::string& tag) {
+NamedShape unfold(const NamedShape& sheet, int face, double kFactor, const std::string& tag,
+                  bool bendLines) {
     if (!std::isfinite(kFactor) || kFactor < 0.0 || kFactor > 1.0) {
         throw std::invalid_argument("unfold: the K factor has to be from 0 to 1");
     }
@@ -648,6 +697,25 @@ NamedShape unfold(const NamedShape& sheet, int face, double kFactor, const std::
         ShapeUpgrade_UnifySameDomain unify(result, true, true, true);
         unify.Build();
         result = unify.Shape();
+        // The face laid flat divided across the middle of each bend.
+        if (bendLines && !laid.bendLines.empty()) {
+            TopTools_ListOfShape arguments;
+            arguments.Append(result);
+            TopTools_ListOfShape tools;
+            for (const auto& [from, to] : laid.bendLines) {
+                if (from.Distance(to) > lengthTolerance) {
+                    tools.Append(BRepBuilderAPI_MakeEdge(from, to).Edge());
+                }
+            }
+            BRepAlgoAPI_Splitter split;
+            split.SetArguments(arguments);
+            split.SetTools(tools);
+            split.Build();
+            if (!split.IsDone()) {
+                throw Error(operation, "the bend lines could not be drawn on the flat pattern");
+            }
+            result = split.Shape();
+        }
         if (!BRepCheck_Analyzer(result).IsValid()) {
             throw Error(operation, "the flat pattern is not a valid solid");
         }

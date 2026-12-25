@@ -1893,11 +1893,16 @@ kernel::NamedShape evaluate(const Feature& feature, const Document& document,
             if (!std::isfinite(feature.distance) || feature.distance <= 1e-7) {
                 throw FeatureFailure("Its length has to be more than zero.");
             }
-            if (!std::isfinite(feature.angle) || feature.angle <= 0.0 || feature.angle >= 180.0) {
-                throw FeatureFailure("Its angle has to be more than 0 and less than 180 degrees.");
+            if (!std::isfinite(feature.angle) || feature.angle <= 0.0 || feature.angle > 180.0) {
+                throw FeatureFailure("Its angle has to be more than 0 and no more than 180 "
+                                     "degrees.");
             }
             if (!std::isfinite(feature.size) || feature.size < 0.0) {
                 throw FeatureFailure("Its bend radius cannot be less than zero.");
+            }
+            if (feature.angle >= 180.0 && feature.size <= 1e-7) {
+                throw FeatureFailure("Folded right back, it needs a bend radius, or it would lie "
+                                     "on the sheet.");
             }
             return kernel::edgeFlanges(body, edges, feature.distance, feature.angle * pi / 180.0,
                                        feature.size, feature.flipped, tag);
@@ -1920,7 +1925,7 @@ kernel::NamedShape evaluate(const Feature& feature, const Document& document,
             if (!std::isfinite(feature.size) || feature.size < 0.0 || feature.size > 1.0) {
                 throw FeatureFailure("Its K factor has to be from 0 to 1.");
             }
-            return kernel::unfold(found->second, face, feature.size, tag);
+            return kernel::unfold(found->second, face, feature.size, tag, feature.bendLines);
         }
         case FeatureKind::Thread: {
             const kernel::NamedShape& body = targetOf(feature, document, bodies);

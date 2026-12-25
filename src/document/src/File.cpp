@@ -690,6 +690,9 @@ nlohmann::ordered_json writeFeature(const Feature& feature) {
         out["turnWithPath"] = feature.turnWithPath;
         out["flipped"] = feature.flipped;
     }
+    if (feature.kind == FeatureKind::FlatPattern) {
+        out["bendLines"] = feature.bendLines;
+    }
     if (feature.kind == FeatureKind::Combine || feature.kind == FeatureKind::MoveBody ||
         feature.kind == FeatureKind::Stitch || feature.kind == FeatureKind::OffsetSurface ||
         feature.kind == FeatureKind::FlatPattern) {
@@ -930,6 +933,9 @@ Feature readFeature(const json& entry, const std::filesystem::path& path) {
         feature.fillPath = boolMember(entry, "fillPath", where, path);
         feature.turnWithPath = boolMember(entry, "turnWithPath", where, path);
         feature.flipped = boolMember(entry, "flipped", where, path);
+    }
+    if (feature.kind == FeatureKind::FlatPattern && entry.contains("bendLines")) {
+        feature.bendLines = boolMember(entry, "bendLines", where, path);
     }
     if (feature.kind == FeatureKind::Combine || feature.kind == FeatureKind::MoveBody ||
         feature.kind == FeatureKind::Stitch || feature.kind == FeatureKind::OffsetSurface ||

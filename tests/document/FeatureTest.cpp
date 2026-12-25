@@ -1757,12 +1757,25 @@ TEST_CASE("A flat pattern lays a bent sheet out flat, and follows it", "[documen
     REQUIRE(document.featureError(pattern).empty());
     CHECK_THAT(laidVolume(), WithinRel(length(0.0) * 60.0, 1e-6));
 
+    // With bend lines: the face laid flat in two, either side of the bend's middle.
+    const auto faceCount = [&] {
+        return lcad::kernel::countTopology(document.findBody(laid)->shape).faces;
+    };
+    const int plain = faceCount();
+    Feature lined = *document.findFeature(pattern);
+    lined.bendLines = true;
+    document.changeFeature(pattern, lined);
+    REQUIRE(document.featureError(pattern).empty());
+    CHECK(faceCount() == plain + 1);
+    CHECK_THAT(laidVolume(), WithinRel(length(0.0) * 60.0, 1e-6));
+
     // Saved and opened again.
     const lcad::test::TempDir directory;
     const auto path = directory.file("flat.lcad");
     saveDocument(document, path);
     const LoadedDocument loaded = loadDocument(path);
     CHECK(loaded.warnings.empty());
+    CHECK(loaded.document->findFeature(pattern)->bendLines);
     CHECK(*loaded.document->findFeature(pattern) == *document.findFeature(pattern));
     CHECK_THAT(lcad::kernel::volume(loaded.document->findBody(laid)->shape),
                WithinRel(laidVolume(), 1e-9));
@@ -1866,9 +1879,21 @@ TEST_CASE("Edge flanges bend a sheet's edges up, and follow its sketch", "[docum
     CHECK_THAT(lcad::kernel::volume(loaded.document->findBody(plate)->shape),
                WithinRel(plateVolume(), 1e-9));
 
-    // Not flat back onto itself.
-    Feature folded = *document.findFeature(flanged);
-    folded.angle = 180.0;
+    // Folded right back: a hem; but not flat onto the sheet, nor past it.
+    Feature hem = *document.findFeature(flanged);
+    hem.angle = 180.0;
+    hem.size = 1.0;
+    hem.flipped = false;
+    document.changeFeature(flanged, hem);
+    REQUIRE(document.featureError(flanged).empty());
+    CHECK_THAT(lcad::kernel::boundingBox(document.findBody(plate)->shape)->max.z,
+               WithinAbs(6.0, 1e-6));
+    Feature flush = hem;
+    flush.size = 0.0;
+    document.changeFeature(flanged, flush);
+    CHECK_THAT(document.featureError(flanged), ContainsSubstring("bend radius"));
+    Feature folded = hem;
+    folded.angle = 190.0;
     document.changeFeature(flanged, folded);
     CHECK_THAT(document.featureError(flanged), ContainsSubstring("angle"));
 }

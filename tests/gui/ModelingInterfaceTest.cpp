@@ -3006,10 +3006,17 @@ void ModelingInterfaceTest::aBentSheetIsLaidOutFlat() {
                 ->text()
                 .contains(QStringLiteral("1 bend")));
     typeInto(flat, "size", 0.0);
+    // With bend lines across the face laid flat.
+    auto* lines = flat->findChild<QCheckBox*>(QStringLiteral("bendLines"));
+    QVERIFY(lines != nullptr && lines->isVisible() && !lines->isChecked());
+    lines->click();
+    QVERIFY(flat->feature().bendLines);
     QTest::mouseClick(okButton(flat), Qt::LeftButton);
     QTRY_VERIFY(panel(window) == nullptr);
     QVERIFY(nearly(lcad::kernel::volume(document->findBody(made.body)->shape), length(0.0) * 40.0,
                    1e-6));
+    QVERIFY(document->findFeature(made.id)->bendLines);
+    QCOMPARE(lcad::kernel::countTopology(document->findBody(made.body)->shape).faces, 7);
     window.browser()->setSelection({}, {});
     render(window);
     keepFrame(window.grab().toImage(), "modeling-flat-pattern");

@@ -120,7 +120,7 @@ large project of its own. Both come after the gaps in mechanical modeling below.
 | Mesh import (STL, OBJ, 3MF) to solids | Part | Pull request #15, not merged. |
 | Mesh export (STL, 3MF, OBJ) | Have | |
 | Mesh editing | No | |
-| Sheet metal | Part | Since 2026-12-25: Edge Flange bends a sheet up along straight edges, by an angle round a bend radius; Flat Pattern lays any bent sheet of even thickness, flat faces and round bends, out flat with a K factor, as a body of its own. No sheet metal rules, contour flanges, hems, corner reliefs, or bend lines. |
+| Sheet metal | Part | Since 2026-12-25: Edge Flange bends a sheet up along straight edges, by an angle round a bend radius, up to a hem folded right back; Flat Pattern lays any bent sheet of even thickness, flat faces and round bends, out flat with a K factor, as a body of its own, with bend lines if asked. No sheet metal rules, contour flanges, or corner reliefs. |
 
 ## 5. Assemblies
 

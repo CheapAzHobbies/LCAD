@@ -628,7 +628,8 @@ FeaturePanel::FeaturePanel(FeatureKind kind, const document::Document* document,
         m_distance->setToolTip(tr("How far the flange goes on past the bend."));
         m_angle = addField(QStringLiteral("angle"), tr("Angle"), 0.0, 180.0, tr("°"));
         m_angle->setValue(90.0);
-        m_angle->setToolTip(tr("How far it bends: 90° stands it square to the sheet."));
+        m_angle->setToolTip(tr("How far it bends: 90° stands it square to the sheet, and 180° "
+                               "folds it right back over the sheet, a hem."));
         m_size = addField(QStringLiteral("size"), tr("Bend radius"), 0.0, largestInput, tr(" mm"));
         m_size->setValue(1.0);
         m_size->setToolTip(tr("The radius inside the bend. 0 bends it sharp."));
@@ -654,6 +655,18 @@ FeaturePanel::FeaturePanel(FeatureKind kind, const document::Document* document,
         m_size->setToolTip(tr("Where in the sheet the bends keep their length, as a share of "
                               "its thickness from the inside of the bend: 0.5 is the middle. "
                               "The less, the shorter the flat pattern."));
+        {
+            auto* lines = new QCheckBox(tr("Bend lines"), this);
+            lines->setObjectName(QStringLiteral("bendLines"));
+            lines->setToolTip(tr("Divide the face laid flat across the middle of each bend, to "
+                                 "show where to bend it. Leave them off for a drawing to cut it "
+                                 "from, or the cutter cuts along them too."));
+            connect(lines, &QCheckBox::toggled, this, [this](bool on) {
+                m_feature.bendLines = on;
+                readFields();
+            });
+            m_form->addRow(QString(), lines);
+        }
         break;
     case FeatureKind::FillSurface: {
         auto* smooth = new QCheckBox(tr("Smooth with the faces round it"), this);
@@ -1775,6 +1788,10 @@ void FeaturePanel::setFeature(const document::Feature& feature) {
     }
     if (auto* smooth = findChild<QCheckBox*>(QStringLiteral("tangentFill"))) {
         smooth->setChecked(feature.tangent);
+    }
+    if (auto* lines = findChild<QCheckBox*>(QStringLiteral("bendLines"))) {
+        const QSignalBlocker blocker(lines);
+        lines->setChecked(feature.bendLines);
     }
     if (feature.kind == FeatureKind::OffsetFace || feature.kind == FeatureKind::MoveFace) {
         // An existing feature's direction is what the user chose.
