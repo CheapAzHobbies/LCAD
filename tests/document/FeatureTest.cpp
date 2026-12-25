@@ -1628,6 +1628,69 @@ TEST_CASE("A pull can taper, or go up to a face and follow it", "[document][feat
                WithinRel(pi * 25.0 * 12.0, 1e-6));
 }
 
+TEST_CASE("A pull wraps outlines onto a round face, raised or sunk", "[document][feature]") {
+    Document document;
+    // A rod of radius 20, 60 up the Z axis.
+    const ObjectId rodSketch = document.addSketch("Rod", lcad::kernel::planeXY());
+    lcad::sketch::Sketch rod;
+    rod.addCircle({0.0, 0.0}, 20.0);
+    document.setSketchGeometry(rodSketch, rod, "Circle");
+    const ObjectId rodPull = document.addFeature(pullOf(rodSketch, 60.0));
+    const ObjectId rodBody = document.findFeature(rodPull)->body;
+    std::string side;
+    std::string top;
+    for (const std::string& face : document.namedBody(rodBody).faceNames) {
+        if (face.find("/side/") != std::string::npos) {
+            side = face;
+        } else if (face.find("/end/") != std::string::npos) {
+            top = face;
+        }
+    }
+    REQUIRE_FALSE(side.empty());
+    REQUIRE_FALSE(top.empty());
+    const double rodVolume = pi * 400.0 * 60.0;
+
+    // A label 10 across and 8 up on a plane touching the rod, wrapped round it: half a radian.
+    const ObjectId labelSketch = document.addSketch(
+        "Label", lcad::kernel::makePlane({0.0, -20.0, 0.0}, {0.0, -1.0, 0.0}, {1.0, 0.0, 0.0}));
+    lcad::sketch::Sketch label;
+    lcad::sketch::addRectangle(label, {-5.0, 20.0}, {5.0, 28.0});
+    document.setSketchGeometry(labelSketch, label, "Rectangle");
+    Feature wrapped = pullOf(labelSketch, 1.5, Operation::Join, rodBody);
+    wrapped.extentBody = rodBody;
+    wrapped.extentFace = side;
+    wrapped.wrap = true;
+    const ObjectId emboss = document.addFeature(wrapped);
+    REQUIRE(document.featureError(emboss).empty());
+    const auto bodyVolume = [&] { return lcad::kernel::volume(document.findBody(rodBody)->shape); };
+    CHECK_THAT(bodyVolume(), WithinRel(rodVolume + 0.5 * (21.5 * 21.5 - 400.0) / 2.0 * 8.0, 1e-6));
+
+    // Sunk 1 into the rod and cut out of it.
+    Feature sunk = *document.findFeature(emboss);
+    sunk.distance = -1.0;
+    sunk.operation = Operation::Cut;
+    document.changeFeature(emboss, sunk);
+    REQUIRE(document.featureError(emboss).empty());
+    CHECK_THAT(bodyVolume(), WithinRel(rodVolume - 0.5 * (400.0 - 361.0) / 2.0 * 8.0, 1e-6));
+
+    // Saved and opened again.
+    const lcad::test::TempDir directory;
+    const auto path = directory.file("wrap.lcad");
+    saveDocument(document, path);
+    const LoadedDocument loaded = loadDocument(path);
+    CHECK(loaded.warnings.empty());
+    CHECK(loaded.document->findFeature(emboss)->wrap);
+    CHECK(*loaded.document->findFeature(emboss) == *document.findFeature(emboss));
+    CHECK_THAT(lcad::kernel::volume(loaded.document->findBody(rodBody)->shape),
+               WithinRel(bodyVolume(), 1e-9));
+
+    // Not onto a flat face.
+    Feature flat = *document.findFeature(emboss);
+    flat.extentFace = top;
+    document.changeFeature(emboss, flat);
+    CHECK_THAT(document.featureError(emboss), ContainsSubstring("round face"));
+}
+
 TEST_CASE("Parameters drive sketch dimensions and feature values", "[document][feature]") {
     Bracket made;
     drawOutline(made, 60.0, 40.0);

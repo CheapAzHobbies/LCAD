@@ -1192,6 +1192,112 @@ TEST_CASE("A pull can taper, and can go up to a face", "[kernel][modeling]") {
     CHECK_THROWS_AS(pullTo(planeXY(), square, through, "8"), Error);
 }
 
+namespace {
+
+// The face of a shape whose area is `area`, to a part in a million.
+Shape faceOfArea(const Shape& shape, double area) {
+    for (int i = 0; i < subShapeCount(shape, SubShapeKind::Face); ++i) {
+        Shape face = subShape(shape, SubShapeKind::Face, i);
+        if (std::abs(surfaceArea(face) - area) < area * 1e-6) {
+            return face;
+        }
+    }
+    return {};
+}
+
+double areaOfFace(const NamedShape& shape, const std::string& name) {
+    const int index = findFace(shape, name);
+    return index >= 0 ? surfaceArea(subShape(shape.shape, SubShapeKind::Face, index)) : 0.0;
+}
+
+} // namespace
+
+TEST_CASE("Outlines are wrapped onto a round face, keeping their size", "[kernel][modeling]") {
+    // A rod of radius 20 up the Z axis, and a plane touching it on the -Y side, its x along X
+    // and its y up Z.
+    const Shape rod = makeCylinder(20.0, 60.0);
+    const Shape round = faceOfArea(rod, 2.0 * pi * 20.0 * 60.0);
+    REQUIRE_FALSE(round.isNull());
+    const Plane touching = makePlane({0.0, -20.0, 0.0}, {0.0, -1.0, 0.0}, {1.0, 0.0, 0.0});
+    // 10 across and 8 up: half a radian round the rod.
+    const std::vector<Region> label{Region{rectangle(touching, -5.0, 20.0, 10.0, 8.0), {}}};
+
+    // Raised 1.5 out of the rod.
+    const NamedShape raised = wrapPull(touching, label, round, 0.0, 1.5, "9");
+    CHECK(isValid(raised.shape));
+    CHECK(countTopology(raised.shape).solids == 1);
+    CHECK_THAT(volume(raised.shape), WithinRel(0.5 * (21.5 * 21.5 - 400.0) / 2.0 * 8.0, 1e-3));
+    CHECK(asSet(raised.faceNames) == std::set<std::string>{"9/side/1", "9/side/2", "9/side/3",
+                                                           "9/side/4", "9/start/1", "9/end/1"});
+    // The start is on the rod, as big as the outline; the end is out at radius 21.5.
+    CHECK_THAT(areaOfFace(raised, "9/start/1"), WithinRel(80.0, 1e-4));
+    CHECK_THAT(areaOfFace(raised, "9/end/1"), WithinRel(0.5 * 21.5 * 8.0, 1e-4));
+    // Round the side the plane is on, centered where the plane touches.
+    auto box = boundingBox(raised.shape);
+    REQUIRE(box.has_value());
+    CHECK_THAT(box->min.y, WithinAbs(-21.5, 1e-3));
+    CHECK_THAT(box->max.x, WithinAbs(21.5 * std::sin(0.25), 1e-3));
+    CHECK_THAT(box->min.x, WithinAbs(-21.5 * std::sin(0.25), 1e-3));
+    CHECK_THAT(box->min.z, WithinAbs(20.0, 1e-3));
+    CHECK_THAT(box->max.z, WithinAbs(28.0, 1e-3));
+    // Joined to the rod, it adds what it holds.
+    const NamedShape joined = combine(nameFaces(rod, "rod"), raised, Combination::Join);
+    CHECK_THAT(volume(joined.shape), WithinRel(volume(rod) + volume(raised.shape), 1e-6));
+
+    // A ring: round curves, and a hole, wrap too. Its area stays on the rod and grows going
+    // out as the radius does.
+    const std::vector<Region> ring{
+        Region{circle(touching, 0.0, 40.0, 3.0, "c"), {circle(touching, 0.0, 40.0, 1.0, "h")}}};
+    const NamedShape washer = wrapPull(touching, ring, round, 0.0, 1.5, "9");
+    CHECK(isValid(washer.shape));
+    CHECK(asSet(washer.faceNames) ==
+          std::set<std::string>{"9/side/c", "9/side/h", "9/start/c", "9/end/c"});
+    CHECK_THAT(areaOfFace(washer, "9/start/c"), WithinRel(8.0 * pi, 1e-4));
+    CHECK_THAT(areaOfFace(washer, "9/end/c"), WithinRel(8.0 * pi * 21.5 / 20.0, 1e-4));
+    CHECK_THAT(volume(washer.shape),
+               WithinRel(8.0 * pi / 20.0 * (21.5 * 21.5 - 400.0) / 2.0, 1e-2));
+
+    // A plane farther off wraps the same: across the axis by the arc at the face.
+    const Plane off = makePlane({0.0, -50.0, 0.0}, {0.0, -1.0, 0.0}, {1.0, 0.0, 0.0});
+    const std::vector<Region> offLabel{Region{rectangle(off, -5.0, 20.0, 10.0, 8.0), {}}};
+    CHECK_THAT(volume(wrapPull(off, offLabel, round, 0.0, 1.5, "9").shape),
+               WithinRel(volume(raised.shape), 1e-6));
+
+    // Inside a hole of radius 10 through a tube, from a plane in the hole: 4 across is 0.4 of
+    // a radian. Out of the face goes toward the axis; a negative depth sinks into the tube.
+    const Shape tube = combine(nameFaces(makeCylinder(30.0, 60.0), "a"),
+                               nameFaces(makeCylinder(10.0, 60.0), "b"), Combination::Cut)
+                           .shape;
+    const Shape hole = faceOfArea(tube, 2.0 * pi * 10.0 * 60.0);
+    REQUIRE_FALSE(hole.isNull());
+    const Plane inside = makePlane({0.0, -5.0, 0.0}, {0.0, -1.0, 0.0}, {1.0, 0.0, 0.0});
+    const std::vector<Region> small{Region{rectangle(inside, -2.0, 20.0, 4.0, 8.0), {}}};
+    const NamedShape out = wrapPull(inside, small, hole, 0.0, 1.0, "9");
+    CHECK(isValid(out.shape));
+    CHECK_THAT(areaOfFace(out, "9/start/1"), WithinRel(0.4 * 10.0 * 8.0, 1e-4));
+    CHECK_THAT(areaOfFace(out, "9/end/1"), WithinRel(0.4 * 9.0 * 8.0, 1e-4));
+    box = boundingBox(out.shape);
+    CHECK_THAT(box->min.y, WithinAbs(-10.0, 1e-3));
+    const NamedShape sunk = wrapPull(inside, small, hole, 0.0, -1.5, "9");
+    CHECK(isValid(sunk.shape));
+    CHECK_THAT(areaOfFace(sunk, "9/end/1"), WithinRel(0.4 * 11.5 * 8.0, 1e-4));
+    CHECK_THAT(volume(sunk.shape), WithinRel(0.4 * (11.5 * 11.5 - 100.0) / 2.0 * 8.0, 1e-2));
+    box = boundingBox(sunk.shape);
+    CHECK_THAT(box->min.y, WithinAbs(-11.5, 1e-3));
+
+    // A flat face, a plane across the axis, a depth past the axis, and an outline wider than
+    // the way round are refused.
+    const Shape top = faceOfArea(rod, pi * 400.0);
+    REQUIRE_FALSE(top.isNull());
+    CHECK_THROWS_AS(wrapPull(touching, label, top, 0.0, 1.0, "9"), Error);
+    const std::vector<Region> square{Region{rectangle(planeXY(), 0.0, 0.0, 5.0, 5.0), {}}};
+    CHECK_THROWS_AS(wrapPull(planeXY(), square, round, 0.0, 1.0, "9"), Error);
+    CHECK_THROWS_AS(wrapPull(touching, label, round, 0.0, -25.0, "9"), Error);
+    const std::vector<Region> wide{Region{rectangle(touching, -70.0, 20.0, 140.0, 8.0), {}}};
+    CHECK_THROWS_AS(wrapPull(touching, wide, round, 0.0, 1.0, "9"), Error);
+    CHECK_THROWS_AS(wrapPull(touching, label, round, 1.0, 1.0, "9"), std::invalid_argument);
+}
+
 TEST_CASE("A loft goes through outlines on planes of their own", "[kernel][modeling]") {
     // A 20 by 20 square at the bottom, a 10 by 10 square 30 above it, centered over each other:
     // a frustum of a pyramid.

@@ -21,6 +21,7 @@
 #include <QListWidget>
 #include <QLocale>
 #include <QPushButton>
+#include <QResizeEvent>
 #include <QSignalBlocker>
 #include <QSpinBox>
 #include <QStringList>
@@ -39,7 +40,7 @@ using document::Operation;
 // Far beyond any part LCAD is meant for, and small enough that the input boxes stay narrow.
 constexpr double largestInput = 1.0e6;
 
-enum Extent { OneSide = 0, Symmetric = 1, TwoSides = 2, ToFace = 3, ThroughAll = 4 };
+enum Extent { OneSide = 0, Symmetric = 1, TwoSides = 2, ToFace = 3, ThroughAll = 4, Wrapped = 5 };
 
 bool copies(FeatureKind kind) {
     return kind == FeatureKind::Mirror || kind == FeatureKind::RectangularPattern ||
@@ -70,6 +71,31 @@ void refill(QComboBox* box, const std::vector<std::pair<QString, qulonglong>>& i
 bool placesCopies(FeatureKind kind) {
     return copies(kind) && kind != FeatureKind::PathPattern;
 }
+
+// A word-wrapped label that gives its layout a plain height: the one its text takes at the
+// width it has now. QFormLayout (Qt 6.4) works out the heights of its rows for a width from
+// what rows that are hidden now held when they were shown, and can squeeze a row whose height
+// follows its width to nothing.
+class WrappedLabel : public QLabel {
+public:
+    explicit WrappedLabel(QWidget* parent) : QLabel(parent) { setWordWrap(true); }
+
+    bool hasHeightForWidth() const override { return false; }
+
+    QSize sizeHint() const override {
+        QSize hint = QLabel::sizeHint();
+        hint.setHeight(heightForWidth(width()));
+        return hint;
+    }
+
+protected:
+    void resizeEvent(QResizeEvent* event) override {
+        QLabel::resizeEvent(event);
+        if (event->size().width() != event->oldSize().width()) {
+            updateGeometry();
+        }
+    }
+};
 
 } // namespace
 
@@ -338,11 +364,12 @@ FeaturePanel::FeaturePanel(FeatureKind kind, const document::Document* document,
     case FeatureKind::Pull: {
         m_extent = new QComboBox(this);
         m_extent->setObjectName(QStringLiteral("extent"));
-        m_extent->addItems(
-            {tr("One Side"), tr("Symmetric"), tr("Two Sides"), tr("To Face"), tr("Through All")});
+        m_extent->addItems({tr("One Side"), tr("Symmetric"), tr("Two Sides"), tr("To Face"),
+                            tr("Through All"), tr("Wrap Onto Face")});
         m_extent->setToolTip(tr("Pull to one side of the sketch, by the same amount to both "
-                                "sides, by a different amount to each, up to a flat face, or "
-                                "through every body that way."));
+                                "sides, by a different amount to each, up to a flat face, "
+                                "through every body that way, or wrapped onto a round face "
+                                "and standing out of it or sunk into it."));
         connect(m_extent, &QComboBox::activated, this, [this] { readFields(); });
         m_form->addRow(tr("Direction"), m_extent);
         m_distance = addField(QStringLiteral("distance"), tr("Distance"), -largestInput,
@@ -358,9 +385,8 @@ FeaturePanel::FeaturePanel(FeatureKind kind, const document::Document* document,
         connect(m_flip, &QPushButton::clicked, this,
                 [this] { m_distance->setValue(-m_distance->value()); });
         m_form->addRow(QString(), m_flip);
-        m_extentFace = new QLabel(this);
+        m_extentFace = new WrappedLabel(this);
         m_extentFace->setObjectName(QStringLiteral("extentFace"));
-        m_extentFace->setWordWrap(true);
         m_form->addRow(tr("Up to"), m_extentFace);
         m_taper = addField(QStringLiteral("taper"), tr("Taper"), -88.0, 88.0, tr("°"));
         m_taper->setValue(0.0);
@@ -1499,7 +1525,8 @@ void FeaturePanel::fillSketches() {
 }
 
 bool FeaturePanel::goesToFace() const {
-    return m_extent != nullptr && m_extent->currentIndex() == ToFace;
+    return m_extent != nullptr &&
+           (m_extent->currentIndex() == ToFace || m_extent->currentIndex() == Wrapped);
 }
 
 void FeaturePanel::setExtentFace(document::ObjectId body, const std::string& face,
@@ -1681,6 +1708,7 @@ void FeaturePanel::setFeature(const document::Feature& feature) {
     }
     if (m_extent != nullptr) {
         m_extent->setCurrentIndex(feature.throughAll            ? ThroughAll
+                                  : feature.wrap                ? Wrapped
                                   : !feature.extentFace.empty() ? ToFace
                                   : feature.symmetric           ? Symmetric
                                   : feature.distanceBack != 0.0 ? TwoSides
@@ -2265,19 +2293,33 @@ void FeaturePanel::readFields() {
         m_feature.distanceBack = extent == TwoSides ? m_distanceBack->value() : 0.0;
         // A taper leans the sides from the sketch outward, which only works one way.
         m_feature.taper = extent == OneSide ? m_taper->value() : 0.0;
-        m_feature.extentBody = extent == ToFace ? m_pickedBody : document::ObjectId{};
-        m_feature.extentFace = extent == ToFace ? m_pickedName : std::string();
+        const bool onFace = extent == ToFace || extent == Wrapped;
+        m_feature.extentBody = onFace ? m_pickedBody : document::ObjectId{};
+        m_feature.extentFace = onFace ? m_pickedName : std::string();
+        m_feature.wrap = extent == Wrapped;
         // Through all goes as far as it takes; only its way counts, which Flip changes.
         show(m_distance, extent != ToFace && extent != ThroughAll);
         show(m_flip, extent != ToFace);
         show(m_distanceBack, extent == TwoSides);
         show(m_taper, extent == OneSide);
-        show(m_extentFace, extent == ToFace);
-        m_extentFace->setText(m_pickedName.empty() || extent != ToFace
-                                  ? tr("Click a flat face in the 3D view.")
-                                  : m_pickedDescription);
+        show(m_extentFace, onFace);
+        m_extentFace->setText(
+            m_pickedName.empty() || !onFace
+                ? (extent == Wrapped ? tr("Click a round face in the 3D view. The sketch's plane "
+                                          "has to be parallel to its axis.")
+                                     : tr("Click a flat face in the 3D view."))
+                : m_pickedDescription);
+        qobject_cast<QLabel*>(m_form->labelForField(m_extentFace))
+            ->setText(extent == Wrapped ? tr("Onto") : tr("Up to"));
         qobject_cast<QLabel*>(m_form->labelForField(m_distance))
-            ->setText(extent == Symmetric ? tr("Total distance") : tr("Distance"));
+            ->setText(extent == Symmetric ? tr("Total distance")
+                      : extent == Wrapped ? tr("Depth")
+                                          : tr("Distance"));
+        m_distance->setToolTip(extent == Wrapped
+                                   ? tr("How far out of the face it stands. A negative depth "
+                                        "sinks it into the face: cut it from the body.")
+                                   : tr("How far to pull. A negative distance pulls the other "
+                                        "way."));
     }
     if (copies(m_feature.kind)) {
         const document::ObjectId body{m_body->currentData().toULongLong()};

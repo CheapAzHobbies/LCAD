@@ -58,7 +58,10 @@
 #include <Extrema_ExtPC.hxx>
 #include <GCPnts_AbscissaPoint.hxx>
 #include <GProp_GProps.hxx>
+#include <Geom2dConvert.hxx>
+#include <Geom2d_BSplineCurve.hxx>
 #include <Geom2d_Line.hxx>
+#include <Geom2d_TrimmedCurve.hxx>
 #include <GeomAPI_IntCS.hxx>
 #include <GeomAPI_PointsToBSpline.hxx>
 #include <GeomAPI_ProjectPointOnSurf.hxx>
@@ -67,6 +70,7 @@
 #include <Geom_OffsetCurve.hxx>
 #include <Geom_Plane.hxx>
 #include <Geom_TrimmedCurve.hxx>
+#include <Precision.hxx>
 #include <ShapeAnalysis_FreeBounds.hxx>
 #include <ShapeBuild_ReShape.hxx>
 #include <ShapeFix_Face.hxx>
@@ -96,7 +100,9 @@
 #include <gp_Ax2.hxx>
 #include <gp_Ax3.hxx>
 #include <gp_Circ.hxx>
+#include <gp_Cylinder.hxx>
 #include <gp_Pln.hxx>
+#include <gp_Pnt2d.hxx>
 #include <gp_Trsf.hxx>
 
 #include <Geom_Surface.hxx>
@@ -2239,6 +2245,240 @@ NamedShape stitch(const std::vector<NamedShape>& pieces, double tolerance, const
             namer.offer(sewing.IsModified(face) ? sewing.Modified(face) : face, name);
         }
         return named(result, namer, tag);
+    });
+}
+
+namespace {
+
+// Takes a point of a plane, in the plane's own parameters, to the parameters of round surfaces
+// about one axis: round them by the arc it lies along across the axis, at `radius`, and along
+// the axis as far as it is.
+struct Wrapping {
+    double across0 = 0.0;
+    double acrossU = 0.0;
+    double acrossV = 0.0;
+    double along0 = 0.0;
+    double alongU = 0.0;
+    double alongV = 0.0;
+    double radius = 1.0;
+
+    [[nodiscard]] gp_Pnt2d operator()(const gp_Pnt2d& p) const {
+        return {(across0 + acrossU * p.X() + acrossV * p.Y()) / radius,
+                along0 + alongU * p.X() + alongV * p.Y()};
+    }
+};
+
+// A curve of the flat face `flat`, wrapped by `wrapping` onto `round` as a curve of its own.
+// The map is affine, so a spline's poles go where the points they stand for go.
+Handle(Geom2d_BSplineCurve) wrappedCurve(const TopoDS_Edge& edge, const TopoDS_Face& flat,
+                                         const Wrapping& wrapping) {
+    double first = 0.0;
+    double last = 0.0;
+    const Handle(Geom2d_Curve) onFlat = BRep_Tool::CurveOnSurface(edge, flat, first, last);
+    if (onFlat.IsNull()) {
+        throw Error("wrap onto a face", "a curve of the outline could not be followed");
+    }
+    Handle(Geom2d_BSplineCurve) curve =
+        Geom2dConvert::CurveToBSplineCurve(new Geom2d_TrimmedCurve(onFlat, first, last));
+    for (int i = 1; i <= curve->NbPoles(); ++i) {
+        curve->SetPole(i, wrapping(curve->Pole(i)));
+    }
+    return curve;
+}
+
+// The edge a wrapped curve makes on `surface`, with a curve in space to go with it.
+TopoDS_Edge edgeOnSurface(const Handle(Geom2d_BSplineCurve)& curve,
+                          const Handle(Geom_Surface)& surface) {
+    BRepBuilderAPI_MakeEdge maker(curve, surface);
+    if (!maker.IsDone()) {
+        throw Error("wrap onto a face", "a curve of the outline could not be wrapped");
+    }
+    TopoDS_Edge edge = maker.Edge();
+    BRepLib::BuildCurves3d(edge, 1e-6);
+    return edge;
+}
+
+// Edges, in any order, joined into one closed wire.
+TopoDS_Wire closedWireOf(const std::vector<TopoDS_Edge>& edges) {
+    Handle(TopTools_HSequenceOfShape) sequence = new TopTools_HSequenceOfShape();
+    for (const TopoDS_Edge& edge : edges) {
+        sequence->Append(edge);
+    }
+    Handle(TopTools_HSequenceOfShape) wires;
+    ShapeAnalysis_FreeBounds::ConnectEdgesToWires(sequence, outlineTolerance, Standard_False,
+                                                  wires);
+    if (wires.IsNull() || wires->Length() != 1 ||
+        !BRep_Tool::IsClosed(TopoDS::Wire(wires->Value(1)))) {
+        throw Error("wrap onto a face", "the wrapped outline does not close");
+    }
+    return TopoDS::Wire(wires->Value(1));
+}
+
+} // namespace
+
+NamedShape wrapPull(const Plane& plane, const std::vector<Region>& regions, const Shape& onto,
+                    double from, double to, const std::string& tag) {
+    if (regions.empty()) {
+        throw std::invalid_argument("wrap onto a face: there is nothing to wrap");
+    }
+    if (!std::isfinite(from) || !std::isfinite(to) || std::abs(to - from) < 1e-7) {
+        throw std::invalid_argument("wrap onto a face: the depth must not be zero");
+    }
+    const TopoDS_Shape& target = occt::unwrap(onto);
+    if (target.IsNull() || target.ShapeType() != TopAbs_FACE) {
+        throw std::invalid_argument("wrap onto a face: there is no face to wrap onto");
+    }
+    return occt::guarded("wrap onto a face", [&] {
+        const TopoDS_Face round = TopoDS::Face(target);
+        const BRepAdaptor_Surface surface(round);
+        if (surface.GetType() != GeomAbs_Cylinder) {
+            throw Error("wrap onto a face", "outlines wrap onto a round face, the face of a "
+                                            "cylinder");
+        }
+        const gp_Cylinder cylinder = surface.Cylinder();
+        const double radius = cylinder.Radius();
+        const gp_Ax1 axis = cylinder.Axis();
+        const gp_Vec along(axis.Direction());
+        const gp_Vec normal = normalOf(plane);
+        if (std::abs(normal.Dot(along)) > 1e-6 * normal.Magnitude()) {
+            throw Error("wrap onto a face", "the sketch's plane is not parallel to the axis of "
+                                            "the round face");
+        }
+
+        // Outside a rod the face looks away from the axis, and its material is inside; inside
+        // a hole, the other way round.
+        double uMin = 0.0;
+        double uMax = 0.0;
+        double vMin = 0.0;
+        double vMax = 0.0;
+        BRepTools::UVBounds(round, uMin, uMax, vMin, vMax);
+        gp_Pnt on;
+        gp_Vec du;
+        gp_Vec dv;
+        surface.D1((uMin + uMax) / 2.0, (vMin + vMax) / 2.0, on, du, dv);
+        gp_Vec facing = du.Crossed(dv);
+        if (round.Orientation() == TopAbs_REVERSED) {
+            facing.Reverse();
+        }
+        const gp_Pnt base = axis.Location();
+        const gp_Vec fromAxis = gp_Vec(base, on) - along * gp_Vec(base, on).Dot(along);
+        const double away = facing.Dot(fromAxis) > 0.0 ? 1.0 : -1.0;
+        const double startRadius = radius + away * from;
+        const double endRadius = radius + away * to;
+        if (std::min(startRadius, endRadius) < 1e-3) {
+            throw Error("wrap onto a face", "it would reach the axis of the round face");
+        }
+
+        // Round the axis from the side the plane is on: the middle of the wrap is the point of
+        // the face nearest the plane.
+        const gp_Pnt origin = toOcct(plane.origin);
+        gp_Vec toward = normal.Normalized();
+        if (gp_Vec(base, origin).Dot(toward) < 0.0) {
+            toward.Reverse();
+        }
+        const gp_Ax3 frame(base, axis.Direction(), gp_Dir(toward));
+        const gp_Vec across(frame.YDirection());
+        const gp_Vec xOfPlane(plane.xDirection.x, plane.xDirection.y, plane.xDirection.z);
+        const gp_Vec yOfPlane = normal.Normalized().Crossed(xOfPlane);
+        Wrapping wrapping;
+        wrapping.across0 = gp_Vec(base, origin).Dot(across);
+        wrapping.acrossU = xOfPlane.Dot(across);
+        wrapping.acrossV = yOfPlane.Dot(across);
+        wrapping.along0 = gp_Vec(base, origin).Dot(along);
+        wrapping.alongU = xOfPlane.Dot(along);
+        wrapping.alongV = yOfPlane.Dot(along);
+        wrapping.radius = radius;
+
+        const Handle(Geom_Surface) start = new Geom_CylindricalSurface(frame, startRadius);
+        const Handle(Geom_Surface) end = new Geom_CylindricalSurface(frame, endRadius);
+
+        std::vector<NamedShape> solids;
+        for (const Region& region : regions) {
+            const TopoDS_Face flat = faceOf(plane, region);
+            const TopoDS_Wire outer = BRepTools::OuterWire(flat);
+            std::vector<std::pair<TopoDS_Shape, std::string>> faces;
+            BRepBuilderAPI_MakeFace startFace;
+            BRepBuilderAPI_MakeFace endFace;
+            double low = std::numeric_limits<double>::infinity();
+            double high = -std::numeric_limits<double>::infinity();
+            bool first = true;
+            // The outer wire first, so that the faces start from it.
+            std::vector<TopoDS_Wire> wires{outer};
+            for (TopExp_Explorer it(flat, TopAbs_WIRE); it.More(); it.Next()) {
+                if (!it.Current().IsSame(outer)) {
+                    wires.push_back(TopoDS::Wire(it.Current()));
+                }
+            }
+            for (const TopoDS_Wire& wire : wires) {
+                std::vector<TopoDS_Edge> startEdges;
+                std::vector<TopoDS_Edge> endEdges;
+                for (TopExp_Explorer it(wire, TopAbs_EDGE); it.More(); it.Next()) {
+                    const TopoDS_Edge& edge = TopoDS::Edge(it.Current());
+                    const Handle(Geom2d_BSplineCurve) curve = wrappedCurve(edge, flat, wrapping);
+                    for (int i = 1; i <= curve->NbPoles(); ++i) {
+                        low = std::min(low, curve->Pole(i).X());
+                        high = std::max(high, curve->Pole(i).X());
+                    }
+                    const TopoDS_Edge inner = edgeOnSurface(curve, start);
+                    const TopoDS_Edge outerEdge = edgeOnSurface(curve, end);
+                    startEdges.push_back(inner);
+                    endEdges.push_back(outerEdge);
+                    faces.emplace_back(BRepFill::Face(inner, outerEdge),
+                                       tag + "/side/" + curveNameOf(region, edge));
+                }
+                const TopoDS_Wire startWire = closedWireOf(startEdges);
+                const TopoDS_Wire endWire = closedWireOf(endEdges);
+                if (first) {
+                    startFace.Init(start, Standard_False, Precision::Confusion());
+                    endFace.Init(end, Standard_False, Precision::Confusion());
+                    first = false;
+                }
+                startFace.Add(startWire);
+                endFace.Add(endWire);
+            }
+            // The poles of a curve hold it within them: past a whole turn, the wrap would
+            // overlap itself.
+            if (high - low >= 2.0 * M_PI - 1e-6) {
+                throw Error("wrap onto a face", "the outline is wider than the way round the "
+                                                "face");
+            }
+            const std::string key = keyOf(region);
+            for (auto [maker, name] : {std::pair{&startFace, tag + "/start/" + key},
+                                       std::pair{&endFace, tag + "/end/" + key}}) {
+                if (!maker->IsDone()) {
+                    throw Error("wrap onto a face", "the wrapped outline does not bound a face");
+                }
+                // Holes the other way round from the outline, whichever way they came.
+                ShapeFix_Face fix(maker->Face());
+                fix.FixOrientation();
+                fix.Perform();
+                faces.emplace_back(fix.Face(), name);
+            }
+
+            BRepBuilderAPI_Sewing sewing(1e-4);
+            for (const auto& [face, name] : faces) {
+                sewing.Add(face);
+            }
+            sewing.Perform();
+            const std::optional<TopoDS_Shape> solid = closedSolid(sewing.SewedShape());
+            if (!solid) {
+                throw Error("wrap onto a face", "the wrapped outline could not be made into a "
+                                                "solid");
+            }
+            requireValid(*solid, "wrap onto a face");
+            FaceNamer namer(*solid);
+            const TopTools_IndexedMapOfShape inSolid = mapOf(*solid, TopAbs_FACE);
+            for (const auto& [face, name] : faces) {
+                const TopoDS_Shape sewn = sewing.IsModified(face) ? sewing.Modified(face) : face;
+                if (inSolid.Contains(sewn)) {
+                    namer.offer(sewn, name);
+                } else {
+                    namer.offerUnnamedAt(pointOnFace(TopoDS::Face(face)), name);
+                }
+            }
+            solids.push_back(named(*solid, namer, tag));
+        }
+        return joinAll(std::move(solids));
     });
 }
 

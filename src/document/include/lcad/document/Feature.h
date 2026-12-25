@@ -269,6 +269,10 @@ struct Feature {
     /// in. Empty for a pull by `distance`.
     ObjectId extentBody;
     std::string extentFace;
+    /// With `extentFace`, the face is a round one, the face of a cylinder, and the outlines are
+    /// wrapped onto it, keeping their size, and stand `distance` out of it: an emboss, or
+    /// sunk into it for a negative distance. The sketch's plane is parallel to its axis.
+    bool wrap = false;
 
     // Revolve
 

@@ -57,8 +57,12 @@ programs call extrude).
    Direction**, pulls the other way. **Direction** pulls to one side, by the same amount to
    both sides (**Symmetric**), by different amounts (**Two Sides**), up to a flat face you
    click in the 3D view (**To Face**), which it then follows, or through every body that way
-   (**Through All**: **Flip Direction** chooses the way). **Taper** leans the sides in as the pull goes out (negative
-   leans them out); it works on a pull to one side.
+   (**Through All**: **Flip Direction** chooses the way). **Taper** leans the sides in as the
+   pull goes out (negative leans them out); it works on a pull to one side.
+   **Wrap Onto Face** embosses the outline onto a round face you click: it is laid round the
+   face keeping its size, as a label is stuck on a can, and stands **Depth** out of it; a
+   negative depth sinks it in, and Cut cuts it out of the body. The sketch's plane has to be
+   parallel to the axis of the round face, as a plane that touches it is.
 4. **Operation**: a **New Body**, **Join** it to a body, **Cut** it out of one, or keep only
    what it shares with one (**Intersect**). Until you choose, LCAD guesses: a pull that lies
    mostly inside a body cuts it, one that touches a body joins it, one on its own is a new body.

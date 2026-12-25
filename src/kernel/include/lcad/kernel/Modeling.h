@@ -88,6 +88,19 @@ struct Region {
 [[nodiscard]] NamedShape pull(const Plane& plane, const std::vector<Region>& regions, double from,
                               double to, const std::string& tag, double taper = 0.0);
 
+/// Wraps regions of a plane onto `onto`, the round face of a cylinder whose axis the plane is
+/// parallel to, as a label goes round a can, and gives them a thickness: the solid reaches from
+/// `from` to `to` millimeters out of the face, away from its material; either may be negative,
+/// into it, and they must differ. Lengths across the axis are kept at the face's radius, lengths
+/// along it everywhere; the plane need not touch the face. Faces are named as by pull(): the
+/// start is the face at `from`, the end the face at `to`.
+///
+/// Throws kernel::Error if the face is not the face of a cylinder, the plane is not parallel
+/// to its axis, the outlines would go all the way round, or the solid would reach the axis.
+[[nodiscard]] NamedShape wrapPull(const Plane& plane, const std::vector<Region>& regions,
+                                  const Shape& onto, double from, double to,
+                                  const std::string& tag);
+
 /// Pulls regions of a plane along its normal, or against it, up to `limit`: the solid ends where
 /// it meets that plane, which need not be parallel to the regions'. The end is named as by
 /// pull(). Throws kernel::Error if the limit runs along the pull or passes through the regions.

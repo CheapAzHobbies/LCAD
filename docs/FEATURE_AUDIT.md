@@ -90,7 +90,7 @@ large project of its own. Both come after the gaps in mechanical modeling below.
 | Emboss and engrave text | Have | Create > Text. |
 | Rib | Have | Since 2026-12-09: from an open line of a sketch to the body, joined to it. |
 | Web (a grid of ribs) | Have | Since 2026-12-09: walls along open lines, carried on to the body. |
-| Emboss of a sketch onto a curved face | No | |
+| Emboss of a sketch onto a curved face | Have | Since 2026-12-25: Pull > Wrap Onto Face, onto the round face of a cylinder from a sketch on a plane parallel to its axis, raised or sunk. |
 | Primitives: box, cylinder, sphere, cone, torus | Have | |
 | Fillet, chamfer, shell | Have | One radius or distance per feature; chamfer by one distance or two. |
 | Draft | Have | Since 2026-11-12, about an origin or construction plane. |
@@ -206,5 +206,5 @@ large project of its own. Both come after the gaps in mechanical modeling below.
    surface loft and sweep, trimming, extending, and filling surfaces, construction points,
    sketch intersect, web, replace face, draft, curvature, and thickness analysis, folders in the
    timeline, configurations, exploded views, auxiliary and broken drawing views, GD&T,
-   surface finish, and weld symbols, rigid groups and motion links, and the Smooth (G2)
-   constraint. Done.
+   surface finish, and weld symbols, rigid groups and motion links, the Smooth (G2)
+   constraint, and an emboss wrapped onto a round face. Done.

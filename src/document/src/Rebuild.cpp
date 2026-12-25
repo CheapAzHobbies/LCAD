@@ -205,17 +205,31 @@ kernel::NamedShape madeBy(const Feature& feature, const Document& document,
         const bool exists = target != nullptr && bodies != nullptr &&
                             bodies->find(feature.extentBody) != bodies->end() &&
                             !bodies->at(feature.extentBody).shape.isNull();
+        const std::string goes = feature.wrap ? "it wraps onto" : "it goes up to";
         if (!exists) {
-            throw FeatureFailure(
-                target != nullptr ? "The body with the face it goes up to, " + target->name +
-                                        ", does not exist at this point in the timeline."
-                                  : std::string("The body with the face it goes up to is gone."));
+            throw FeatureFailure(target != nullptr
+                                     ? "The body with the face " + goes + ", " + target->name +
+                                           ", does not exist at this point in the timeline."
+                                     : "The body with the face " + goes + " is gone.");
         }
         const kernel::NamedShape& limitBody = bodies->at(feature.extentBody);
         const int index = kernel::findFace(limitBody, feature.extentFace);
         if (index < 0) {
-            throw FeatureFailure("The face it goes up to no longer exists: " +
+            throw FeatureFailure("The face " + goes + " no longer exists: " +
                                  describeName(document, feature.extentFace) + ".");
+        }
+        if (feature.wrap) {
+            // Joined or cut, it starts a little the other side of the face, so that it meets
+            // the body in a solid rather than in a face.
+            const double depth = feature.distance;
+            const double overlap = feature.operation == Operation::NewBody
+                                       ? 0.0
+                                       : std::min(0.1, std::abs(depth) / 4.0);
+            const double from = depth > 0.0 ? -overlap : overlap;
+            return kernel::wrapPull(
+                sketch->plane, regions,
+                kernel::subShape(limitBody.shape, kernel::SubShapeKind::Face, index), from, depth,
+                tag);
         }
         const auto limit = kernel::planeOfFace(
             kernel::subShape(limitBody.shape, kernel::SubShapeKind::Face, index));

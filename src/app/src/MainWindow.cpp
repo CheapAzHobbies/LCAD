@@ -993,8 +993,8 @@ void MainWindow::defineCommands() {
                          tr("Pull closed areas of a sketch into a solid, or cut them out of one"));
         c.iconName = QStringLiteral("pull");
         c.shortcuts = {QKeySequence(Qt::Key_E)};
-        c.aliases = {tr("extrude"), tr("cut"),  tr("push"),       tr("pad"),
-                     tr("pocket"),  tr("boss"), tr("extrude cut")};
+        c.aliases = {tr("extrude"), tr("cut"),         tr("push"),   tr("pad"),    tr("pocket"),
+                     tr("boss"),    tr("extrude cut"), tr("emboss"), tr("deboss"), tr("wrap")};
         c.run = [this](bool) { startFeature(FeatureKind::Pull); };
         c.isEnabled = hasSketch;
         m_commands->add(std::move(c));
@@ -4599,7 +4599,9 @@ void MainWindow::takeFeaturePicks() {
                 m_featurePanel->setExtentFace(item.body, named.faceNames[index], describe(item));
             } else if (!m_featurePanel->goesToFace()) {
                 statusBar()->showMessage(
-                    tr("To pull up to that face, choose To Face under Direction first."), 6000);
+                    tr("To pull up to that face, or wrap onto it, choose To Face or Wrap Onto "
+                       "Face under Direction first."),
+                    6000);
                 m_settingPicks = true;
                 m_viewport->clearSelection();
                 m_settingPicks = false;

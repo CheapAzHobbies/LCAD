@@ -138,6 +138,7 @@ private slots:
     void holesAreDrilledAtSketchPoints();
     void holesGoAtThePointsClicked();
     void aPullTapersOrGoesUpToAFace();
+    void aPullWrapsOntoARoundFace();
     void partsThatDoNotTouchAreBodiesOfTheirOwn();
     void parametersDriveTheModel();
     void configurationsSwitchTheModel();
@@ -2863,6 +2864,67 @@ void ModelingInterfaceTest::aPullTapersOrGoesUpToAFace() {
     QVERIFY(nearly(volumeOf(window, rise), pi * 25.0 * 8.0));
     render(window);
     keepFrame(window.grab().toImage(), "modeling-taper-to-face");
+}
+
+void ModelingInterfaceTest::aPullWrapsOntoARoundFace() {
+    MainWindow window;
+    show(window);
+    lcad::document::Document* document = window.document();
+    // A rod of radius 20, 60 up the Z axis, and a label 10 across and 8 up drawn on a plane
+    // that touches it on the -Y side.
+    const ObjectId rod = document->addBody("Rod", lcad::kernel::makeCylinder(20.0, 60.0));
+    const ObjectId sketch = document->addSketch(
+        "Label", lcad::kernel::makePlane({0.0, -20.0, 0.0}, {0.0, -1.0, 0.0}, {1.0, 0.0, 0.0}));
+    lcad::sketch::Sketch label;
+    (void)lcad::sketch::addRectangle(label, {-5.0, 20.0}, {5.0, 28.0});
+    document->setSketchGeometry(sketch, label, "Rectangle");
+    window.viewport()->setStandardView(StandardView::Home);
+    render(window);
+
+    window.browser()->setSelection({}, {sketch});
+    QVERIFY(trigger(window, "solid.pull"));
+    FeaturePanel* pull = panel(window);
+    QVERIFY(pull != nullptr);
+    QCOMPARE(pull->feature().regions.size(), std::size_t{1});
+    pull->setChoice(QStringLiteral("extent"), 5);
+    QVERIFY(pull->goesToFace());
+    QVERIFY(pull->feature().wrap);
+    auto* face = pull->findChild<QLabel*>(QStringLiteral("extentFace"));
+    QVERIFY(face->isVisible());
+    QVERIFY(face->text().contains(QStringLiteral("round face")));
+    // Nothing to wrap onto yet.
+    QVERIFY(!okButton(pull)->isEnabled());
+    // The round face clicked, off to the side of the label.
+    click(window, at(window, 20.0 * std::cos(-0.6), 20.0 * std::sin(-0.6), 50.0));
+    QVERIFY(!pull->feature().extentFace.empty());
+    QVERIFY(face->text().startsWith(QStringLiteral("Face of Rod")));
+    // The row of the face has room for its text, which takes two lines.
+    QVERIFY(face->height() >= face->heightForWidth(face->width()));
+    typeInto(pull, "distance", 1.5);
+    pull->setChoice(QStringLiteral("operation"), 1);
+    QTRY_VERIFY2(pull->errorText().isEmpty(), qPrintable(pull->errorText()));
+    QTest::qWait(50);
+    render(window);
+    keepFrame(window.grab().toImage(), "modeling-wrap-preview");
+    QTest::mouseClick(okButton(pull), Qt::LeftButton);
+    QTRY_VERIFY(panel(window) == nullptr);
+
+    // Raised 1.5 mm out of the rod, around it: 80 mm2 wrapped from radius 20 to 21.5.
+    const double raised = 80.0 / 20.0 * (21.5 * 21.5 - 400.0) / 2.0;
+    QVERIFY(
+        nearly(lcad::kernel::volume(document->findBody(rod)->shape), pi * 400.0 * 60.0 + raised));
+    const ObjectId emboss = document->features().back().id;
+    QVERIFY(document->findFeature(emboss)->wrap);
+
+    // Opened again from the timeline, it still wraps.
+    clickTimeline(window, emboss, true);
+    QVERIFY(panel(window) != nullptr);
+    QCOMPARE(panel(window)->findChild<QComboBox*>(QStringLiteral("extent"))->currentIndex(), 5);
+    QVERIFY(panel(window)->findChild<QLabel*>(QStringLiteral("extentFace"))->isVisible());
+    QTest::mouseClick(okButton(panel(window)), Qt::LeftButton);
+    QTRY_VERIFY(panel(window) == nullptr);
+    render(window);
+    keepFrame(window.grab().toImage(), "modeling-wrap");
 }
 
 void ModelingInterfaceTest::partsThatDoNotTouchAreBodiesOfTheirOwn() {

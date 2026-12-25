@@ -643,6 +643,9 @@ nlohmann::ordered_json writeFeature(const Feature& feature) {
     if (!feature.extentFace.empty()) {
         out["extentBody"] = feature.extentBody.value;
         out["extentFace"] = feature.extentFace;
+        if (feature.wrap) {
+            out["wrap"] = true;
+        }
     }
     if (feature.kind == FeatureKind::Hole) {
         out["holeKind"] = toString(feature.holeKind);
@@ -877,6 +880,7 @@ Feature readFeature(const json& entry, const std::filesystem::path& path) {
     if (entry.contains("extentFace")) {
         feature.extentBody = ObjectId{idMember(entry, "extentBody", where, path)};
         feature.extentFace = stringMember(entry, "extentFace", where, path);
+        feature.wrap = entry.contains("wrap") && boolMember(entry, "wrap", where, path);
     }
     if (feature.kind == FeatureKind::Loft || feature.kind == FeatureKind::SurfaceLoft) {
         const json& sections = member(entry, "sections", where, path);

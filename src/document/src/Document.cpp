@@ -2131,13 +2131,14 @@ std::string Document::orderProblem(const std::vector<ObjectId>& order) const {
                        ", so it cannot come before it.";
             }
         }
-        // A pull up to a face comes after what makes the face.
+        // A pull up to a face, or wrapped onto one, comes after what makes the face.
         if (const Body* limit = findBody(feature.extentBody);
             limit != nullptr && !feature.extentFace.empty()) {
             const Feature* maker = findFeature(limit->madeBy);
             const ObjectId first = maker != nullptr ? maker->id : limit->id;
             if (first != feature.id && at(first) > place) {
-                return feature.name + " goes up to a face of " + limit->name +
+                return feature.name + (feature.wrap ? " wraps onto" : " goes up to") +
+                       " a face of " + limit->name +
                        (maker != nullptr ? ", which " + maker->name + " makes" : std::string()) +
                        ", so it cannot come before it.";
             }
