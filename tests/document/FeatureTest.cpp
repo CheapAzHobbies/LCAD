@@ -1779,6 +1779,100 @@ TEST_CASE("A flat pattern lays a bent sheet out flat, and follows it", "[documen
     CHECK_THAT(document.featureError(pattern), ContainsSubstring("K factor"));
 }
 
+TEST_CASE("Edge flanges bend a sheet's edges up, and follow its sketch", "[document][feature]") {
+    // A plate 60 by 40, 2 thick, from a dimensioned sketch.
+    Bracket made;
+    drawOutline(made, 60.0, 40.0);
+    made.plate = made.document.addFeature(pullOf(made.outline, 2.0));
+    Document& document = made.document;
+    const ObjectId plate = document.findFeature(made.plate)->body;
+    // Its edge along the top of the right end.
+    const auto edgeAt = [&](double x) {
+        const lcad::kernel::NamedShape named = document.namedBody(plate);
+        const std::vector<std::string> names = lcad::kernel::edgeNames(named);
+        for (int i = 0;
+             i < lcad::kernel::subShapeCount(named.shape, lcad::kernel::SubShapeKind::Edge); ++i) {
+            const auto box = lcad::kernel::boundingBox(
+                lcad::kernel::subShape(named.shape, lcad::kernel::SubShapeKind::Edge, i));
+            if (box && std::abs(box->min.x - x) < 1e-6 && std::abs(box->max.x - x) < 1e-6 &&
+                std::abs(box->min.z - 2.0) < 1e-6 && box->max.y - box->min.y > 1.0) {
+                return names[static_cast<std::size_t>(i)];
+            }
+        }
+        return std::string();
+    };
+    const std::string right = edgeAt(60.0);
+    REQUIRE_FALSE(right.empty());
+
+    Feature flange;
+    flange.kind = FeatureKind::EdgeFlange;
+    flange.body = plate;
+    flange.edges = {right};
+    flange.distance = 20.0;
+    flange.angle = 90.0;
+    flange.size = 3.0;
+    const ObjectId flanged = document.addFeature(flange);
+    REQUIRE(document.featureError(flanged).empty());
+    const double bend = pi / 4.0 * (25.0 - 9.0) * 40.0;
+    const auto plateVolume = [&] { return lcad::kernel::volume(document.findBody(plate)->shape); };
+    CHECK_THAT(plateVolume(), WithinRel(60.0 * 40.0 * 2.0 + bend + 20.0 * 40.0 * 2.0, 1e-6));
+    CHECK_THAT(lcad::kernel::boundingBox(document.findBody(plate)->shape)->max.z,
+               WithinAbs(25.0, 1e-6));
+
+    // Wider, and the flange goes with the end of the plate.
+    made.setWidth(80.0);
+    REQUIRE(document.featureError(flanged).empty());
+    CHECK_THAT(plateVolume(), WithinRel(80.0 * 40.0 * 2.0 + bend + 20.0 * 40.0 * 2.0, 1e-6));
+    CHECK_THAT(lcad::kernel::boundingBox(document.findBody(plate)->shape)->max.x,
+               WithinAbs(85.0, 1e-6));
+
+    // Laid out flat again from the underside.
+    std::string under;
+    const lcad::kernel::NamedShape named = document.namedBody(plate);
+    for (std::size_t i = 0; i < named.faceNames.size(); ++i) {
+        const auto plane = lcad::kernel::planeOfFace(
+            lcad::kernel::subShape(named.shape, lcad::kernel::SubShapeKind::Face, int(i)));
+        if (plane && plane->normal.z < -0.999) {
+            under = named.faceNames[i];
+        }
+    }
+    REQUIRE_FALSE(under.empty());
+    Feature flat;
+    flat.kind = FeatureKind::FlatPattern;
+    flat.tools = {plate};
+    flat.faces = {under};
+    flat.size = 0.5;
+    const ObjectId pattern = document.addFeature(flat);
+    REQUIRE(document.featureError(pattern).empty());
+    CHECK_THAT(
+        lcad::kernel::boundingBox(document.findBody(document.findFeature(pattern)->body)->shape)
+            ->max.x,
+        WithinAbs(80.0 + 20.0 + pi / 2.0 * (3.0 + 0.5 * 2.0), 1e-4));
+
+    // Down the other way, saved and opened again.
+    Feature down = *document.findFeature(flanged);
+    down.flipped = true;
+    document.changeFeature(flanged, down);
+    REQUIRE(document.featureError(flanged).empty());
+    CHECK_THAT(lcad::kernel::boundingBox(document.findBody(plate)->shape)->min.z,
+               WithinAbs(-23.0, 1e-6));
+    const lcad::test::TempDir directory;
+    const auto path = directory.file("flange.lcad");
+    saveDocument(document, path);
+    const LoadedDocument loaded = loadDocument(path);
+    CHECK(loaded.warnings.empty());
+    CHECK(loaded.document->findFeature(flanged)->flipped);
+    CHECK(*loaded.document->findFeature(flanged) == *document.findFeature(flanged));
+    CHECK_THAT(lcad::kernel::volume(loaded.document->findBody(plate)->shape),
+               WithinRel(plateVolume(), 1e-9));
+
+    // Not flat back onto itself.
+    Feature folded = *document.findFeature(flanged);
+    folded.angle = 180.0;
+    document.changeFeature(flanged, folded);
+    CHECK_THAT(document.featureError(flanged), ContainsSubstring("angle"));
+}
+
 TEST_CASE("Parameters drive sketch dimensions and feature values", "[document][feature]") {
     Bracket made;
     drawOutline(made, 60.0, 40.0);

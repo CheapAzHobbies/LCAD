@@ -153,10 +153,21 @@ made from.
 
 ## Sheet metal
 
-Model a bent sheet as any solid of even thickness, with round bends between its flat faces: pull
-the profile of a bracket, with an arc at each bend (inside and outside, the thickness apart),
-or thicken a surface. **Create > Sheet Metal > Flat Pattern** then lays it out flat, the way it
-is cut from a sheet before it is bent. Click the flat face that stays where it is: each bend
+Model a bent sheet as any solid of even thickness, with round bends between its flat faces:
+start from a plate, pulled from a sketch, and bend its edges up with **Edge Flange**; or pull
+the profile of a bracket, with an arc at each bend (inside and outside, the thickness apart);
+or thicken a surface.
+
+**Create > Sheet Metal > Edge Flange** bends a sheet up along the straight edges you click,
+where its face meets the edge face across its thickness: round a **Bend radius** inside the
+bend (0 bends it sharp), by the **Angle** (90° stands the flange square to the sheet), and on
+for the **Length** past the bend, all along each edge. It bends toward the side of the face the
+edge is on; **Bend the Other Way** bends it toward the other. Flange both ends of a plate for a
+channel, or the end of a flange for another bend. Flanges on edges that meet at a corner run
+into each other there, with no relief cut between them.
+
+**Create > Sheet Metal > Flat Pattern** lays a bent sheet out flat, the way it is cut from a
+sheet before it is bent. Click the flat face that stays where it is: each bend
 opens out from there, and the faces past it follow, until the whole sheet lies in that face's
 plane. The panel says how thick the sheet is and how many bends it found.
 
@@ -169,8 +180,7 @@ The flat pattern is a body of its own, named **Flat Pattern**, lying where the f
 it overlaps the bent sheet there: hide one to see the other, or move it. It follows the sheet
 when the sheet changes. Holes in the sheet, in its flat faces or its bends, come out laid flat
 with it. To have it cut, hide the bent sheet, put the flat pattern on a drawing in a view from
-above, and **Export DXF**. There are no flanges or bends as tools of their own yet, and no bend
-lines on the flat pattern.
+above, and **Export DXF**. There are no bend lines on the flat pattern yet.
 
 ## Holes
 

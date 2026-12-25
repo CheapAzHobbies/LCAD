@@ -178,3 +178,105 @@ TEST_CASE("A bent sheet is laid out flat, its bends their neutral length", "[ker
     const NamedShape ball = nameFaces(makeSphere(10.0), "7/");
     CHECK_THROWS_AS(unfold(ball, 0, 0.44, "2"), Error);
 }
+
+namespace {
+
+// The straight edge of a shape that runs along Y at (x, z).
+int edgeAlongY(const NamedShape& shape, double x, double z) {
+    for (int i = 0; i < subShapeCount(shape.shape, SubShapeKind::Edge); ++i) {
+        const auto box = boundingBox(subShape(shape.shape, SubShapeKind::Edge, i));
+        if (box && std::abs(box->min.x - x) < 1e-6 && std::abs(box->max.x - x) < 1e-6 &&
+            std::abs(box->min.z - z) < 1e-6 && std::abs(box->max.z - z) < 1e-6 &&
+            box->max.y - box->min.y > 1.0) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+} // namespace
+
+TEST_CASE("A sheet's edges take flanges, which lay out flat again", "[kernel][sheet]") {
+    // A plate 40 by 20, 2 thick.
+    const Plane p = planeXY();
+    const NamedShape plate =
+        pull(p,
+             {Region{{segment(p, {0, 0}, {40, 0}, "1"), segment(p, {40, 0}, {40, 20}, "2"),
+                      segment(p, {40, 20}, {0, 20}, "3"), segment(p, {0, 20}, {0, 0}, "4")},
+                     {}}},
+             0.0, 2.0, "1");
+    const int right = edgeAlongY(plate, 40.0, 2.0);
+    const int left = edgeAlongY(plate, 0.0, 2.0);
+    REQUIRE(right >= 0);
+    REQUIRE(left >= 0);
+    const double bend = pi / 4.0 * (25.0 - 9.0) * 20.0;
+
+    // Up from the right edge: a bend of inside radius 3, and 20 more.
+    const NamedShape l = edgeFlanges(plate, {right}, 20.0, pi / 2.0, 3.0, false, "2");
+    REQUIRE(isValid(l.shape));
+    CHECK_THAT(volume(l.shape), WithinAbs(1600.0 + bend + 800.0, 1e-3));
+    auto box = boundingBox(l.shape);
+    CHECK_THAT(box->max.x, WithinAbs(45.0, 1e-6));
+    CHECK_THAT(box->max.z, WithinAbs(25.0, 1e-6));
+    CHECK_THAT(box->min.z, WithinAbs(0.0, 1e-6));
+    bool named = false;
+    for (const std::string& name : l.faceNames) {
+        named = named || name.rfind("2/flange/1/", 0) == 0;
+    }
+    CHECK(named);
+    // The plate's faces keep their names.
+    for (const std::string& name : plate.faceNames) {
+        if (name.find("/side/2") == std::string::npos) {
+            CHECK(findFace(l, name) >= 0);
+        }
+    }
+    // Laid out flat, it is the plate again, longer by the flange and the bend.
+    const int under = flatFace(l, {0, 0, -1}, {10, 10, 0});
+    REQUIRE(under >= 0);
+    CHECK(sheetFacts(l, under).bends == 1);
+    const double flat = 40.0 + 20.0 + pi / 2.0 * (3.0 + 0.44 * 2.0);
+    CHECK_THAT(boundingBox(unfold(l, under, 0.44, "3").shape)->max.x, WithinAbs(flat, 1e-4));
+
+    // Down instead; and at 45 degrees.
+    const NamedShape down = edgeFlanges(plate, {right}, 20.0, pi / 2.0, 3.0, true, "2");
+    REQUIRE(isValid(down.shape));
+    box = boundingBox(down.shape);
+    CHECK_THAT(box->min.z, WithinAbs(-23.0, 1e-6));
+    CHECK_THAT(box->max.z, WithinAbs(2.0, 1e-6));
+    CHECK_THAT(volume(down.shape), WithinAbs(1600.0 + bend + 800.0, 1e-3));
+    const NamedShape slanted = edgeFlanges(plate, {right}, 20.0, pi / 4.0, 3.0, false, "2");
+    REQUIRE(isValid(slanted.shape));
+    CHECK_THAT(volume(slanted.shape), WithinAbs(1600.0 + bend / 2.0 + 800.0, 1e-3));
+
+    // Both ends at once: a channel.
+    const NamedShape u = edgeFlanges(plate, {left, right}, 20.0, pi / 2.0, 3.0, false, "2");
+    REQUIRE(isValid(u.shape));
+    CHECK(countTopology(u.shape).solids == 1);
+    CHECK_THAT(volume(u.shape), WithinAbs(1600.0 + 2.0 * (bend + 800.0), 1e-3));
+    box = boundingBox(u.shape);
+    CHECK_THAT(box->min.x, WithinAbs(-5.0, 1e-6));
+    CHECK_THAT(box->max.x, WithinAbs(45.0, 1e-6));
+
+    // A sharp bend, with no inside radius.
+    const NamedShape sharp = edgeFlanges(plate, {right}, 20.0, pi / 2.0, 0.0, false, "2");
+    REQUIRE(isValid(sharp.shape));
+    CHECK_THAT(volume(sharp.shape), WithinAbs(1600.0 + pi * 4.0 / 4.0 * 20.0 + 800.0, 1e-3));
+
+    CHECK_THROWS_AS(edgeFlanges(plate, {right}, 0.0, pi / 2.0, 3.0, false, "2"),
+                    std::invalid_argument);
+    CHECK_THROWS_AS(edgeFlanges(plate, {right}, 20.0, pi, 3.0, false, "2"), std::invalid_argument);
+    CHECK_THROWS_AS(edgeFlanges(plate, {right}, 20.0, pi / 2.0, -1.0, false, "2"),
+                    std::invalid_argument);
+    CHECK_THROWS_AS(edgeFlanges(plate, {}, 20.0, pi / 2.0, 3.0, false, "2"), std::invalid_argument);
+    // Not on the round edge of the bend.
+    int curved = -1;
+    for (int i = 0; i < subShapeCount(l.shape, SubShapeKind::Edge); ++i) {
+        const auto box2 = boundingBox(subShape(l.shape, SubShapeKind::Edge, i));
+        if (box2 && box2->max.y - box2->min.y < 1e-6 && box2->max.x - box2->min.x > 1.0 &&
+            box2->max.z - box2->min.z > 1.0) {
+            curved = i;
+        }
+    }
+    REQUIRE(curved >= 0);
+    CHECK_THROWS_AS(edgeFlanges(l, {curved}, 20.0, pi / 2.0, 3.0, false, "2"), Error);
+}

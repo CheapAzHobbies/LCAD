@@ -503,6 +503,8 @@ QString TimelineStrip::iconName(document::ObjectId item) const {
             return QStringLiteral("text");
         case FeatureKind::FlatPattern:
             return QStringLiteral("flat-pattern");
+        case FeatureKind::EdgeFlange:
+            return QStringLiteral("edge-flange");
         }
     }
     return QStringLiteral("box");

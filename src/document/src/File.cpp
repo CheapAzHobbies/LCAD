@@ -679,7 +679,7 @@ nlohmann::ordered_json writeFeature(const Feature& feature) {
         out["pathSketch"] = feature.pathSketch.value;
     }
     if (feature.kind == FeatureKind::Rib || feature.kind == FeatureKind::TrimSurface ||
-        feature.kind == FeatureKind::Web) {
+        feature.kind == FeatureKind::Web || feature.kind == FeatureKind::EdgeFlange) {
         out["flipped"] = feature.flipped;
     }
     if (feature.kind == FeatureKind::FillSurface) {
@@ -920,7 +920,7 @@ Feature readFeature(const json& entry, const std::filesystem::path& path) {
         feature.pathSketch = ObjectId{idMember(entry, "pathSketch", where, path)};
     }
     if (feature.kind == FeatureKind::Rib || feature.kind == FeatureKind::TrimSurface ||
-        feature.kind == FeatureKind::Web) {
+        feature.kind == FeatureKind::Web || feature.kind == FeatureKind::EdgeFlange) {
         feature.flipped = boolMember(entry, "flipped", where, path);
     }
     if (feature.kind == FeatureKind::FillSurface) {

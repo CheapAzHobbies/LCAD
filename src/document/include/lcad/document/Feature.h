@@ -131,6 +131,10 @@ enum class FeatureKind {
     /// staying where it is and each bend opened out to the length of its neutral layer, which
     /// lies `size` (the K factor, 0 to 1) of the way through the sheet from the inside.
     FlatPattern,
+    /// Flanges on straight `edges` of the sheet `body`: at each, the sheet bends `angle` degrees
+    /// round an inside radius of `size`, toward the side of its face there (the other side if
+    /// `flipped`), and goes on `distance` past the bend.
+    EdgeFlange,
 };
 
 [[nodiscard]] const char* toString(FeatureKind kind);

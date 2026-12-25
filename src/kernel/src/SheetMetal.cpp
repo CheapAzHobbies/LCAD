@@ -11,6 +11,7 @@
 #include <BRepAlgoAPI_Fuse.hxx>
 #include <BRepBuilderAPI_MakeEdge.hxx>
 #include <BRepBuilderAPI_MakeFace.hxx>
+#include <BRepBuilderAPI_MakeWire.hxx>
 #include <BRepBuilderAPI_Transform.hxx>
 #include <BRepCheck_Analyzer.hxx>
 #include <BRepClass_FaceClassifier.hxx>
@@ -19,11 +20,13 @@
 #include <BRepTools.hxx>
 #include <BRepTopAdaptor_FClass2d.hxx>
 #include <BRep_Tool.hxx>
+#include <GC_MakeArcOfCircle.hxx>
 #include <Geom2dConvert.hxx>
 #include <Geom2d_BSplineCurve.hxx>
 #include <Geom2d_Curve.hxx>
 #include <Geom2d_TrimmedCurve.hxx>
 #include <Geom_Plane.hxx>
+#include <Geom_TrimmedCurve.hxx>
 #include <IntCurvesFace_ShapeIntersector.hxx>
 #include <ShapeAnalysis_FreeBounds.hxx>
 #include <ShapeFix_Face.hxx>
@@ -443,6 +446,92 @@ private:
     Unfolded m_result;
 };
 
+// The flange on one edge of a sheet, as a solid of its own that meets the sheet's edge face.
+TopoDS_Shape flangeOn(const TopoDS_Shape& solid,
+                      const TopTools_IndexedDataMapOfShapeListOfShape& edgeFaces,
+                      const TopoDS_Edge& edge, double length, double angle, double radius,
+                      bool flip) {
+    const char* const what = "edge flange";
+    const BRepAdaptor_Curve curve(edge);
+    if (curve.GetType() != GeomAbs_Line) {
+        throw Error(what, "a flange goes on a straight edge");
+    }
+    const gp_Pnt start = curve.Value(curve.FirstParameter());
+    const gp_Pnt end = curve.Value(curve.LastParameter());
+    std::vector<TopoDS_Face> faces;
+    for (const TopoDS_Shape& face : edgeFaces.FindFromKey(edge)) {
+        faces.push_back(TopoDS::Face(face));
+    }
+    if (faces.size() != 2 || BRepAdaptor_Surface(faces[0]).GetType() != GeomAbs_Plane ||
+        BRepAdaptor_Surface(faces[1]).GetType() != GeomAbs_Plane) {
+        throw Error(what, "a flange goes on an edge between two flat faces");
+    }
+    std::vector<gp_Dir> normals;
+    for (const TopoDS_Face& face : faces) {
+        const gp_Pnt2d at = middleOn(edge, face);
+        normals.push_back(normalAt(face, at.X(), at.Y()));
+    }
+    if (std::abs(normals[0].Dot(normals[1])) > 1e-6) {
+        throw Error(what, "a flange goes on an edge where the sheet's face meets its edge face "
+                          "square");
+    }
+    // The sheet's face is the one it is thin from; the other is the face across its thickness.
+    const double through0 = thicknessFrom(solid, faces[0]);
+    const double through1 = thicknessFrom(solid, faces[1]);
+    const bool firstIsFace = through0 <= through1;
+    const double thickness = firstIsFace ? through0 : through1;
+    const gp_Dir up = firstIsFace ? normals[0] : normals[1];
+    const gp_Dir out = firstIsFace ? normals[1] : normals[0];
+
+    // In the plane square to the edge where it starts: x out from the edge face, y toward the
+    // side it bends to, the inside of the bend.
+    const gp_Dir toward = flip ? up.Reversed() : up;
+    const double inside = flip ? thickness : 0.0;
+    const double outside = flip ? 0.0 : -thickness;
+    const auto at = [&](double x, double y) {
+        return start.Translated(gp_Vec(out) * x + gp_Vec(toward) * y);
+    };
+    const double cy = inside + radius;
+    const auto round = [&](double r, double phi) {
+        return at(r * std::cos(phi), cy + r * std::sin(phi));
+    };
+    const double from = -pi / 2.0;
+    const double to = from + angle;
+    const double middle = from + angle / 2.0;
+    const gp_Vec on = (gp_Vec(out) * -std::sin(to) + gp_Vec(toward) * std::cos(to)) * length;
+    const gp_Pnt innerStart = at(0.0, inside);
+    const gp_Pnt innerEnd = round(radius, to);
+    const gp_Pnt outerStart = at(0.0, outside);
+    const gp_Pnt outerEnd = round(radius + thickness, to);
+
+    BRepBuilderAPI_MakeWire wire;
+    if (radius > lengthTolerance) {
+        wire.Add(BRepBuilderAPI_MakeEdge(
+                     GC_MakeArcOfCircle(innerStart, round(radius, middle), innerEnd).Value())
+                     .Edge());
+    }
+    wire.Add(BRepBuilderAPI_MakeEdge(innerEnd, innerEnd.Translated(on)).Edge());
+    wire.Add(BRepBuilderAPI_MakeEdge(innerEnd.Translated(on), outerEnd.Translated(on)).Edge());
+    wire.Add(BRepBuilderAPI_MakeEdge(outerEnd.Translated(on), outerEnd).Edge());
+    wire.Add(
+        BRepBuilderAPI_MakeEdge(
+            GC_MakeArcOfCircle(outerEnd, round(radius + thickness, middle), outerStart).Value())
+            .Edge());
+    wire.Add(BRepBuilderAPI_MakeEdge(outerStart, innerStart).Edge());
+    if (!wire.IsDone()) {
+        throw Error(what, "the flange's outline did not close");
+    }
+    BRepBuilderAPI_MakeFace section(wire.Wire(), true);
+    if (!section.IsDone()) {
+        throw Error(what, "the flange's outline is not flat");
+    }
+    BRepPrimAPI_MakePrism prism(section.Face(), gp_Vec(start, end));
+    if (!prism.IsDone()) {
+        throw Error(what, "the flange could not be made along the edge");
+    }
+    return prism.Shape();
+}
+
 const TopoDS_Shape& sheetSolid(const NamedShape& sheet) {
     const TopoDS_Shape& shape = occt::unwrap(sheet.shape);
     if (shape.IsNull() || !TopExp_Explorer(shape, TopAbs_SOLID).More()) {
@@ -456,6 +545,51 @@ const TopoDS_Shape& sheetSolid(const NamedShape& sheet) {
 SheetFacts sheetFacts(const NamedShape& sheet, int face) {
     return occt::guarded("unfold",
                          [&] { return Unfolder(sheetSolid(sheet), face, 0.5, false).run().facts; });
+}
+
+NamedShape edgeFlanges(const NamedShape& sheet, const std::vector<int>& edges, double length,
+                       double angle, double radius, bool flip, const std::string& tag) {
+    if (!std::isfinite(length) || length <= lengthTolerance) {
+        throw std::invalid_argument("edgeFlanges: the length has to be more than zero");
+    }
+    if (!std::isfinite(angle) || angle <= 1e-6 || angle >= pi - 1e-6) {
+        throw std::invalid_argument("edgeFlanges: the angle has to be more than 0 and less "
+                                    "than 180 degrees");
+    }
+    if (!std::isfinite(radius) || radius < 0.0) {
+        throw std::invalid_argument("edgeFlanges: the bend radius cannot be less than zero");
+    }
+    if (edges.empty()) {
+        throw std::invalid_argument("edgeFlanges: there are no edges");
+    }
+    const TopoDS_Shape& solid = occt::unwrap(sheet.shape);
+    if (solid.IsNull() || !TopExp_Explorer(solid, TopAbs_SOLID).More()) {
+        throw Error("edge flange", "only a solid sheet takes a flange");
+    }
+    std::vector<TopoDS_Shape> flanges = occt::guarded("edge flange", [&] {
+        TopTools_IndexedMapOfShape all;
+        TopExp::MapShapes(solid, TopAbs_EDGE, all);
+        TopTools_IndexedDataMapOfShapeListOfShape edgeFaces;
+        TopExp::MapShapesAndAncestors(solid, TopAbs_EDGE, TopAbs_FACE, edgeFaces);
+        std::vector<TopoDS_Shape> made;
+        for (const int index : edges) {
+            if (index < 0 || index >= all.Extent()) {
+                throw std::out_of_range("edgeFlanges: there is no edge " + std::to_string(index));
+            }
+            made.push_back(flangeOn(solid, edgeFaces, TopoDS::Edge(all.FindKey(index + 1)), length,
+                                    angle, radius, flip));
+        }
+        return made;
+    });
+    // Each from the sheet as it was, then joined on in turn.
+    NamedShape result = sheet;
+    for (std::size_t i = 0; i < flanges.size(); ++i) {
+        result = combine(
+            result,
+            nameFaces(occt::wrap(flanges[i]), tag + "/flange/" + std::to_string(i + 1) + "/"),
+            Combination::Join);
+    }
+    return result;
 }
 
 NamedShape unfold(const NamedShape& sheet, int face, double kFactor, const std::string& tag) {

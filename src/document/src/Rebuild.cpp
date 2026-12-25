@@ -1876,6 +1876,32 @@ kernel::NamedShape evaluate(const Feature& feature, const Document& document,
             }
             return kernel::offsetSurface(found->second, feature.size, tag);
         }
+        case FeatureKind::EdgeFlange: {
+            const kernel::NamedShape& body = targetOf(feature, document, bodies);
+            if (feature.edges.empty()) {
+                throw FeatureFailure("It has no edges to go on.");
+            }
+            std::vector<int> edges;
+            for (const std::string& name : feature.edges) {
+                const int edge = kernel::findEdge(body, name);
+                if (edge < 0) {
+                    throw FeatureFailure("An edge it goes on no longer exists: " +
+                                         describeName(document, name) + ".");
+                }
+                edges.push_back(edge);
+            }
+            if (!std::isfinite(feature.distance) || feature.distance <= 1e-7) {
+                throw FeatureFailure("Its length has to be more than zero.");
+            }
+            if (!std::isfinite(feature.angle) || feature.angle <= 0.0 || feature.angle >= 180.0) {
+                throw FeatureFailure("Its angle has to be more than 0 and less than 180 degrees.");
+            }
+            if (!std::isfinite(feature.size) || feature.size < 0.0) {
+                throw FeatureFailure("Its bend radius cannot be less than zero.");
+            }
+            return kernel::edgeFlanges(body, edges, feature.distance, feature.angle * pi / 180.0,
+                                       feature.size, feature.flipped, tag);
+        }
         case FeatureKind::FlatPattern: {
             const auto found =
                 feature.tools.empty() ? bodies.end() : bodies.find(feature.tools.front());

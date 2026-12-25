@@ -1058,6 +1058,14 @@ void MainWindow::defineCommands() {
         c.isEnabled = hasSketch;
         m_commands->add(std::move(c));
 
+        c = make("sheet.edgeFlange", tr("&Edge Flange"), create,
+                 tr("Bend a sheet up along its straight edges into flanges: click the edges"));
+        c.iconName = QStringLiteral("edge-flange");
+        c.aliases = {tr("sheet metal"), tr("flange"), tr("bend"), tr("fold"), tr("hem")};
+        c.run = [this](bool) { startFeature(FeatureKind::EdgeFlange); };
+        c.isEnabled = hasBody;
+        m_commands->add(std::move(c));
+
         c = make("sheet.flatPattern", tr("&Flat Pattern"), create,
                  tr("Lay a bent sheet out flat, as a body of its own: click the face that stays "
                     "where it is"));
@@ -2378,7 +2386,7 @@ void MainWindow::createTopBar() {
                           action("surface.offset")});
     QMenu* sheetMetal = create->addMenu(tr("Sheet &Metal"));
     sheetMetal->setObjectName(QStringLiteral("menu.sheetMetal"));
-    sheetMetal->addAction(action("sheet.flatPattern"));
+    sheetMetal->addActions({action("sheet.edgeFlange"), action("sheet.flatPattern")});
     QMenu* pattern = create->addMenu(tr("&Pattern"));
     pattern->setObjectName(QStringLiteral("menu.pattern"));
     pattern->addActions({action("solid.patternRectangular"), action("solid.patternCircular"),

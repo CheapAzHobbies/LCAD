@@ -1157,6 +1157,24 @@ const QHash<QString, Drawing>& drawings() {
              i.fill({{6.5, 11}, {17.5, 11}, {12, 14}});
              i.poly({{6.5, 11}, {17.5, 11}, {12, 14}});
          }},
+        {QStringLiteral("edge-flange"),
+         [](const Ink& i) {
+             // A sheet seen end on, bent up round a curve at its edge into a flange.
+             QPainterPath sheet;
+             sheet.moveTo(2, 20);
+             sheet.lineTo(14, 20);
+             sheet.arcTo(QRectF(9, 10, 10, 10), 270, 90);
+             sheet.lineTo(19, 3);
+             sheet.lineTo(22, 3);
+             sheet.lineTo(22, 15);
+             sheet.arcTo(QRectF(6, 7, 16, 16), 0, -90);
+             sheet.lineTo(2, 23);
+             sheet.closeSubpath();
+             i.p.drawPath(sheet);
+             i.line(16, 6, 16, 11);
+             i.line(14.8, 7.2, 16, 6);
+             i.line(17.2, 7.2, 16, 6);
+         }},
         {QStringLiteral("flat-pattern"),
          [](const Ink& i) {
              // A bent sheet, and the same sheet laid out flat below it, its bend marked.

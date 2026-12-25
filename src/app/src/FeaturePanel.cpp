@@ -162,6 +162,8 @@ QString featureKindName(FeatureKind kind) {
         return FeaturePanel::tr("Fill");
     case FeatureKind::FlatPattern:
         return FeaturePanel::tr("Flat Pattern");
+    case FeatureKind::EdgeFlange:
+        return FeaturePanel::tr("Edge Flange");
     case FeatureKind::TrimSurface:
         return FeaturePanel::tr("Trim Surface");
     case FeatureKind::Combine:
@@ -619,6 +621,27 @@ FeaturePanel::FeaturePanel(FeatureKind kind, const document::Document* document,
         m_distance->setValue(10.0);
         m_distance->setToolTip(tr("How far the surface goes on past each edge, square to it."));
         break;
+    case FeatureKind::EdgeFlange: {
+        m_distance =
+            addField(QStringLiteral("distance"), tr("Length"), 0.0, largestInput, tr(" mm"));
+        m_distance->setValue(20.0);
+        m_distance->setToolTip(tr("How far the flange goes on past the bend."));
+        m_angle = addField(QStringLiteral("angle"), tr("Angle"), 0.0, 180.0, tr("°"));
+        m_angle->setValue(90.0);
+        m_angle->setToolTip(tr("How far it bends: 90° stands it square to the sheet."));
+        m_size = addField(QStringLiteral("size"), tr("Bend radius"), 0.0, largestInput, tr(" mm"));
+        m_size->setValue(1.0);
+        m_size->setToolTip(tr("The radius inside the bend. 0 bends it sharp."));
+        auto* flip = new QPushButton(tr("Bend the Other Way"), this);
+        flip->setObjectName(QStringLiteral("flipFlange"));
+        flip->setToolTip(tr("Bend toward the other side of the sheet."));
+        connect(flip, &QPushButton::clicked, this, [this] {
+            m_feature.flipped = !m_feature.flipped;
+            readFields();
+        });
+        m_form->addRow(QString(), flip);
+        break;
+    }
     case FeatureKind::FlatPattern:
         m_sheet = new QLabel(this);
         m_sheet->setObjectName(QStringLiteral("sheetFacts"));
@@ -1747,7 +1770,7 @@ void FeaturePanel::setFeature(const document::Feature& feature) {
     if (auto* other = findChild<QDoubleSpinBox*>(QStringLiteral("size2"))) {
         other->setValue(feature.size2);
     }
-    if (feature.kind == FeatureKind::ExtendSurface) {
+    if (feature.kind == FeatureKind::ExtendSurface || feature.kind == FeatureKind::EdgeFlange) {
         m_distance->setValue(feature.distance);
     }
     if (auto* smooth = findChild<QCheckBox*>(QStringLiteral("tangentFill"))) {
@@ -2152,6 +2175,7 @@ bool FeaturePanel::hasInput() const {
     case FeatureKind::Chamfer:
     case FeatureKind::ExtendSurface:
     case FeatureKind::FillSurface:
+    case FeatureKind::EdgeFlange:
         return m_feature.body.isValid() && !m_feature.edges.empty();
     case FeatureKind::FlatPattern:
         return !m_feature.tools.empty() && m_feature.tools.front().isValid() &&
@@ -2541,7 +2565,8 @@ void FeaturePanel::readFields() {
         m_feature.body =
             document::ObjectId{m_body->count() > 0 ? m_body->currentData().toULongLong() : 0};
     }
-    if (m_feature.kind == FeatureKind::Web || m_feature.kind == FeatureKind::ExtendSurface) {
+    if (m_feature.kind == FeatureKind::Web || m_feature.kind == FeatureKind::ExtendSurface ||
+        m_feature.kind == FeatureKind::EdgeFlange) {
         m_feature.distance = m_distance->value();
     }
     if (auto* smooth = findChild<QCheckBox*>(QStringLiteral("tangentFill"))) {
@@ -2919,6 +2944,21 @@ void FeaturePanel::updatePicked() {
             const std::size_t count = m_feature.edges.size();
             text = (count == 1 ? tr("1 edge of %1 extended.")
                                : tr("%1 edges of %2 extended.").arg(count))
+                       .arg(QString::fromStdString(body->name)) +
+                   QLatin1Char(' ') + tr("Shift-click picks more, or lets one go.");
+        }
+        break;
+    }
+    case FeatureKind::EdgeFlange: {
+        const document::Body* body = m_document->findBody(m_feature.body);
+        if (body == nullptr || m_feature.edges.empty()) {
+            text = tr("Click straight edges of a sheet in the 3D view, where its face meets the "
+                      "edge across its thickness. It bends up from each toward the face's side. "
+                      "Shift-click picks more.");
+        } else {
+            const std::size_t count = m_feature.edges.size();
+            text = (count == 1 ? tr("A flange on 1 edge of %1.")
+                               : tr("Flanges on %1 edges of %2.").arg(count))
                        .arg(QString::fromStdString(body->name)) +
                    QLatin1Char(' ') + tr("Shift-click picks more, or lets one go.");
         }

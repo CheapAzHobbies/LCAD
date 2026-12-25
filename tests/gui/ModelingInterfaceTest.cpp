@@ -4,6 +4,7 @@
 #include <lcad/app/Commands.h>
 #include <lcad/app/ConfigurationsDialog.h>
 #include <lcad/app/FeaturePanel.h>
+#include <lcad/app/Icons.h>
 #include <lcad/app/MainWindow.h>
 #include <lcad/app/MeasurePanel.h>
 #include <lcad/app/ParametersDialog.h>
@@ -140,6 +141,7 @@ private slots:
     void aPullTapersOrGoesUpToAFace();
     void aPullWrapsOntoARoundFace();
     void aBentSheetIsLaidOutFlat();
+    void aSheetsEdgesAreBentIntoFlanges();
     void partsThatDoNotTouchAreBodiesOfTheirOwn();
     void parametersDriveTheModel();
     void configurationsSwitchTheModel();
@@ -3011,6 +3013,78 @@ void ModelingInterfaceTest::aBentSheetIsLaidOutFlat() {
     window.browser()->setSelection({}, {});
     render(window);
     keepFrame(window.grab().toImage(), "modeling-flat-pattern");
+}
+
+void ModelingInterfaceTest::aSheetsEdgesAreBentIntoFlanges() {
+    MainWindow window;
+    show(window);
+    lcad::document::Document* document = window.document();
+    // A plate 60 by 40, 2 thick.
+    const ObjectId plate = document->addBody("Plate", lcad::kernel::makeBox(60.0, 40.0, 2.0));
+    window.viewport()->setStandardView(StandardView::Home);
+    render(window);
+    // Its edges along Y at the top of each end.
+    std::vector<int> ends;
+    const lcad::kernel::Shape& shape = document->findBody(plate)->shape;
+    for (int i = 0; i < lcad::kernel::subShapeCount(shape, lcad::kernel::SubShapeKind::Edge); ++i) {
+        const auto box = lcad::kernel::boundingBox(
+            lcad::kernel::subShape(shape, lcad::kernel::SubShapeKind::Edge, i));
+        if (box && std::abs(box->min.z - 2.0) < 1e-9 && std::abs(box->max.z - 2.0) < 1e-9 &&
+            box->max.y - box->min.y > 1.0) {
+            ends.push_back(i);
+        }
+    }
+    QCOMPARE(ends.size(), std::size_t{2});
+
+    window.viewport()->setSelection({{plate, lcad::viewport::SelectedItem::Kind::Edge, ends[0]},
+                                     {plate, lcad::viewport::SelectedItem::Kind::Edge, ends[1]}});
+    QVERIFY(action(window, "sheet.edgeFlange")->isEnabled());
+    QVERIFY(trigger(window, "sheet.edgeFlange"));
+    FeaturePanel* flange = panel(window);
+    QVERIFY(flange != nullptr);
+    QCOMPARE(flange->feature().body, plate);
+    QCOMPARE(flange->feature().edges.size(), std::size_t{2});
+    QVERIFY(flange->findChild<QLabel*>(QStringLiteral("featureInput"))
+                ->text()
+                .contains(QStringLiteral("2 edges of Plate")));
+    typeInto(flange, "distance", 15.0);
+    typeInto(flange, "size", 3.0);
+    QTRY_VERIFY2(flange->errorText().isEmpty(), qPrintable(flange->errorText()));
+    QTest::qWait(50);
+    render(window);
+    keepFrame(window.grab().toImage(), "modeling-edge-flange-preview");
+    QTest::mouseClick(okButton(flange), Qt::LeftButton);
+    QTRY_VERIFY(panel(window) == nullptr);
+
+    // A channel: the plate, two quarter bends, and two flanges 15 up.
+    const double bend = pi / 4.0 * (25.0 - 9.0) * 40.0;
+    const double channel = 60.0 * 40.0 * 2.0 + 2.0 * (bend + 15.0 * 40.0 * 2.0);
+    QVERIFY(nearly(lcad::kernel::volume(document->findBody(plate)->shape), channel, 1e-6));
+    const Feature made = document->features().back();
+    QCOMPARE(made.kind, FeatureKind::EdgeFlange);
+    QCOMPARE(made.angle, 90.0);
+
+    // Opened again, bent the other way.
+    clickTimeline(window, made.id, true);
+    flange = panel(window);
+    QVERIFY(flange != nullptr);
+    QCOMPARE(flange->feature().edges.size(), std::size_t{2});
+    auto* flip = flange->findChild<QPushButton*>(QStringLiteral("flipFlange"));
+    QVERIFY(flip != nullptr && flip->isVisible());
+    QTest::mouseClick(flip, Qt::LeftButton);
+    QVERIFY(flange->feature().flipped);
+    QTest::mouseClick(okButton(flange), Qt::LeftButton);
+    QTRY_VERIFY(panel(window) == nullptr);
+    const auto box = lcad::kernel::boundingBox(document->findBody(plate)->shape);
+    QVERIFY(nearly(box->min.z, -3.0 - 15.0));
+    QVERIFY(nearly(lcad::kernel::volume(document->findBody(plate)->shape), channel, 1e-6));
+    window.browser()->setSelection({}, {});
+    render(window);
+    keepFrame(window.grab().toImage(), "modeling-edge-flange");
+    for (const char* name : {"edge-flange", "flat-pattern"}) {
+        keepFrame(lcad::app::icon(QString::fromLatin1(name)).pixmap(96, 96).toImage(),
+                  QStringLiteral("icon-%1").arg(QString::fromLatin1(name)).toStdString().c_str());
+    }
 }
 
 void ModelingInterfaceTest::partsThatDoNotTouchAreBodiesOfTheirOwn() {
