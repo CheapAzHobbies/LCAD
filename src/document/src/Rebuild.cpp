@@ -1876,6 +1876,26 @@ kernel::NamedShape evaluate(const Feature& feature, const Document& document,
             }
             return kernel::offsetSurface(found->second, feature.size, tag);
         }
+        case FeatureKind::FlatPattern: {
+            const auto found =
+                feature.tools.empty() ? bodies.end() : bodies.find(feature.tools.front());
+            if (found == bodies.end() || found->second.shape.isNull()) {
+                throw FeatureFailure("The sheet it lays out does not exist at this point in the "
+                                     "timeline.");
+            }
+            if (feature.faces.empty()) {
+                throw FeatureFailure("It has no face to stay where it is.");
+            }
+            const int face = kernel::findFace(found->second, feature.faces.front());
+            if (face < 0) {
+                throw FeatureFailure("The face that stays where it is no longer exists: " +
+                                     describeName(document, feature.faces.front()) + ".");
+            }
+            if (!std::isfinite(feature.size) || feature.size < 0.0 || feature.size > 1.0) {
+                throw FeatureFailure("Its K factor has to be from 0 to 1.");
+            }
+            return kernel::unfold(found->second, face, feature.size, tag);
+        }
         case FeatureKind::Thread: {
             const kernel::NamedShape& body = targetOf(feature, document, bodies);
             if (feature.faces.empty()) {

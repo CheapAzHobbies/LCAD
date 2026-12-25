@@ -1157,6 +1157,19 @@ const QHash<QString, Drawing>& drawings() {
              i.fill({{6.5, 11}, {17.5, 11}, {12, 14}});
              i.poly({{6.5, 11}, {17.5, 11}, {12, 14}});
          }},
+        {QStringLiteral("flat-pattern"),
+         [](const Ink& i) {
+             // A bent sheet, and the same sheet laid out flat below it, its bend marked.
+             i.line(3, 4, 3, 9);
+             i.line(3, 9, 11, 9);
+             i.line(5, 4, 5, 7);
+             i.line(5, 7, 11, 7);
+             i.line(13.5, 8, 16.5, 8);
+             i.line(15.5, 7, 16.5, 8);
+             i.line(15.5, 9, 16.5, 8);
+             i.poly({{3, 14}, {21, 14}, {21, 19}, {3, 19}});
+             i.fill({{10, 14}, {13, 14}, {13, 19}, {10, 19}});
+         }},
         {QStringLiteral("contact-set"),
          [](const Ink& i) {
              // Two parts come together and stop: where they meet is marked.

@@ -1058,6 +1058,16 @@ void MainWindow::defineCommands() {
         c.isEnabled = hasSketch;
         m_commands->add(std::move(c));
 
+        c = make("sheet.flatPattern", tr("&Flat Pattern"), create,
+                 tr("Lay a bent sheet out flat, as a body of its own: click the face that stays "
+                    "where it is"));
+        c.iconName = QStringLiteral("flat-pattern");
+        c.aliases = {tr("sheet metal"), tr("unfold"),      tr("flatten"),
+                     tr("unbend"),      tr("development"), tr("blank")};
+        c.run = [this](bool) { startFeature(FeatureKind::FlatPattern); };
+        c.isEnabled = hasBody;
+        m_commands->add(std::move(c));
+
         // Surfaces: faces that need not enclose anything, made into solids at the end.
         c = make("surface.pull", tr("Surface &Pull"), create,
                  tr("Pull every curve of a sketch, open or closed, into a surface"));
@@ -2366,6 +2376,9 @@ void MainWindow::createTopBar() {
                           action("surface.trim"), action("surface.extend"),
                           action("surface.stitch"), action("surface.thicken"),
                           action("surface.offset")});
+    QMenu* sheetMetal = create->addMenu(tr("Sheet &Metal"));
+    sheetMetal->setObjectName(QStringLiteral("menu.sheetMetal"));
+    sheetMetal->addAction(action("sheet.flatPattern"));
     QMenu* pattern = create->addMenu(tr("&Pattern"));
     pattern->setObjectName(QStringLiteral("menu.pattern"));
     pattern->addActions({action("solid.patternRectangular"), action("solid.patternCircular"),
@@ -4108,7 +4121,8 @@ bool picksFaces(document::FeatureKind kind) {
     return kind == document::FeatureKind::Shell || kind == document::FeatureKind::Draft ||
            kind == document::FeatureKind::SplitFace || kind == document::FeatureKind::Thread ||
            kind == document::FeatureKind::OffsetFace || kind == document::FeatureKind::MoveFace ||
-           kind == document::FeatureKind::DeleteFace || kind == document::FeatureKind::ReplaceFace;
+           kind == document::FeatureKind::DeleteFace ||
+           kind == document::FeatureKind::ReplaceFace || kind == document::FeatureKind::FlatPattern;
 }
 
 } // namespace
@@ -4455,8 +4469,13 @@ bool MainWindow::editFeature(document::ObjectId id) {
                feature.kind == document::FeatureKind::SurfaceSweep) {
         m_viewport->clearSelection();
     } else {
-        // The edges or faces it works on, as far as the body still has them.
-        const kernel::NamedShape body = document()->namedBody(feature.body);
+        // The edges or faces it works on, as far as the body still has them. A flat pattern's
+        // face is on the sheet it lays out.
+        const document::ObjectId owner =
+            feature.kind == document::FeatureKind::FlatPattern && !feature.tools.empty()
+                ? feature.tools.front()
+                : feature.body;
+        const kernel::NamedShape body = document()->namedBody(owner);
         std::vector<SelectedItem> items;
         if (feature.kind == document::FeatureKind::Repair ||
             feature.kind == document::FeatureKind::SplitBody ||
@@ -4467,11 +4486,11 @@ bool MainWindow::editFeature(document::ObjectId id) {
         } else if (picksFaces(feature.kind)) {
             for (const std::string& name : feature.faces) {
                 if (const int index = kernel::findFace(body, name); index >= 0) {
-                    items.push_back({feature.body, SelectedItem::Kind::Face, index});
+                    items.push_back({owner, SelectedItem::Kind::Face, index});
                 }
             }
             if (feature.faces.empty()) {
-                items.push_back({feature.body, SelectedItem::Kind::Body, -1});
+                items.push_back({owner, SelectedItem::Kind::Body, -1});
             }
         } else {
             for (const std::string& name : feature.edges) {

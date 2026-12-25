@@ -16,6 +16,7 @@ add_library(lcad_kernel STATIC
     src/Shape.cpp
     src/Stop.cpp
     src/SubShapes.cpp
+    src/SheetMetal.cpp
     src/Text.cpp
     src/Transform.cpp
     src/Version.cpp)

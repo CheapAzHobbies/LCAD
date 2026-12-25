@@ -691,7 +691,8 @@ nlohmann::ordered_json writeFeature(const Feature& feature) {
         out["flipped"] = feature.flipped;
     }
     if (feature.kind == FeatureKind::Combine || feature.kind == FeatureKind::MoveBody ||
-        feature.kind == FeatureKind::Stitch || feature.kind == FeatureKind::OffsetSurface) {
+        feature.kind == FeatureKind::Stitch || feature.kind == FeatureKind::OffsetSurface ||
+        feature.kind == FeatureKind::FlatPattern) {
         out["tools"] = ordered_json::array();
         for (const ObjectId tool : feature.tools) {
             out["tools"].push_back(tool.value);
@@ -932,6 +933,7 @@ Feature readFeature(const json& entry, const std::filesystem::path& path) {
     }
     if (feature.kind == FeatureKind::Combine || feature.kind == FeatureKind::MoveBody ||
         feature.kind == FeatureKind::Stitch || feature.kind == FeatureKind::OffsetSurface ||
+        feature.kind == FeatureKind::FlatPattern ||
         ((feature.kind == FeatureKind::SplitBody || feature.kind == FeatureKind::SplitFace ||
           feature.kind == FeatureKind::ReplaceFace || feature.kind == FeatureKind::TrimSurface) &&
          entry.contains("tools"))) {

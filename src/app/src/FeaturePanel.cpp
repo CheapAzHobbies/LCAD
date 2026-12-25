@@ -5,6 +5,7 @@
 #include <lcad/document/SketchShapes.h>
 
 #include <lcad/app/ExpressionBox.h>
+#include <lcad/kernel/Error.h>
 #include <lcad/kernel/Modeling.h>
 #include <lcad/kernel/Plane.h>
 #include <lcad/kernel/SubShapes.h>
@@ -159,6 +160,8 @@ QString featureKindName(FeatureKind kind) {
         return FeaturePanel::tr("Extend Surface");
     case FeatureKind::FillSurface:
         return FeaturePanel::tr("Fill");
+    case FeatureKind::FlatPattern:
+        return FeaturePanel::tr("Flat Pattern");
     case FeatureKind::TrimSurface:
         return FeaturePanel::tr("Trim Surface");
     case FeatureKind::Combine:
@@ -615,6 +618,19 @@ FeaturePanel::FeaturePanel(FeatureKind kind, const document::Document* document,
             addField(QStringLiteral("distance"), tr("Distance"), 0.0, largestInput, tr(" mm"));
         m_distance->setValue(10.0);
         m_distance->setToolTip(tr("How far the surface goes on past each edge, square to it."));
+        break;
+    case FeatureKind::FlatPattern:
+        m_sheet = new QLabel(this);
+        m_sheet->setObjectName(QStringLiteral("sheetFacts"));
+        m_sheet->setWordWrap(true);
+        m_form->addRow(tr("Sheet"), m_sheet);
+        m_size = addField(QStringLiteral("size"), tr("K factor"), 0.0, 1.0, QString());
+        m_size->setDecimals(3);
+        m_size->setSingleStep(0.01);
+        m_size->setValue(0.44);
+        m_size->setToolTip(tr("Where in the sheet the bends keep their length, as a share of "
+                              "its thickness from the inside of the bend: 0.5 is the middle. "
+                              "The less, the shorter the flat pattern."));
         break;
     case FeatureKind::FillSurface: {
         auto* smooth = new QCheckBox(tr("Smooth with the faces round it"), this);
@@ -1995,6 +2011,20 @@ void FeaturePanel::setEdges(document::ObjectId body, const std::vector<std::stri
 }
 
 void FeaturePanel::setFaces(document::ObjectId body, const std::vector<std::string>& faces) {
+    // A flat pattern is a body of its own, laid out from the face of a sheet: the one clicked
+    // last.
+    if (m_feature.kind == FeatureKind::FlatPattern) {
+        if (m_feature.tools != std::vector<document::ObjectId>{body}) {
+            m_feature.body = {};
+        }
+        m_feature.tools = {body};
+        m_feature.faces.clear();
+        if (!faces.empty()) {
+            m_feature.faces = {faces.back()};
+        }
+        readFields();
+        return;
+    }
     m_feature.body = body;
     m_feature.faces = faces;
     // A thread goes on one face: the one clicked last.
@@ -2123,6 +2153,9 @@ bool FeaturePanel::hasInput() const {
     case FeatureKind::ExtendSurface:
     case FeatureKind::FillSurface:
         return m_feature.body.isValid() && !m_feature.edges.empty();
+    case FeatureKind::FlatPattern:
+        return !m_feature.tools.empty() && m_feature.tools.front().isValid() &&
+               !m_feature.faces.empty();
     case FeatureKind::Shell:
     case FeatureKind::Repair:
         return m_feature.body.isValid();
@@ -2258,6 +2291,28 @@ void FeaturePanel::setChoice(const QString& list, int index) {
         m_operationChosen = true;
     }
     readFields();
+}
+
+QString FeaturePanel::sheetText() const {
+    if (m_feature.tools.empty() || m_feature.faces.empty()) {
+        return tr("Click its face in the 3D view.");
+    }
+    const kernel::NamedShape sheet = m_document->namedBody(m_feature.tools.front());
+    const int face = kernel::findFace(sheet, m_feature.faces.front());
+    if (face < 0) {
+        return tr("The face is gone.");
+    }
+    try {
+        const kernel::SheetFacts facts = kernel::sheetFacts(sheet, face);
+        const QString thick = QLocale().toString(facts.thickness, 'g', 6);
+        if (facts.bends == 0) {
+            return tr("%1 mm thick, with no bends.").arg(thick);
+        }
+        return tr("%1 mm thick, %n bend(s), the tightest %2 mm inside.", nullptr, facts.bends)
+            .arg(thick, QLocale().toString(facts.innerRadius, 'g', 6));
+    } catch (const kernel::Error& error) {
+        return QString::fromStdString(error.reason());
+    }
 }
 
 void FeaturePanel::readFields() {
@@ -2725,6 +2780,9 @@ void FeaturePanel::readFields() {
     if (m_size != nullptr) {
         m_feature.size = m_size->value();
     }
+    if (m_sheet != nullptr) {
+        m_sheet->setText(sheetText());
+    }
     if (auto* other = findChild<QDoubleSpinBox*>(QStringLiteral("size2"))) {
         m_feature.size2 = other->value();
     }
@@ -2866,6 +2924,13 @@ void FeaturePanel::updatePicked() {
         }
         break;
     }
+    case FeatureKind::FlatPattern:
+        text = m_feature.faces.empty()
+                   ? tr("Click the flat face of a bent sheet that stays where it is. The sheet "
+                        "is laid out flat from it, as a body of its own.")
+                   : tr("Laid out flat from the face clicked. Click another to lay it out from "
+                        "there.");
+        break;
     case FeatureKind::FillSurface: {
         const document::Body* body = m_document->findBody(m_feature.body);
         if (body == nullptr || m_feature.edges.empty()) {

@@ -32,7 +32,7 @@ large project of its own. Both come after the gaps in mechanical modeling below.
 | Move, copy, rotate, scale | Have | Since 2026-11-12, of what is selected. |
 | Project edges of a body | Have | |
 | Intersect (where a body crosses the sketch plane) | Have | Since 2026-12-09 |
-| Project onto a surface | No | |
+| Project onto a surface | Part | Since 2026-12-09, Split Face with a sketch projects its curves straight along the sketch's normal onto faces and divides them there; Wrap Onto Face wraps a sketch round a cylinder. No 3D curves on a face to sweep along or to keep in a sketch. |
 | Constraints: coincident, horizontal, vertical, parallel, perpendicular, tangent, equal, concentric, midpoint, collinear, symmetric, fix | Have | |
 | Curvature (G2), smooth | Have | Since 2026-12-11: Smooth, between a spline and a line, an arc, or a spline at their ends; Tangent takes splines too. |
 | Dimensions: length, horizontal, vertical, aligned, point to line, radius, diameter, angle | Have | |
@@ -120,7 +120,7 @@ large project of its own. Both come after the gaps in mechanical modeling below.
 | Mesh import (STL, OBJ, 3MF) to solids | Part | Pull request #15, not merged. |
 | Mesh export (STL, 3MF, OBJ) | Have | |
 | Mesh editing | No | |
-| Sheet metal | No | |
+| Sheet metal | Part | Since 2026-12-25: Flat Pattern lays any bent sheet of even thickness, flat faces and round bends, out flat with a K factor, as a body of its own. No sheet metal rules, flanges, bends, reliefs, or bend lines. |
 
 ## 5. Assemblies
 
@@ -207,4 +207,5 @@ large project of its own. Both come after the gaps in mechanical modeling below.
    sketch intersect, web, replace face, draft, curvature, and thickness analysis, folders in the
    timeline, configurations, exploded views, auxiliary and broken drawing views, GD&T,
    surface finish, and weld symbols, rigid groups and motion links, the Smooth (G2)
-   constraint, an emboss wrapped onto a round face, contact sets, and text in a sketch. Done.
+   constraint, an emboss wrapped onto a round face, contact sets, text in a sketch, and a flat
+   pattern of a bent sheet. Done.

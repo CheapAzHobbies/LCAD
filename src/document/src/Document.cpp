@@ -55,6 +55,10 @@ bool makesBody(const Feature& feature) {
         feature.kind == FeatureKind::SurfaceLoft || feature.kind == FeatureKind::SurfaceSweep) {
         return true;
     }
+    // So is a flat pattern, beside the sheet it is laid out from.
+    if (feature.kind == FeatureKind::FlatPattern) {
+        return true;
+    }
     return (feature.kind == FeatureKind::Pull || feature.kind == FeatureKind::Revolve ||
             feature.kind == FeatureKind::Loft || feature.kind == FeatureKind::Sweep ||
             feature.kind == FeatureKind::Pipe || feature.kind == FeatureKind::Coil ||
@@ -708,7 +712,11 @@ ObjectId Document::addFeature(Feature feature) {
     if (makes) {
         feature.body = ObjectId{m_nextId++};
         edit.hasBody = true;
-        edit.body = Body{feature.body, uniqueBodyName("Body"), true, {}};
+        edit.body =
+            Body{feature.body,
+                 uniqueBodyName(feature.kind == FeatureKind::FlatPattern ? "Flat Pattern" : "Body"),
+                 true,
+                 {}};
         edit.body.madeBy = feature.id;
         edit.body.component = feature.component;
         edit.index = m_bodies.size();

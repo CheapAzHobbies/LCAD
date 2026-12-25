@@ -151,6 +151,27 @@ A surface is a body of faces that need not enclose anything: a sheet. Surfaces a
 A surface has an area but no volume. Like other bodies, surfaces follow the sketches they are
 made from.
 
+## Sheet metal
+
+Model a bent sheet as any solid of even thickness, with round bends between its flat faces: pull
+the profile of a bracket, with an arc at each bend (inside and outside, the thickness apart),
+or thicken a surface. **Create > Sheet Metal > Flat Pattern** then lays it out flat, the way it
+is cut from a sheet before it is bent. Click the flat face that stays where it is: each bend
+opens out from there, and the faces past it follow, until the whole sheet lies in that face's
+plane. The panel says how thick the sheet is and how many bends it found.
+
+A bend opens out to the length of its neutral layer, which neither stretches nor shrinks as it
+bends: its angle times the inside radius plus the **K factor** times the thickness. The K factor
+is 0.44 to start with; the less it is, the shorter the flat pattern. A face that goes on
+smoothly from the sheet and is neither flat nor round, such as a cone, stops it with a message.
+
+The flat pattern is a body of its own, named **Flat Pattern**, lying where the face stays, so
+it overlaps the bent sheet there: hide one to see the other, or move it. It follows the sheet
+when the sheet changes. Holes in the sheet, in its flat faces or its bends, come out laid flat
+with it. To have it cut, hide the bent sheet, put the flat pattern on a drawing in a view from
+above, and **Export DXF**. There are no flanges or bends as tools of their own yet, and no bend
+lines on the flat pattern.
+
 ## Holes
 
 Draw where the holes go in a sketch on the face to drill into: points, or circles. Then press **H**,

@@ -11,6 +11,7 @@ add_executable(lcad_kernel_tests
     PlaneTest.cpp
     PrimitivesTest.cpp
     ProjectionTest.cpp
+    SheetMetalTest.cpp
     StopTest.cpp
     SerializationTest.cpp
     ShapeTest.cpp

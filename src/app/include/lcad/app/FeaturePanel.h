@@ -145,6 +145,9 @@ private:
     void readSplit(QComboBox* with);
     /// Reads the boxes into m_feature and shows or hides what depends on them.
     void readFields();
+    /// Flat pattern: how thick the sheet is and how many bends it has, or why it cannot be laid
+    /// out.
+    [[nodiscard]] QString sheetText() const;
     void updatePicked();
     void updateOk();
 
@@ -168,6 +171,8 @@ private:
     QPushButton* m_flip = nullptr;
     QDoubleSpinBox* m_taper = nullptr;
     QLabel* m_extentFace = nullptr;
+    // Flat pattern: what the sheet is.
+    QLabel* m_sheet = nullptr;
     // Mirror and patterns
     QListWidget* m_sources = nullptr;
     QComboBox* m_reference = nullptr;

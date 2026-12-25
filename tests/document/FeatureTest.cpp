@@ -1691,6 +1691,94 @@ TEST_CASE("A pull wraps outlines onto a round face, raised or sunk", "[document]
     CHECK_THAT(document.featureError(emboss), ContainsSubstring("round face"));
 }
 
+TEST_CASE("A flat pattern lays a bent sheet out flat, and follows it", "[document][feature]") {
+    Document document;
+    // An L of sheet 2 thick, seen from the front: 40 along the bottom, a bend of inside radius 3,
+    // and 25 more up the side to 30 high; pulled 20 back.
+    const ObjectId profile = document.addSketch("Profile", lcad::kernel::planeXZ());
+    lcad::sketch::Sketch l;
+    l.addLine({0.0, 0.0}, {40.0, 0.0});
+    l.addArc({40.0, 5.0}, {40.0, 0.0}, {45.0, 5.0});
+    l.addLine({45.0, 5.0}, {45.0, 30.0});
+    l.addLine({45.0, 30.0}, {43.0, 30.0});
+    l.addLine({43.0, 30.0}, {43.0, 5.0});
+    l.addArc({40.0, 5.0}, {40.0, 2.0}, {43.0, 5.0});
+    l.addLine({40.0, 2.0}, {0.0, 2.0});
+    l.addLine({0.0, 2.0}, {0.0, 0.0});
+    document.setSketchGeometry(profile, l, "Profile");
+    const ObjectId bent = document.addFeature(pullOf(profile, 20.0));
+    REQUIRE(document.featureError(bent).empty());
+    const ObjectId sheet = document.findFeature(bent)->body;
+    // The underside, and the bend's outside.
+    std::string under;
+    std::string round;
+    const lcad::kernel::NamedShape named = document.namedBody(sheet);
+    for (std::size_t i = 0; i < named.faceNames.size(); ++i) {
+        const auto plane = lcad::kernel::planeOfFace(
+            lcad::kernel::subShape(named.shape, lcad::kernel::SubShapeKind::Face, int(i)));
+        if (plane && plane->normal.z < -0.999) {
+            under = named.faceNames[i];
+        } else if (!plane) {
+            round = named.faceNames[i];
+        }
+    }
+    REQUIRE_FALSE(under.empty());
+    REQUIRE_FALSE(round.empty());
+
+    Feature flat;
+    flat.kind = FeatureKind::FlatPattern;
+    flat.tools = {sheet};
+    flat.faces = {under};
+    flat.size = 0.44;
+    const ObjectId pattern = document.addFeature(flat);
+    REQUIRE(document.featureError(pattern).empty());
+    const ObjectId laid = document.findFeature(pattern)->body;
+    REQUIRE(laid != sheet);
+    CHECK(document.findBody(laid)->name == "Flat Pattern");
+    // The sheet is still there, bent, beside it.
+    CHECK_THAT(lcad::kernel::volume(document.findBody(sheet)->shape),
+               WithinRel((40.0 * 2.0 + 25.0 * 2.0 + pi / 4.0 * (25.0 - 9.0)) * 20.0, 1e-6));
+    const auto length = [](double k) { return 40.0 + 25.0 + pi / 2.0 * (3.0 + k * 2.0); };
+    const auto laidVolume = [&] { return lcad::kernel::volume(document.findBody(laid)->shape); };
+    CHECK_THAT(laidVolume(), WithinRel(length(0.44) * 20.0 * 2.0, 1e-6));
+    const auto box = lcad::kernel::boundingBox(document.findBody(laid)->shape);
+    REQUIRE(box);
+    CHECK_THAT(box->max.x, WithinAbs(length(0.44), 1e-4));
+    CHECK_THAT(box->max.z, WithinAbs(2.0, 1e-6));
+
+    // Another K factor; a wider sheet.
+    Feature tighter = *document.findFeature(pattern);
+    tighter.size = 0.0;
+    document.changeFeature(pattern, tighter);
+    CHECK_THAT(laidVolume(), WithinRel(length(0.0) * 40.0, 1e-6));
+    Feature wider = *document.findFeature(bent);
+    wider.distance = 30.0;
+    document.changeFeature(bent, wider);
+    REQUIRE(document.featureError(pattern).empty());
+    CHECK_THAT(laidVolume(), WithinRel(length(0.0) * 60.0, 1e-6));
+
+    // Saved and opened again.
+    const lcad::test::TempDir directory;
+    const auto path = directory.file("flat.lcad");
+    saveDocument(document, path);
+    const LoadedDocument loaded = loadDocument(path);
+    CHECK(loaded.warnings.empty());
+    CHECK(*loaded.document->findFeature(pattern) == *document.findFeature(pattern));
+    CHECK_THAT(lcad::kernel::volume(loaded.document->findBody(laid)->shape),
+               WithinRel(laidVolume(), 1e-9));
+
+    // Not from the bend, and not with a K factor past 1.
+    Feature fromBend = *document.findFeature(pattern);
+    fromBend.faces = {round};
+    document.changeFeature(pattern, fromBend);
+    CHECK_THAT(document.featureError(pattern), ContainsSubstring("flat"));
+    Feature tooFar = *document.findFeature(pattern);
+    tooFar.faces = {under};
+    tooFar.size = 1.5;
+    document.changeFeature(pattern, tooFar);
+    CHECK_THAT(document.featureError(pattern), ContainsSubstring("K factor"));
+}
+
 TEST_CASE("Parameters drive sketch dimensions and feature values", "[document][feature]") {
     Bracket made;
     drawOutline(made, 60.0, 40.0);

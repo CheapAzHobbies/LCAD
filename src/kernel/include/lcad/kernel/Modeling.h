@@ -309,6 +309,29 @@ struct Region {
                                    double height, double from, double to, const std::string& font,
                                    const std::string& tag);
 
+/// What unfolding a sheet found: how thick it is, and its bends.
+struct SheetFacts {
+    double thickness = 0.0;
+    int bends = 0;
+    /// The smallest inside radius of a bend; 0 if there are none.
+    double innerRadius = 0.0;
+};
+
+/// What a sheet is, as unfold() reads it from its face numbered `face` (as subShape() numbers
+/// them), which has to be flat. Throws kernel::Error as unfold() does.
+[[nodiscard]] SheetFacts sheetFacts(const NamedShape& sheet, int face);
+
+/// A sheet of even thickness, of flat faces and round bends, laid out flat: its flat pattern.
+/// The face numbered `face` stays where it is, and each bend is opened out about its axis, the
+/// faces past it following, until the side of the sheet that `face` is on lies in that face's
+/// plane. A bend takes the length of its neutral layer: its angle times its inside radius plus
+/// `kFactor` (0 to 1) times the thickness. The result is a solid of that thickness, its faces
+/// named `tag`/flat/... in the order of where they are. Throws std::invalid_argument for a K
+/// factor outside 0 to 1, and kernel::Error if the face is not flat, the sheet's thickness cannot
+/// be found, or a face that goes on smoothly from it is neither flat nor a bend.
+[[nodiscard]] NamedShape unfold(const NamedShape& sheet, int face, double kFactor,
+                                const std::string& tag);
+
 /// How two solids are combined.
 enum class Combination {
     Join,      ///< everything that is in either

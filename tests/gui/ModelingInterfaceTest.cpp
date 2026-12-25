@@ -139,6 +139,7 @@ private slots:
     void holesGoAtThePointsClicked();
     void aPullTapersOrGoesUpToAFace();
     void aPullWrapsOntoARoundFace();
+    void aBentSheetIsLaidOutFlat();
     void partsThatDoNotTouchAreBodiesOfTheirOwn();
     void parametersDriveTheModel();
     void configurationsSwitchTheModel();
@@ -2925,6 +2926,91 @@ void ModelingInterfaceTest::aPullWrapsOntoARoundFace() {
     QTRY_VERIFY(panel(window) == nullptr);
     render(window);
     keepFrame(window.grab().toImage(), "modeling-wrap");
+}
+
+void ModelingInterfaceTest::aBentSheetIsLaidOutFlat() {
+    MainWindow window;
+    show(window);
+    lcad::document::Document* document = window.document();
+    // An L of sheet 2 thick, 20 wide: 40 along the bottom, a bend of inside radius 3, and 25
+    // more up the side.
+    const lcad::kernel::Plane front = lcad::kernel::planeXZ();
+    const auto line = [&](double u1, double v1, double u2, double v2) {
+        return lcad::kernel::OutlineCurve{
+            lcad::kernel::makeSegment(lcad::kernel::toWorld(front, u1, v1),
+                                      lcad::kernel::toWorld(front, u2, v2)),
+            std::to_string(u1 + v1 * 100.0)};
+    };
+    const auto arc = [&](double r, double su, double sv, double eu, double ev) {
+        return lcad::kernel::OutlineCurve{
+            lcad::kernel::makeArcEdge(front, 40.0, 5.0, su, sv, eu, ev), "arc" + std::to_string(r)};
+    };
+    const std::vector<lcad::kernel::OutlineCurve> outline{
+        line(0, 0, 40, 0),   arc(5, 40, 0, 45, 5), line(45, 5, 45, 30), line(45, 30, 43, 30),
+        line(43, 30, 43, 5), arc(3, 40, 2, 43, 5), line(40, 2, 0, 2),   line(0, 2, 0, 0)};
+    const ObjectId sheet = document->addBody(
+        "Sheet",
+        lcad::kernel::pull(front, {lcad::kernel::Region{outline, {}}}, 0.0, 20.0, "1").shape);
+    window.viewport()->setStandardView(StandardView::Home);
+    render(window);
+    int under = -1;
+    const lcad::kernel::Shape& shape = document->findBody(sheet)->shape;
+    for (int i = 0; i < lcad::kernel::subShapeCount(shape, lcad::kernel::SubShapeKind::Face); ++i) {
+        const auto plane = lcad::kernel::planeOfFace(
+            lcad::kernel::subShape(shape, lcad::kernel::SubShapeKind::Face, i));
+        if (plane && plane->normal.z < -0.999) {
+            under = i;
+        }
+    }
+    QVERIFY(under >= 0);
+
+    // The underside picked first: it stays where it is.
+    window.viewport()->setSelection({{sheet, lcad::viewport::SelectedItem::Kind::Face, under}});
+    QVERIFY(action(window, "sheet.flatPattern")->isEnabled());
+    QVERIFY(trigger(window, "sheet.flatPattern"));
+    FeaturePanel* flat = panel(window);
+    QVERIFY(flat != nullptr);
+    QCOMPARE(flat->feature().tools, std::vector<ObjectId>{sheet});
+    QCOMPARE(flat->feature().faces.size(), std::size_t{1});
+    auto* facts = flat->findChild<QLabel*>(QStringLiteral("sheetFacts"));
+    QVERIFY(facts != nullptr && facts->isVisible());
+    QVERIFY2(facts->text().contains(QStringLiteral("2 mm thick, 1 bend")),
+             qPrintable(facts->text()));
+    QVERIFY(facts->text().contains(QStringLiteral("3 mm inside")));
+    QVERIFY(okButton(flat)->isEnabled());
+    QTRY_VERIFY2(flat->errorText().isEmpty(), qPrintable(flat->errorText()));
+    QTest::qWait(50);
+    render(window);
+    keepFrame(window.grab().toImage(), "modeling-flat-pattern-preview");
+    QTest::mouseClick(okButton(flat), Qt::LeftButton);
+    QTRY_VERIFY(panel(window) == nullptr);
+
+    // A body of its own, beside the sheet.
+    const Feature made = document->features().back();
+    QCOMPARE(made.kind, FeatureKind::FlatPattern);
+    const lcad::document::Body* laid = document->findBody(made.body);
+    QVERIFY(laid != nullptr);
+    QCOMPARE(laid->name, std::string("Flat Pattern"));
+    const auto length = [](double k) { return 65.0 + pi / 2.0 * (3.0 + k * 2.0); };
+    QVERIFY(nearly(lcad::kernel::volume(laid->shape), length(0.44) * 40.0, 1e-6));
+    QVERIFY(document->findBody(sheet) != nullptr);
+
+    // Opened again from the timeline, with another K factor.
+    clickTimeline(window, made.id, true);
+    flat = panel(window);
+    QVERIFY(flat != nullptr);
+    QCOMPARE(flat->feature().faces, made.faces);
+    QVERIFY(flat->findChild<QLabel*>(QStringLiteral("sheetFacts"))
+                ->text()
+                .contains(QStringLiteral("1 bend")));
+    typeInto(flat, "size", 0.0);
+    QTest::mouseClick(okButton(flat), Qt::LeftButton);
+    QTRY_VERIFY(panel(window) == nullptr);
+    QVERIFY(nearly(lcad::kernel::volume(document->findBody(made.body)->shape), length(0.0) * 40.0,
+                   1e-6));
+    window.browser()->setSelection({}, {});
+    render(window);
+    keepFrame(window.grab().toImage(), "modeling-flat-pattern");
 }
 
 void ModelingInterfaceTest::partsThatDoNotTouchAreBodiesOfTheirOwn() {
