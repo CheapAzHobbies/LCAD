@@ -164,8 +164,8 @@ bend (0 bends it sharp), by the **Angle** (90° stands the flange square to the 
 it right back over the sheet, a hem, which needs a bend radius), and on for the **Length** past
 the bend, all along each edge. It bends toward the side of the face the
 edge is on; **Bend the Other Way** bends it toward the other. Flange both ends of a plate for a
-channel, or the end of a flange for another bend. Flanges on edges that meet at a corner run
-into each other there, with no relief cut between them.
+channel, or the end of a flange for another bend. Flanges on two edges that meet at a corner
+leave the corner open between them, as a tray folded from a sheet with its corners notched.
 
 **Create > Sheet Metal > Flat Pattern** lays a bent sheet out flat, the way it is cut from a
 sheet before it is bent. Click the flat face that stays where it is: each bend

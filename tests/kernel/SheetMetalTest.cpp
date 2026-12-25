@@ -309,3 +309,33 @@ TEST_CASE("A sheet's edges take flanges, which lay out flat again", "[kernel][sh
     REQUIRE(curved >= 0);
     CHECK_THROWS_AS(edgeFlanges(l, {curved}, 20.0, pi / 2.0, 3.0, false, "2"), Error);
 }
+
+TEST_CASE("Flanges on edges that meet leave the corner open, and lay out flat", "[kernel][sheet]") {
+    // A plate 40 by 20, flanged up along its right end and its back.
+    const Plane p = planeXY();
+    const NamedShape plate =
+        pull(p,
+             {Region{{segment(p, {0, 0}, {40, 0}, "1"), segment(p, {40, 0}, {40, 20}, "2"),
+                      segment(p, {40, 20}, {0, 20}, "3"), segment(p, {0, 20}, {0, 0}, "4")},
+                     {}}},
+             0.0, 2.0, "1");
+    const int right = edgeAlongY(plate, 40.0, 2.0);
+    int back = -1;
+    for (int i = 0; i < subShapeCount(plate.shape, SubShapeKind::Edge); ++i) {
+        const auto box = boundingBox(subShape(plate.shape, SubShapeKind::Edge, i));
+        if (std::abs(box->min.y - 20) < 1e-6 && std::abs(box->max.y - 20) < 1e-6 &&
+            std::abs(box->min.z - 2) < 1e-6 && std::abs(box->max.z - 2) < 1e-6) {
+            back = i;
+        }
+    }
+    REQUIRE(back >= 0);
+    const NamedShape both = edgeFlanges(plate, {right, back}, 20.0, pi / 2.0, 3.0, false, "2");
+    CHECK(isValid(both.shape));
+    CHECK(countTopology(both.shape).solids == 1);
+    const int under = flatFace(both, {0, 0, -1}, {10, 10, 0});
+    REQUIRE(under >= 0);
+    const NamedShape flat = unfold(both, under, 0.44, "3");
+    CHECK(isValid(flat.shape));
+    const double ba = pi / 2.0 * (3.0 + 0.44 * 2.0);
+    CHECK_THAT(volume(flat.shape), WithinAbs(2.0 * (800.0 + 60.0 * (ba + 20.0)), 1e-3));
+}
