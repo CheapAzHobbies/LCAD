@@ -606,6 +606,7 @@ in the 3D view.
 | Slot | | Click the two centers, then move away from the line between them and click to set the width. |
 | Ellipse | | Click the center, then the end of the major axis, then how far out it reaches across (its minor radius). The dimension tool gives it its minor radius; its major radius is the distance from the center to the end of the major axis. |
 | Spline | | Click the points it goes through first and last, and the ones it is drawn toward in between. Enter, a double-click, or Esc ends it. Drag its points to reshape it. |
+| Text | | Type the text, and choose its font, its height (the size of the font: capitals are about seven tenths of it), and where it starts, on the line it stands on (where the point selected is, if one is). The outlines of its letters go into the sketch as lines and splines, joined end to end, and are selected, to move, scale, or turn into place. Pull them like any outline: a letter with a hole, such as an O, is two areas, the ring and the space inside it. For text that is a feature, which can be changed later, use **Create > Text**. |
 
 While drawing, the pointer catches on what is already there: ends, middles of lines and arcs, and
 curves. What it catches on, the new geometry stays attached to. A line that is nearly level or

@@ -239,6 +239,9 @@ public:
     /// Closes the sketch being edited and brings the modeling tools back.
     void finishSketch();
     [[nodiscard]] bool isSketching() const;
+    /// Asks for text and writes its letters' outlines into the sketch being edited, as curves,
+    /// starting at the point selected if one is. They are selected afterwards.
+    void writeSketchText();
     /// The panel shown on the right while a sketch is open.
     [[nodiscard]] SketchPanel* sketchPanel() const { return m_sketchPanel; }
     /// What the status bar says about the command or tool in use.

@@ -23,6 +23,7 @@
 #include <lcad/app/Recovery.h>
 #include <lcad/app/ShortcutsDialog.h>
 #include <lcad/app/SketchPanel.h>
+#include <lcad/app/SketchText.h>
 #include <lcad/app/Theme.h>
 #include <lcad/app/TimelinePanel.h>
 #include <lcad/app/ToolbarCaptions.h>
@@ -2211,6 +2212,14 @@ void MainWindow::defineSketchCommands() {
         };
         m_commands->add(std::move(c));
 
+        c = make("sketch.text", tr("Te&xt"),
+                 tr("Write text into the sketch as curves, the outlines of its letters"), "text");
+        c.aliases = {tr("sketch text"), tr("lettering"), tr("font"), tr("letters"),
+                     tr("text outline")};
+        c.run = [this](bool) { writeSketchText(); };
+        c.isEnabled = sketching;
+        m_commands->add(std::move(c));
+
         c = make("sketch.construction", tr("Co&nstruction"),
                  tr("Turn the selected curves into construction geometry and back, or, with "
                     "nothing selected, draw construction geometry"),
@@ -2426,7 +2435,8 @@ void MainWindow::createTopBar() {
     for (const char* id :
          {"sketch.trim", "sketch.extend", "sketch.break", "sketch.fillet", "sketch.chamfer",
           "sketch.offset", "sketch.mirror", "sketch.circularPattern", "sketch.rectangularPattern",
-          "sketch.move", "sketch.rotate", "sketch.scale", "sketch.project", "sketch.intersect"}) {
+          "sketch.move", "sketch.rotate", "sketch.scale", "sketch.project", "sketch.intersect",
+          "sketch.text"}) {
         sketchMenu->addAction(action(id));
     }
     sketchMenu->addSeparator();
@@ -2775,8 +2785,8 @@ void MainWindow::createSketchToolbar() {
              {"sketch.rectangle", "sketch.centerRectangle", "sketch.rectangle3"});
     variants("circleButton", {"sketch.circle", "sketch.circle3"});
     variants("arcButton", {"sketch.arc", "sketch.arc3", "sketch.tangentArc"});
-    for (const char* id :
-         {"sketch.point", "sketch.polygon", "sketch.slot", "sketch.ellipse", "sketch.spline"}) {
+    for (const char* id : {"sketch.point", "sketch.polygon", "sketch.slot", "sketch.ellipse",
+                           "sketch.spline", "sketch.text"}) {
         toolbar->addAction(action(id));
     }
     toolbar->addAction(action("sketch.construction"));
@@ -5707,6 +5717,48 @@ void MainWindow::showMeasurement() {
 
 // ---------------------------------------------------------------------------------------------
 // Sketching
+
+void MainWindow::writeSketchText() {
+    if (!isSketching()) {
+        return;
+    }
+    viewport::SketchEditor* editor = m_viewport->sketchEditor();
+    auto* dialog = new SketchTextDialog(this);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    // From the point selected, if there is just one.
+    const std::vector<sketch::EntityId> chosen = editor->selectedEntities();
+    if (chosen.size() == 1) {
+        const sketch::Entity* item = editor->geometry().find(chosen.front());
+        if (item != nullptr && item->kind == sketch::EntityKind::Point) {
+            dialog->setPosition(editor->geometry().position(item->id));
+        }
+    }
+    const document::ObjectId sketchId = editor->sketch();
+    connect(dialog, &QDialog::accepted, this, [this, dialog, sketchId] {
+        viewport::SketchEditor* open = m_viewport->sketchEditor();
+        if (!open->isActive() || open->sketch() != sketchId) {
+            return;
+        }
+        sketch::Sketch geometry = open->geometry();
+        std::vector<sketch::EntityId> written;
+        try {
+            written = writeText(geometry, dialog->text(), dialog->textFont(), dialog->height(),
+                                dialog->position());
+        } catch (const std::invalid_argument&) {
+            statusBar()->showMessage(
+                tr("That text has no letters to draw in %1.").arg(dialog->textFont().family()),
+                6000);
+            return;
+        }
+        document()->setSketchGeometry(sketchId, std::move(geometry), tr("Text").toStdString());
+        open->setSelection(written);
+        statusBar()->showMessage(
+            tr("The text is %n curve(s), selected: move, scale, or pull them like any others.",
+               nullptr, static_cast<int>(written.size())),
+            6000);
+    });
+    dialog->open();
+}
 
 bool MainWindow::isSketching() const {
     return m_viewport->editedSketch().isValid() && m_viewport->sketchEditor()->isActive();

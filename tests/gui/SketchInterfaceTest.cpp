@@ -5,6 +5,7 @@
 #include <lcad/app/MainWindow.h>
 #include <lcad/app/PropertiesPanel.h>
 #include <lcad/app/SketchPanel.h>
+#include <lcad/app/SketchText.h>
 #include <lcad/app/Theme.h>
 #include <lcad/document/SketchShapes.h>
 #include <lcad/kernel/Measure.h>
@@ -20,7 +21,9 @@
 
 #include <QCheckBox>
 #include <QComboBox>
+#include <QDialogButtonBox>
 #include <QDockWidget>
+#include <QDoubleSpinBox>
 #include <QFrame>
 #include <QLabel>
 #include <QLineEdit>
@@ -110,6 +113,7 @@ private slots:
     void anotherTabOrClosingLeavesTheSketch();
     void theSketchToolbarFitsAndDrawsInBothThemes_data();
     void theSketchToolbarFitsAndDrawsInBothThemes();
+    void textIsWrittenIntoASketchAsCurves();
 
 private:
     static QAction* action(const MainWindow& window, const char* id) {
@@ -1288,6 +1292,99 @@ void SketchInterfaceTest::theSketchToolbarFitsAndDrawsInBothThemes() {
     QVERIFY(differs(colors.sketchConflict, colors.sketchFree));
     window.finishSketch();
     window.document()->markSaved();
+}
+
+void SketchInterfaceTest::textIsWrittenIntoASketchAsCurves() {
+    // On its own: the outlines of the letters, closed, each joined end to end.
+    {
+        lcad::sketch::Sketch geometry;
+        const std::vector<lcad::sketch::EntityId> written = lcad::app::writeText(
+            geometry, QStringLiteral("LO"), QFont(QStringLiteral("Sans Serif")), 10.0, {5.0, 2.0});
+        QVERIFY(written.size() > 4);
+        const std::vector<lcad::sketch::Region> regions = geometry.regions();
+        // The L, the O's ring, and the space inside the O, as for a circle in a circle.
+        QCOMPARE(regions.size(), std::size_t{3});
+        std::size_t holes = 0;
+        double left = 1e9;
+        double bottom = 1e9;
+        double top = -1e9;
+        for (const lcad::sketch::Region& region : regions) {
+            holes += region.holes.size();
+            QVERIFY(region.area > 1.0);
+        }
+        for (const lcad::sketch::EntityId id : written) {
+            const lcad::sketch::Entity* curve = geometry.find(id);
+            for (const lcad::sketch::EntityId end : {curve->start, curve->end}) {
+                const lcad::sketch::Point2 p = geometry.position(end);
+                left = std::min(left, p.x);
+                bottom = std::min(bottom, p.y);
+                top = std::max(top, p.y);
+            }
+        }
+        QCOMPARE(holes, std::size_t{1});
+        // Standing on the line at y = 2, starting near x = 5; capitals about 7 of the 10 tall.
+        QVERIFY2(std::abs(bottom - 2.0) < 0.3, qPrintable(QString::number(bottom)));
+        QVERIFY2(left >= 5.0 && left < 7.0, qPrintable(QString::number(left)));
+        QVERIFY2(top - 2.0 > 6.0 && top - 2.0 < 8.5, qPrintable(QString::number(top)));
+        QVERIFY_THROWS_EXCEPTION(std::invalid_argument,
+                                 lcad::app::writeText(geometry, QStringLiteral("   "),
+                                                      QFont(QStringLiteral("Sans Serif")), 10.0,
+                                                      {0.0, 0.0}));
+        QVERIFY_THROWS_EXCEPTION(std::invalid_argument,
+                                 lcad::app::writeText(geometry, QStringLiteral("A"),
+                                                      QFont(QStringLiteral("Sans Serif")), 0.0,
+                                                      {0.0, 0.0}));
+    }
+
+    MainWindow window;
+    show(window);
+    const ObjectId id = startSketch(window);
+    QVERIFY(action(window, "sketch.text")->isEnabled());
+    // From the point selected.
+    lcad::sketch::Sketch withPoint = window.document()->findSketch(id)->geometry;
+    const lcad::sketch::EntityId start = withPoint.addPoint({20.0, 10.0});
+    window.document()->setSketchGeometry(id, withPoint, "Point");
+    editor(window)->setSelection({start});
+    QVERIFY(trigger(window, "sketch.text"));
+    QTRY_VERIFY(window.findChild<lcad::app::SketchTextDialog*>() != nullptr);
+    auto* dialog = window.findChild<lcad::app::SketchTextDialog*>();
+    QCOMPARE(dialog->position().x, 20.0);
+    QCOMPARE(dialog->position().y, 10.0);
+    auto* text = dialog->findChild<QLineEdit*>(QStringLiteral("sketchText"));
+    QVERIFY(text != nullptr);
+    auto* ok = dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok);
+    text->clear();
+    QVERIFY(!ok->isEnabled());
+    QTest::keyClicks(text, QStringLiteral("LCAD"));
+    QVERIFY(ok->isEnabled());
+    dialog->findChild<QDoubleSpinBox*>(QStringLiteral("sketchTextHeight"))->setValue(20.0);
+    keepFrame(dialog->grab().toImage(), "sketch-text-dialog");
+    QTest::mouseClick(ok, Qt::LeftButton);
+    QTRY_VERIFY(window.findChild<lcad::app::SketchTextDialog*>() == nullptr);
+
+    const lcad::sketch::Sketch& written = window.document()->findSketch(id)->geometry;
+    const std::vector<lcad::sketch::EntityId> chosen = editor(window)->selectedEntities();
+    QVERIFY(chosen.size() > 8);
+    for (const lcad::sketch::EntityId curve : chosen) {
+        QVERIFY(written.find(curve) != nullptr);
+        QVERIFY(written.find(curve)->kind == lcad::sketch::EntityKind::Line ||
+                written.find(curve)->kind == lcad::sketch::EntityKind::Spline);
+    }
+    // L, C, A and the space inside it, D and the space inside it.
+    const std::vector<lcad::sketch::Region> regions = written.regions();
+    QCOMPARE(regions.size(), std::size_t{6});
+    QVERIFY(window.statusBar()->currentMessage().contains(QStringLiteral("curve(s), selected")));
+    render(window);
+    keepFrame(window.grab().toImage(), "sketch-text-written");
+    QVERIFY(action(window, "edit.undo")->text().contains(QStringLiteral("Text")));
+    QVERIFY(trigger(window, "edit.undo"));
+    QCOMPARE(window.document()->findSketch(id)->geometry.entities().size(),
+             withPoint.entities().size());
+    QVERIFY(trigger(window, "edit.redo"));
+    QCOMPARE(window.document()->findSketch(id)->geometry.regions().size(), std::size_t{6});
+    // The letters make faces that a pull can take.
+    QCOMPARE(lcad::document::sketchRegionFaces(*window.document()->findSketch(id)).size(),
+             std::size_t{6});
 }
 
 QTEST_MAIN(SketchInterfaceTest)

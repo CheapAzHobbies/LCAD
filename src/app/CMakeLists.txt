@@ -29,6 +29,7 @@ qt_add_library(lcad_app STATIC
     include/lcad/app/SheetView.h
     include/lcad/app/ShortcutsDialog.h
     include/lcad/app/SketchPanel.h
+    include/lcad/app/SketchText.h
     include/lcad/app/Theme.h
     include/lcad/app/ToolbarCaptions.h
     include/lcad/app/TimelinePanel.h
@@ -61,6 +62,7 @@ qt_add_library(lcad_app STATIC
     src/SheetView.cpp
     src/ShortcutsDialog.cpp
     src/SketchPanel.cpp
+    src/SketchText.cpp
     src/Theme.cpp
     src/TimelinePanel.cpp)
 add_library(lcad::app ALIAS lcad_app)

@@ -23,7 +23,7 @@ large project of its own. Both come after the gaps in mechanical modeling below.
 | Arc | Have | Center, start, and end; three points; tangent on from a curve. |
 | Ellipse, polygon, slot, spline, point | Have | Polygon inside or around a circle; spline is fit-point only. |
 | Construction geometry | Have | Any curve can be made construction. |
-| Sketch text | Part | Text is a feature (Create > Text), raised, engraved, or a body; not text in a sketch. |
+| Sketch text | Have | Text is a feature (Create > Text), raised, engraved, or a body. Since 2026-12-25, Sketch > Text also writes the outlines of letters into a sketch as curves, to edit and pull; they are not kept as text to change later. |
 | Fillet | Have | Between two lines. |
 | Chamfer | Have | Equal distance, between two lines. |
 | Trim, extend, offset, mirror | Have | |
@@ -207,4 +207,4 @@ large project of its own. Both come after the gaps in mechanical modeling below.
    sketch intersect, web, replace face, draft, curvature, and thickness analysis, folders in the
    timeline, configurations, exploded views, auxiliary and broken drawing views, GD&T,
    surface finish, and weld symbols, rigid groups and motion links, the Smooth (G2)
-   constraint, an emboss wrapped onto a round face, and contact sets. Done.
+   constraint, an emboss wrapped onto a round face, contact sets, and text in a sketch. Done.
